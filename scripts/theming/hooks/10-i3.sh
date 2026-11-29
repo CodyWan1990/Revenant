@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # theme-hook: i3 window borders
+# The colours of i3's window borders and title bars.
 # Writes <config>/i3-colors.config (client.* lines) and reloads i3 if your i3 config includes it.
 set -uo pipefail
 source "$(dirname "$(readlink -f "$0")")/../hook-lib.sh"

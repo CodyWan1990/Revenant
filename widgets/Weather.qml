@@ -40,7 +40,7 @@ Item {
     Connections {
         target: Services.Actions
         function onWeather() {
-            let focused = Services.I3.focusedScreen;
+            let focused = Services.Wm.focusedScreen;
             let mine = !focused || focused === root.bar?.screen;
             const profile = Services.Settings.barFor(focused?.name ?? "");
             const focusedLayout = profile.left.concat(profile.center, profile.right);

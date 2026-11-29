@@ -33,8 +33,90 @@ for page in "$root"/panels/settings/pages/*.qml; do
         || problem "${page#"$root/"} must use SettingsPage"
 done
 
-# services/I3.qml is the only window-manager seam (the i3 config editors are
-# Python scripts, not QML services), so no paw/niri service may survive.
+# services/Wm.qml is the only window-manager seam, with its backends in
+# services/wm/ (the i3 config editors are Python scripts, not QML services),
+# so no paw/niri service may survive. Only services/wm/*.qml may run a WM's
+# IPC tool from QML: no string literal elsewhere may name one (as an argv
+# element or inside an `sh -c` script), nor start `i3` itself. The one
+# exception is services/Wm.qml's detection probe, exempt as that exact line
+# (WM_PROBE_LINE: change both together). Comments and regex literals are
+# fine; .qml and .js files are scanned, scripts/ are exempt (they are
+# .sh/.py). Shell QML uses Services.Wm, not the deprecated
+# Services.I3 forwarder.
+WM_PROBE_LINE='property var probeCommand: ["sh", "-c", "command -v i3 >/dev/null && exec i3 --get-socketpath >/dev/null"]'
+wm_hits="$(WM_PROBE_LINE="$WM_PROBE_LINE" python3 -B - "$root" <<'EOF'
+import os, re, sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+probe = os.environ["WM_PROBE_LINE"]
+tool = re.compile(r"\b(i3-msg|bspc|awesome-client|wmctrl|herbstclient)\b"
+                  r"|(^|[\s;&|(`])i3\s+-")       # `i3 --…` / `i3 -C` in a script
+literal = re.compile(r'"(?:\\.|[^"\\\n])*"' r"|'(?:\\.|[^'\\\n])*'" r"|`(?:\\.|[^`\\])*`")
+
+# A `/` starts a regex literal (not a division) after one of these or one of
+# these keywords, as in JS's grammar.
+regex_after = set("(,=:[!&|?{};+-*%~^<>")
+regex_keywords = {"return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "else", "do"}
+regex_body = re.compile(r"/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n\[])+/[a-z]*")
+
+def regex_starts(out):
+    """Would a `/` here start a regex literal? `out` is the code before it."""
+    before = "".join(out[-64:]).rstrip()
+    # `n++ / 2`: after a postfix ++/-- a `/` divides (`++ /re/` isn't valid JS).
+    if before.endswith(("++", "--")):
+        return False
+    if not before or before[-1] in regex_after:
+        return True
+    word = re.search(r"[A-Za-z_$][\w$]*$", before)
+    return bool(word) and word.group(0) in regex_keywords
+
+def code_only(text):
+    """`text` with // and /* */ comments and regex literal bodies blanked
+    (strings kept), so neither a `//` inside a regex starts a comment nor a
+    quote inside one starts a string."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if c in "\"'`":
+            m = literal.match(text, i)
+            j = m.end() if m else i + 1
+            out.append(text[i:j]); i = j
+        elif c == "/" and not text.startswith(("//", "/*"), i) and regex_starts(out) \
+                and (m := regex_body.match(text, i)):
+            out.append("/" + " " * (m.end() - i - 2) + "/"); i = m.end()
+        elif text.startswith("//", i):
+            j = text.find("\n", i); j = n if j < 0 else j
+            out.append(" " * (j - i)); i = j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2); j = n if j < 0 else j + 2
+            out.append(re.sub(r"[^\n]", " ", text[i:j])); i = j
+        else:
+            out.append(c); i += 1
+    return "".join(out)
+
+for path in sorted([*root.rglob("*.qml"), *root.rglob("*.js")]):
+    rel = path.relative_to(root).as_posix()
+    if rel.startswith(("services/wm/", "tests/", "examples/")):
+        continue
+    lines = code_only(path.read_text(encoding="utf-8")).split("\n")
+    for number, line in enumerate(lines, 1):
+        if rel == "services/Wm.qml" and line.strip() == probe:
+            continue
+        for m in literal.finditer(line):
+            text = m.group(0)[1:-1]
+            # "i3" alone is also the backend id; as argv[0] it starts i3.
+            argv0 = text == "i3" and line[:m.start()].rstrip().endswith("[")
+            if argv0 or tool.search(text):
+                print(f"{rel}:{number}: {line.strip()[:120]}")
+                break
+EOF
+)" || problem "the WM IPC tool check could not run"
+while IFS= read -r hit; do
+    [[ -n $hit ]] && problem "$hit: a WM IPC tool is named outside services/wm/ (go through Services.Wm)"
+done <<< "$wm_hits"
+rg -n 'Services\.I3\b' "$root" --glob '*.qml' --glob '!services/I3.qml' --glob '!tests/**' \
+    && problem "shell QML uses the deprecated Services.I3 (use Services.Wm)"
 rg -q 'Services\.(Paw|PawConfig|Outputs|Xkb|Niri)\b' "$root" --glob '*.qml' \
     && problem "a paw/niri compositor service reference survived the port"
 rg -q 'Quickshell\.Wayland|WlrLayershell' "$root" --glob '*.qml' \
@@ -66,9 +148,21 @@ done < <(rg -o 'type: "[A-Za-z]+", name: "[^"]*", icon: "[^"]*", file: "[^"]+"(,
     | sed -E 's/type: "([^"]+)".*file: "([^"]+)".*/\1\t\2/')
 # Text sizes come from Services.Ui (textBody, textTitle, …, or Ui.px(n)),
 # so Settings → Fonts → Panel text size scales them; bar text follows
-# Settings.fontSize. A literal pixel size skips both.
-rg -n 'pixelSize:[[:space:]]*[0-9]' "$root" --glob '*.qml' --glob '!tests/**' \
-    && problem "a literal font pixelSize (use Services.Ui.text* or Ui.px())"
+# Settings.fontSize. A literal pixel size skips both, also inside an
+# expression (`cond ? 18 : 15`, `x ?? 12`, `Math.max(10, x)`). Only a number
+# in a value position counts: operands of * / + - scale a size that already
+# came from somewhere (`Math.round(0.6 * size)`, on either side of the
+# operator), Ui.px(…) is the allowed form even with calls inside it
+# (`Ui.px(Math.max(10, n))`; perl's recursive pattern strips nested
+# parentheses), and 0 is an "unset" fallback, not a size. (Checks the line
+# holding `pixelSize:`.)
+command -v perl >/dev/null 2>&1 || { echo "architecture: perl is required for the pixelSize check" >&2; exit 1; }
+while IFS= read -r hit; do
+    expr="$(perl -pe 's/Ui\.px(\((?:[^()]++|(?1))*\))//g' <<< "${hit#*pixelSize:}")"
+    grep -oE '(^|[?:(,|])[[:space:]]*\(*[[:space:]]*[0-9]+(\.[0-9]+)?[[:space:]]*[*/+-]?' <<< "$expr" \
+        | grep -vE '[*/+-]$' | grep -qE '[1-9]' \
+        && problem "a literal font pixelSize (use Services.Ui.text* or Ui.px()) at $(cut -d: -f1,2 <<< "$hit")"
+done < <(rg -n --no-heading 'pixelSize:' "$root" --glob '*.qml' --glob '!tests/**' | sed "s|^$root/||")
 rg -q 'widgetRegistry|inlineWidgets|widgetSpecs|availableWidgets|widgetInfo' "$root" --glob '*.qml' \
     && problem "a widget list outside services/WidgetCatalog.qml"
 

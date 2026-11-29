@@ -6,6 +6,7 @@ import "../services" as Services
 import "../components" as Components
 import "../components/clipboard" as ClipboardUi
 import "../lib" as Lib
+import "../lib/VimKeys.js" as Vim
 
 /// Clipboard panel with three sections behind one search field:
 ///   Text    clipmenu 7's history (clipmenud), driven by scripts/clipboard/clip-*.sh
@@ -106,6 +107,27 @@ Components.OverlayPanel {
         view.positionViewAtIndex(selectedIndex, GridView.Contain);
     }
 
+    // ─── Vim mode (components/VimKeys.qml) ───
+    function vimStep(dx, dy) {
+        if (dy !== 0) nav(dy > 0 ? "down" : "up");
+        else if (section !== "text") nav(dx > 0 ? "right" : "left");
+    }
+    /// The visible view of the current section.
+    function currentView() { return section === "images" ? imageGrid : section === "emoji" ? emojiGrid : textList; }
+    function showEntry(index) {
+        if (!current.length) return;
+        selectedIndex = Math.max(0, Math.min(current.length - 1, index));
+        const view = currentView();
+        view.positionViewAtIndex(selectedIndex, section === "text" ? ListView.Contain : GridView.Contain);
+    }
+    function vimEdge(dir) { showEntry(dir < 0 ? 0 : current.length - 1); }
+    function vimHalfPage(dir) {
+        const view = currentView();
+        const rowHeight = section === "text" ? view.contentHeight / Math.max(1, view.count) : view.cellHeight;
+        const cols = section === "text" ? 1 : Math.max(1, Math.floor(view.width / view.cellWidth));
+        showEntry(selectedIndex + dir * Vim.halfRows(view.height, rowHeight) * cols);
+    }
+
     function activate() {
         const entry = selected;
         if (!entry) return;
@@ -163,9 +185,9 @@ Components.OverlayPanel {
 
     Components.OverlaySurface {
         anchors.centerIn: parent
-        width: Math.min(720, (Services.I3.focusedScreen?.width ?? 900) - 32)
-        height: Math.min(580, (Services.I3.focusedScreen?.height ?? 900)
-            - Services.Settings.barFor(Services.I3.focusedScreen?.name ?? "").height - 32)
+        width: Math.min(720, (Services.Wm.focusedScreen?.width ?? 900) - 32)
+        height: Math.min(580, (Services.Wm.focusedScreen?.height ?? 900)
+            - Services.Settings.barFor(Services.Wm.focusedScreen?.name ?? "").height - 32)
         opacity: picker.contentOpacity
 
         ColumnLayout {
@@ -202,7 +224,7 @@ Components.OverlayPanel {
 
             Components.SearchHeader {
                 Layout.fillWidth: true
-                icon: Services.Icons.markup("clipboard", "auto", Services.Colors.accent)
+                icon: Services.Icons.markup(picker.section === "emoji" ? "emoji" : "clipboard", "auto", Services.Colors.accent)
                 iconFormat: Text.RichText
                 placeholder: picker.section === "emoji" ? "Search emoji"
                     : picker.section === "images" ? "Search images by time" : "Search clipboard"
@@ -219,6 +241,8 @@ Components.OverlayPanel {
                     font.pixelSize: Services.Ui.textTitle
                     clip: true
 
+                    // Vim mode: keys go to the shared translator first (no-op while off).
+                    Keys.forwardTo: picker.vimForward
                     Keys.onEscapePressed: picker.close()
                     Keys.onReturnPressed: picker.activate()
                     Keys.onEnterPressed: picker.activate()

@@ -11,7 +11,6 @@ SettingsUi.SettingsPage {
     id: root
     anchors.fill: parent
     horizontalPadding: 24
-    contentSpacing: 16
     // Room for the floating apply bar, so it never covers the last setting.
     trailingScrollPadding: 32 + (floatingBar.visible ? floatingBar.height + 16 : 0)
 
@@ -19,6 +18,8 @@ SettingsUi.SettingsPage {
     property var draft: ({})
     property string revision: ""
     property string message: ""
+    /// StatusLine kind of `message`, set where it is made.
+    property string messageKind: "info"
     readonly property bool ready: revision !== ""
     readonly property bool dirty: JSON.stringify(saved) !== JSON.stringify(draft)
     readonly property int changeCount: Object.keys(draft)
@@ -65,13 +66,14 @@ SettingsUi.SettingsPage {
         id: i3Options
         script: "i3/i3-window-options.py"
         fallbackError: "Could not read or apply i3 window options."
-        onFailed: message => root.message = message
+        onFailed: message => { root.message = message; root.messageKind = "error"; }
         onSucceeded: (result, operation) => {
             root.saved = result.values;
             root.draft = result.values;
             root.revision = result.revision;
             root.message = result.warning || (operation === "apply" ? "Applied — i3 has reloaded."
                 : operation === "borders" ? "Open windows now use these borders." : "");
+            root.messageKind = result.warning ? "warn" : "ok";
         }
     }
 
@@ -170,13 +172,9 @@ SettingsUi.SettingsPage {
             }
         }
 
-        Components.StyledText {
-            width: parent.width
+        Components.StatusLine {
+            kind: i3Options.running ? "loading" : root.messageKind
             text: i3Options.running ? "Working…" : root.message
-            visible: text !== ""
-            wrapMode: Text.WordWrap
-            color: Services.Colors.surfaceVariantText
-            font.pixelSize: Services.Ui.textSmall
         }
     }
 
@@ -187,6 +185,23 @@ SettingsUi.SettingsPage {
         title: "Gaps"
         description: "Empty space between windows, so you can see your wallpaper around them."
         enabled: root.editable
+
+        Row {
+            spacing: Services.Ui.spaceMd
+            SettingsUi.GapsPreview {
+                id: preview
+                objectName: "gapsPreview"
+                inner: root.draft.inner ?? 0
+                outer: root.draft.outer ?? 0
+                borderStyle: (root.draft.tilingBorder ?? { style: "pixel" }).style
+                borderWidth: (root.draft.tilingBorder ?? { width: 2 }).width
+            }
+            Components.Prose {
+                anchors.bottom: preview.bottom
+                width: Services.Ui.px(200)
+                text: "Preview of tiled windows: gaps at half size, borders as they'll look. Nothing changes until Apply."
+            }
+        }
 
         SettingsUi.OptionRow {
             title: "Between windows"
@@ -257,16 +272,11 @@ SettingsUi.SettingsPage {
                         onSelected: value => root.setBorderStyle(borderRow.modelData.key, value)
                     }
                     // The style's hint sits under its buttons, above Thickness.
-                    Components.StyledText {
-                        width: parent.width
+                    Components.Prose {
                         text: root.hintFor(root.borderStyleChoices, borderRow.border.style)
-                        color: Services.Colors.accent
-                        font.pixelSize: Services.Ui.textSmall
-                        wrapMode: Text.WordWrap
                     }
                     Components.StyledSlider {
                         label: "Thickness"
-                        labelWidth: 90
                         visible: borderRow.border.style !== "none"
                         from: 1; to: 16; suffix: " px"
                         value: borderRow.border.width
@@ -309,6 +319,15 @@ SettingsUi.SettingsPage {
                 currentValue: root.draft.focusFollowsMouse ?? "yes"
                 onSelected: value => root.setOption("focusFollowsMouse", value)
             }
+        }
+        Components.StatusLine {
+            kind: "warn"
+            // Revenant's keyboard panels close when they lose focus (that is
+            // how a click elsewhere closes them).
+            text: (root.draft.focusFollowsMouse ?? "yes") === "yes"
+                ? "Revenant's panels (launcher, Settings, clipboard, …) close when another window takes focus, "
+                    + "so with this on, moving the mouse off a panel onto a window closes it."
+                : ""
         }
 
         SettingsUi.OptionRow {
@@ -376,11 +395,14 @@ SettingsUi.SettingsPage {
         SettingsUi.OptionRow {
             title: "Moving focus past the last window"
             hint: root.hintFor(root.wrapChoices, root.draft.focusWrapping ?? "yes")
-            Components.SegmentedControl {
-                model: root.wrapChoices
-                valueRole: "value"; textRole: "label"
-                currentValue: root.draft.focusWrapping ?? "yes"
-                onSelected: value => root.setOption("focusWrapping", value)
+            // A dropdown: four long labels don't fit as segments.
+            Components.StyledDropdown {
+                objectName: "wrapPicker"
+                labelWidth: 0
+                model: root.wrapChoices.map(choice => choice.label)
+                currentValue: root.wrapChoices.find(choice => choice.value === (root.draft.focusWrapping ?? "yes"))?.label ?? ""
+                onSelected: label => root.setOption("focusWrapping",
+                    root.wrapChoices.find(choice => choice.label === label).value)
             }
         }
 
@@ -407,10 +429,20 @@ SettingsUi.SettingsPage {
             title: "Reset open windows' borders"
             description: "Windows whose border you changed by hand keep it. This puts every open window back "
                 + "to the border settings above."
-            Components.TextButton {
-                text: "Reset borders"
-                enabled: !root.dirty
-                onClicked: root.run("borders")
+            Column {
+                width: parent.width
+                spacing: Services.Ui.spaceXs
+                Components.TextButton {
+                    text: "Reset borders"
+                    fontFamily: Services.Ui.uiFont
+                    enabled: !root.dirty && !i3Options.running
+                    onClicked: root.run("borders")
+                }
+                Components.Prose {
+                    objectName: "resetBordersReason"
+                    visible: root.dirty
+                    text: "Apply or discard your changes first: this uses the saved border settings."
+                }
             }
         }
 
@@ -419,6 +451,7 @@ SettingsUi.SettingsPage {
             description: "Use this if you edited modules/window-options.config by hand. Unapplied changes here are lost."
             Components.TextButton {
                 text: "Reload"
+                fontFamily: Services.Ui.uiFont
                 enabled: !i3Options.running
                 onClicked: root.run("list")
             }

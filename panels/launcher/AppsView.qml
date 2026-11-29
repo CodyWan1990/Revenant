@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import Quickshell
 import "../../services" as Services
 import "../../components" as Components
+import "../../lib/VimKeys.js" as Vim
 
 /// App launcher view — extracted from AppLauncher. The filtered list lives here
 /// with its search input; raw data (allApps), selection, grid sizing and the
@@ -36,6 +37,22 @@ Column {
     function focusView() { appSearchInput.forceActiveFocus(); }
     function reset() { appSearchInput.text = ""; }
 
+    // ─── Vim mode (AppLauncher forwards VimKeys' calls here) ───
+    function showApp(index) {
+        if (filtered.length === 0) return;
+        launcher.appSelectedIndex = Math.max(0, Math.min(filtered.length - 1, index));
+        appGrid.positionViewAtIndex(launcher.appSelectedIndex, GridView.Contain);
+    }
+    function vimStep(dx, dy) {
+        if (dy !== 0) appSearchInput.navApps(dy > 0 ? "down" : "up");
+        else if (!launcher.listResults) appSearchInput.navApps(dx > 0 ? "right" : "left");
+    }
+    function vimEdge(dir) { showApp(dir < 0 ? 0 : filtered.length - 1); }
+    function vimHalfPage(dir) {
+        showApp(launcher.appSelectedIndex
+            + dir * Vim.halfRows(appGrid.height, launcher.appCellHeight) * launcher.appGridColumns);
+    }
+
     Components.SearchHeader {
         id: searchHeader
         x: (root.width - width) / 2
@@ -54,6 +71,8 @@ Column {
             font.pixelSize: Services.Ui.textTitle
             clip: true
 
+            // Vim mode: keys go to the shared translator first (no-op while off).
+            Keys.forwardTo: launcher.vimForward
             Keys.onEscapePressed: launcher.close()
             function activate(event) {
                 launcher.launchApp(root.filtered[launcher.appSelectedIndex],
@@ -111,16 +130,18 @@ Column {
             width: appGrid.cellWidth
             height: appGrid.cellHeight
 
-            Rectangle {
+            Components.InteractiveListRow {
                 id: result
-                readonly property bool selected: index === launcher.appSelectedIndex
                 anchors.fill: parent
                 anchors.margins: launcher.listResults ? 1 : 4
                 radius: Services.Ui.radiusMd
-                color: selected ? Services.Ui.menuSelectionColor
-                    : appHover.containsMouse ? Services.Ui.menuHoverColor : "transparent"
-                border.width: selected ? 1 : 0
-                border.color: Services.Ui.subtleBorder
+                tile: !launcher.listResults
+                selected: index === launcher.appSelectedIndex
+                onEntered: launcher.appSelectedIndex = index
+                onClicked: {
+                    launcher.appSelectedIndex = index;
+                    launcher.launchApp(modelData);
+                }
 
                 GridLayout {
                     anchors.centerIn: parent
@@ -156,7 +177,7 @@ Column {
                         Components.StyledText {
                             anchors.centerIn: parent
                             text: modelData.name ? modelData.name.charAt(0).toUpperCase() : "?"
-                            font.pixelSize: launcher.listResults ? Math.round(parent.size * 0.6) : 28
+                            font.pixelSize: launcher.listResults ? Math.round(parent.size * 0.6) : Services.Ui.px(28)
                             font.bold: true
                             color: result.selected
                                 ? Services.Colors.primaryContainerText : Services.Colors.surfaceVariantText
@@ -169,24 +190,11 @@ Column {
                         text: modelData.name
                         color: result.selected
                             ? Services.Colors.primaryContainerText : Services.Colors.foreground
-                        font.pixelSize: launcher.listResults ? 14 : 13
-                        font.bold: result.selected
+                        font.pixelSize: launcher.listResults ? Services.Ui.textBodyLarge : Services.Ui.textBody
                         horizontalAlignment: launcher.listResults ? Text.AlignLeft : Text.AlignHCenter
                         elide: Text.ElideRight
                         maximumLineCount: launcher.listResults ? 1 : 2
                         wrapMode: launcher.listResults ? Text.NoWrap : Text.Wrap
-                    }
-                }
-
-                MouseArea {
-                    id: appHover
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onContainsMouseChanged: if (containsMouse) launcher.appSelectedIndex = index
-                    onClicked: {
-                        launcher.appSelectedIndex = index;
-                        launcher.launchApp(modelData);
                     }
                 }
             }

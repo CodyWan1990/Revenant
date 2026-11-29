@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import "../../services" as Services
 import "../../components" as Components
+import "../../lib/VimKeys.js" as Vim
 
 /// Theme switcher view — extracted from ThemePicker. Selection state
 /// (themeSelectedIndex) and openCreateTheme live on the `picker` coordinator;
@@ -29,23 +30,38 @@ FocusScope {
         else Services.Theme.apply(m[idx].slug);   // stay open to preview
     }
 
+    readonly property int columns: Math.max(1, Math.floor((themeGrid.width - 32) / 200))
+
     function navThemes(dir) {
-        let cols = Math.max(1, Math.floor((themeGrid.width - 32) / 200));
+        let cols = columns;
         picker.themeSelectedIndex = Services.Ui.gridStep(picker.themeSelectedIndex,
             gridModel.length, cols, dir);
         themeGrid.positionViewAtIndex(picker.themeSelectedIndex, GridView.Contain);
+    }
+
+    // ─── Vim mode (ThemePicker forwards VimKeys' calls here) ───
+    function showTheme(index) {
+        if (gridModel.length === 0) return;
+        picker.themeSelectedIndex = Math.max(0, Math.min(gridModel.length - 1, index));
+        themeGrid.positionViewAtIndex(picker.themeSelectedIndex, GridView.Contain);
+    }
+    function vimStep(dx, dy) {
+        navThemes(dy > 0 ? "down" : dy < 0 ? "up" : dx > 0 ? "right" : "left");
+    }
+    function vimEdge(dir) { showTheme(dir < 0 ? 0 : gridModel.length - 1); }
+    function vimHalfPage(dir) {
+        showTheme(picker.themeSelectedIndex + dir * Vim.halfRows(themeGrid.height, themeGrid.cellHeight) * columns);
     }
 
     Column {
         anchors.fill: parent
 
         Components.SearchHeader {
+            id: header
             icon: ""
             placeholder: "Search themes..."
             showPlaceholder: themeSearch.text.length === 0
             info: root.filteredThemes.length + " themes"
-            border.color: Services.Colors.accent
-            border.width: 1
 
             TextInput {
                 id: themeSearch
@@ -57,6 +73,8 @@ FocusScope {
                 clip: true
 
                 onTextChanged: picker.themeSelectedIndex = 0
+                // Vim mode: keys go to the shared translator first (no-op while off).
+                Keys.forwardTo: picker.vimForward
                 Keys.onEscapePressed: picker.creatingTheme
                     ? (picker.creatingTheme = false) : picker.close()
                 Keys.onReturnPressed: root.activateSelected()
@@ -67,12 +85,10 @@ FocusScope {
             }
         }
 
-        Rectangle { width: parent.width; height: 2; color: Services.Colors.accent }
-
         GridView {
             id: themeGrid
             width: parent.width
-            height: parent.height - 50
+            height: parent.height - header.height
             leftMargin: 16
             rightMargin: 16
             topMargin: 12
@@ -91,20 +107,25 @@ FocusScope {
                 width: themeGrid.cellWidth
                 height: themeGrid.cellHeight
 
-                Rectangle {
+                // In use = ✓ and an accent border; the keyboard cursor (which
+                // hovering moves) = the shared selection treatment.
+                Components.InteractiveListRow {
                     id: themeCard
                     anchors.fill: parent
                     anchors.margins: 6
                     radius: Services.Ui.radiusMd
-                    property bool current: !themeCell.isAdd && Services.Theme.currentSlug === themeCell.modelData.slug
-                    property bool active: themeHover.containsMouse || current || themeCell.index === picker.themeSelectedIndex
-                    color: (active && !themeCell.isAdd)
-                        ? Services.Colors.accent
-                        : Services.Colors.color0
-                    border.color: themeCell.isAdd
-                        ? (active ? Services.Colors.accent : Services.Colors.color8)
-                        : (current ? Services.Colors.foreground : Services.Colors.color8)
+                    readonly property bool current: !themeCell.isAdd && Services.Theme.currentSlug === themeCell.modelData.slug
+                    tile: true
+                    selected: themeCell.index === picker.themeSelectedIndex
+                    idleColor: Services.Colors.color0
+                    border.color: current ? Services.Colors.accent : Services.Colors.color8
                     border.width: current ? 2 : 1
+                    onEntered: picker.themeSelectedIndex = themeCell.index
+                    onClicked: {
+                        picker.themeSelectedIndex = themeCell.index;
+                        if (themeCell.isAdd) picker.openCreateTheme();
+                        else Services.Theme.apply(themeCell.modelData.slug);   // stay open to preview
+                    }
 
                     Column {
                         anchors.centerIn: parent
@@ -113,14 +134,14 @@ FocusScope {
                         Text {
                             text: "＋"
                             anchors.horizontalCenter: parent.horizontalCenter
-                            color: themeCard.active ? Services.Colors.accent : Services.Colors.color8
+                            color: themeCard.selected ? Services.Colors.accent : Services.Colors.surfaceVariantText
                             font.family: picker.fontFamily
                             font.pixelSize: Services.Ui.px(26)
                         }
                         Text {
                             text: "New theme"
                             anchors.horizontalCenter: parent.horizontalCenter
-                            color: themeCard.active ? Services.Colors.accent : Services.Colors.color8
+                            color: themeCard.selected ? Services.Ui.menuSelectionText : Services.Colors.surfaceVariantText
                             font.family: picker.fontFamily
                             font.pixelSize: Services.Ui.textBody
                         }
@@ -139,8 +160,8 @@ FocusScope {
                             Text {
                                 textFormat: Text.PlainText
                                 text: themeCell.isAdd ? "" : themeCell.modelData.name
-                                color: themeCard.active
-                                    ? Services.Colors.background
+                                color: themeCard.selected
+                                    ? Services.Ui.menuSelectionText
                                     : Services.Colors.foreground
                                 font.family: picker.fontFamily
                                 font.pixelSize: Services.Ui.textSubtitle
@@ -152,7 +173,7 @@ FocusScope {
                             Text {
                                 text: "✓"
                                 visible: themeCard.current
-                                color: Services.Colors.background
+                                color: Services.Colors.accent
                                 font.pixelSize: Services.Ui.textSubtitleLarge
                                 font.bold: true
                             }
@@ -164,25 +185,12 @@ FocusScope {
                                 model: themeCell.isAdd ? [] : (themeCell.modelData.swatches || [])
                                 delegate: Rectangle {
                                     required property string modelData
-                                    width: 16; height: 16; radius: 3
+                                    width: 16; height: 16; radius: Services.Ui.radiusSm
                                     color: modelData
                                     border.width: 1
                                     border.color: Qt.rgba(0, 0, 0, 0.25)
                                 }
                             }
-                        }
-                    }
-
-                    MouseArea {
-                        id: themeHover
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onContainsMouseChanged: if (containsMouse) picker.themeSelectedIndex = themeCell.index
-                        onClicked: {
-                            picker.themeSelectedIndex = themeCell.index;
-                            if (themeCell.isAdd) picker.openCreateTheme();
-                            else Services.Theme.apply(themeCell.modelData.slug);   // stay open to preview
                         }
                     }
                 }

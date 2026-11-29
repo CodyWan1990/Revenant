@@ -167,13 +167,23 @@ def command(command_text):
 
 
 def replace_and_reload(path, original, updated):
-    destination = path.resolve(strict=True)
-    if destination.read_text() != original:
+    replace_files_and_reload([(path, original, updated)])
+
+
+def replace_files_and_reload(changes):
+    """Write each (path, original, updated) and reload i3, all or nothing: if
+    a write or the reload fails, every file written gets its original back."""
+    targets = [(path.resolve(strict=True), original, updated) for path, original, updated in changes]
+    if any(destination.read_text() != original for destination, original, _ in targets):
         raise ValueError("The config file changed during validation. Refresh and retry.")
-    write_atomically(destination, updated)
+    written = []
     try:
+        for destination, original, updated in targets:
+            write_atomically(destination, updated)
+            written.append((destination, original, updated))
         command("reload")
     except (ValueError, OSError, subprocess.TimeoutExpired):
-        if destination.read_text() == updated:
-            write_atomically(destination, original)
+        for destination, original, updated in written:
+            if destination.read_text() == updated:
+                write_atomically(destination, original)
         raise ValueError("Could not reload i3. The original config was restored.") from None

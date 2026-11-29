@@ -1,15 +1,22 @@
 import QtQuick
-import QtQuick.Layouts
 import "../../../services" as Services
 import "../../../components" as Components
 import "../../../components/settings" as SettingsUi
 import "../../../lib" as Lib
 
+/// Settings → Keybinds: search with "+ New shortcut ▾" beside it, the
+/// sections as jump chips with Expand all / Collapse all, then the list of
+/// every shortcut (KeybindList: a collapsible header per section, one
+/// keyboard stop per header and per open row) with the editor (KeybindForm)
+/// beside it. Sections start closed, so the list is an index; a chip opens
+/// its section alone and scrolls to it (sectionState, KeybindSections). The
+/// page is the only scroller: the list is full height and the editor stays in
+/// view beside it. On a narrow window the editor sits above the list.
+///   section    a section to open and jump to (SettingsWindow sets "Default Apps")
 SettingsUi.SettingsPage {
     id: root
     anchors.fill: parent
     horizontalPadding: 24
-    contentSpacing: 20
     readonly property bool stackEditor: rowWidth < 690
 
     property var bindings: []
@@ -20,7 +27,6 @@ SettingsUi.SettingsPage {
     // Names shared with scripts/i3/i3-key-editor.py: its section headings, and
     // the template line it reads as "Custom command". A template's `kind`
     // ("binding" | "action" | "role") says what it is; see the script's header.
-    readonly property string allSections: "All shortcuts"
     readonly property string defaultAppsSection: "Default Apps"
     readonly property string customAppsSection: "Custom Apps"
     readonly property int customTemplate: -1
@@ -28,8 +34,15 @@ SettingsUi.SettingsPage {
     readonly property int noTemplate: -2
 
     property int selectedLine: -1
-    property string section: allSections
+    property string section: ""
     property string message: ""
+    /// StatusLine kind of `message`, set where it is made.
+    property string messageKind: "info"
+    /// "+ New shortcut ▾" is showing its two choices.
+    property bool newMenuOpen: false
+    /// The edit a running "replace" makes, for the message and the selection
+    /// after it; see replaceClash().
+    property var replacing: null
     /// Search text: matches an action's name, its keys or its section.
     property string query: ""
     property bool adding: false
@@ -50,7 +63,6 @@ SettingsUi.SettingsPage {
     readonly property bool recordingShortcut: busy && worker.operation === "capture"
     readonly property var selected: bindings.find(binding => binding.line === selectedLine)
     readonly property var sectionDescriptions: ({
-        [allSections]: "Every section",
         [defaultAppsSection]: "Your browser, file manager, … (from Default apps)",
         [customAppsSection]: "Apps you've given a shortcut",
         "Shell panels": "Launcher and menus",
@@ -62,11 +74,6 @@ SettingsUi.SettingsPage {
         "Screenshots": "Capture the screen",
         "Session": "Reload, restart, and log out"
     })
-    readonly property var sections: [root.allSections].concat(configSections)
-    readonly property var visibleBindings: section === root.allSections
-        ? bindings : bindings.filter(binding => binding.section === section)
-    readonly property var labels: actionTitles(visibleBindings)
-
     function matchesQuery(item) {
         const words = query.trim().toLowerCase().split(/\s+/).filter(word => word && word !== "+");
         const text = (item.action + " " + item.keys + " " + item.section).toLowerCase();
@@ -76,16 +83,64 @@ SettingsUi.SettingsPage {
     readonly property var rows: {
         const result = [];
         for (const name of configSections) {
-            if (section !== root.allSections && section !== name)
-                continue;
             const entries = templates.filter(item => item.section === name && root.matchesQuery(item));
             if (!entries.length)
                 continue;
-            result.push({ heading: name });
+            result.push({ heading: name, count: entries.length });
             for (const binding of entries)
-                result.push({ binding: binding });
+                result.push({ binding: binding, section: name });
         }
         return result;
+    }
+    /// Sections with rows under the current search, for the jump chips.
+    readonly property var shownSections: rows.filter(row => row.heading).map(row => row.heading)
+    /// Which sections are open; the list and the chips read it.
+    readonly property SettingsUi.KeybindSections sectionState: SettingsUi.KeybindSections {
+        sections: root.shownSections
+        query: root.query
+        onToggled: Qt.callLater(root.refreshStops)
+    }
+
+    /// Scroll so a section's heading is at the top; false when it isn't
+    /// listed (yet). Lays the list out first: a section may have just opened.
+    function jumpTo(name) {
+        const y = list.headingY(name);
+        if (y < 0) return false;
+        list.layoutNow();
+        layoutNow();
+        const top = area.parent.y + area.y + list.y + y - verticalPadding;
+        contentY = Math.max(0, Math.min(top, contentHeight - height));
+        return true;
+    }
+    /// A jump chip: open this section alone and scroll to it; clicking an open
+    /// section's chip folds it again.
+    function showSection(name) {
+        if (!shownSections.includes(name)) return false;
+        sectionState.only(name);
+        return jumpTo(name);
+    }
+    /// A requested section is shown once, now or after the list loads.
+    function jumpToRequested() {
+        if (section !== "" && showSection(section)) section = "";
+    }
+    onSectionChanged: Qt.callLater(jumpToRequested)
+
+    function say(text, kind) {
+        message = text;
+        messageKind = kind;
+    }
+
+    /// Move the keyboard cursor into the editor (only when the keyboard is
+    /// in use): its Keys box, else its first stop.
+    function focusEditor() {
+        if (cursorIndex < 0) return;
+        Qt.callLater(() => {
+            refreshStops();
+            const inForm = item => { for (let it = item; it; it = it.parent) if (it === form) return true; return false; };
+            let at = nav.stops.findIndex(stop => stop.item === form.shortcutInput);
+            if (at < 0) at = nav.stops.findIndex(stop => inForm(stop.item));
+            if (at >= 0) setCursor(at);
+        });
     }
 
     property var defaultHandlers: ({})
@@ -168,6 +223,7 @@ SettingsUi.SettingsPage {
                 const position = form.mapToItem(contentItem, 0, 0);
                 contentY = Math.min(position.y - verticalPadding, Math.max(0, contentHeight - height));
             });
+        focusEditor();
     }
 
     function selectBinding(binding) {
@@ -188,8 +244,8 @@ SettingsUi.SettingsPage {
     }
 
     function beginAdd(binding: var) {
-        addSection = binding?.section
-            ?? (section === root.allSections ? (selected?.section ?? configSections[0]) : section);
+        newMenuOpen = false;
+        addSection = binding?.section ?? selected?.section ?? configSections[0];
         adding = true;
         chooseTemplate(binding?.line ?? -2);
         form.actionName.text = "";
@@ -199,7 +255,6 @@ SettingsUi.SettingsPage {
 
     function beginAddApp() {
         beginAdd();
-        section = root.customAppsSection;
         addSection = root.customAppsSection;
         chooseTemplate(root.customTemplate);
         form.installedPicker.expand();
@@ -233,7 +288,34 @@ SettingsUi.SettingsPage {
 
     function run(operation, args = []) {
         if (worker.run(operation, args))
-            message = operation === "capture" ? "Press the keys now, all together. Esc cancels." : "";
+            say(operation === "capture" ? "Press the keys now, all together. Esc cancels." : "", "info");
+    }
+
+    /// The script's save or add arguments for what the form holds.
+    function editArgs() {
+        return adding
+            ? [addSection, revisions[addSection], String(templateLine), form.chordField.text,
+               form.actionName.text, commandForInput(), String(noRepeat)]
+            : [selected.section, revisions[selected.section], String(selectedLine), form.chordField.text,
+               String(noRepeat), commandForInput()];
+    }
+
+    /// "Replace the other one": take the keys off the shortcut that has them
+    /// and save or add this one with them, as one change that i3 checks
+    /// whole (the script's replace): if any of it fails, nothing is written.
+    function replaceClash() {
+        const clash = form.clash;
+        // The other shortcut can lose these keys while Replace is armed (a
+        // reload, an edit in the file): there is nothing left to take.
+        if (!clash) {
+            say("Those keys are free now — press " + (adding ? "Add shortcut" : "Save") + ".", "info");
+            return;
+        }
+        if (!form.canSubmit) return;
+        replacing = { other: clash.action, adding: adding, section: selected?.section ?? "",
+                      action: selected?.action ?? "", chord: form.chordField.text };
+        run("replace", [clash.section, revisions[clash.section], String(clash.line), adding ? "add" : "save"]
+            .concat(editArgs()));
     }
 
     function findSameBinding(items, previous) {
@@ -249,12 +331,14 @@ SettingsUi.SettingsPage {
         id: worker
         script: "i3/i3-key-editor.py"
         fallbackError: "Could not complete the keybind operation."
-        onFailed: message => root.message = message
+        onFailed: message => { root.replacing = null; root.say(message, "error"); }
         onSucceeded: (result, operation) => {
             if (operation === "capture") {
                 if (result.chord) form.chordField.text = result.chord;
-                root.message = result.chord ? "Got it." : "Stopped listening.";
+                root.say(result.chord ? "Got it." : "Stopped listening.", result.chord ? "ok" : "info");
             } else {
+                const replaced = operation === "replace" ? root.replacing : null;
+                root.replacing = null;
                 const previous = root.selected;
                 const previousTemplate = root.template;
                 let keepDraft = false;
@@ -264,7 +348,6 @@ SettingsUi.SettingsPage {
                 root.refreshDefaultApps();
                 root.revisions = result.revisions;
                 root.mod = result.mod;
-                if (root.sections.indexOf(root.section) < 0) root.section = root.allSections;
                 if (operation === "list") {
                     const matching = root.findSameBinding(root.bindings, previous);
                     root.selectedLine = matching?.line ?? -1;
@@ -272,32 +355,45 @@ SettingsUi.SettingsPage {
                     if (root.adding && !root.configSections.includes(root.addSection)) {
                         root.adding = false;
                         keepDraft = false;
-                        root.message = "The shortcut section is no longer available.";
+                        root.say("The shortcut section is no longer available.", "warn");
                     } else if (root.adding && previousTemplate) {
                         const matchingTemplate = root.findSameBinding(root.templates, previousTemplate);
                         if (matchingTemplate) {
                             root.templateLine = matchingTemplate.line;
                         } else {
                             root.chooseTemplate(root.noTemplate);
-                            root.message = "That action is no longer available.";
+                            root.say("That action is no longer available.", "warn");
                         }
                     } else if (previous && !matching && !root.adding) {
-                        root.message = "That shortcut is no longer in the file.";
+                        root.say("That shortcut is no longer in the file.", "warn");
                     }
                 }
-                if (operation === "remove" || operation === "add") {
-                    if (operation === "add") root.section = root.addSection;
+                // The edited shortcut has new keys now, and its line may have
+                // moved if the other one's lines were deleted above it.
+                if (replaced && !replaced.adding)
+                    root.selectedLine = root.bindings.find(binding => binding.section === replaced.section
+                        && binding.action === replaced.action
+                        && root.chordKey(binding.chord) === root.chordKey(replaced.chord))?.line ?? -1;
+                const addedNew = operation === "add" || !!replaced?.adding;
+                if (operation === "remove" || addedNew) {
+                    const added = root.addSection;
                     root.adding = false;
                     root.selectedLine = -1;
-                    root.message = operation === "add" ? "Shortcut added — try it."
-                        : "Shortcut removed.";
+                    root.say(addedNew ? "Shortcut added — try it." : "Shortcut removed.", "ok");
+                    if (addedNew) {
+                        root.sectionState.setOpen(added, true);
+                        Qt.callLater(() => root.jumpTo(added));
+                    }
                 }
                 if (!root.adding && !keepDraft) {
                     form.chordField.text = root.selected?.chord ?? "";
                     form.actionCommand.text = root.selected?.appCommand ?? "";
                     root.noRepeat = root.selected?.noRepeat ?? false;
                 }
-                if (operation === "save") root.message = "Saved — try it.";
+                if (operation === "save" || (replaced && !replaced.adding)) root.say("Saved — try it.", "ok");
+                if (replaced) root.message = "\"" + replaced.other + "\" no longer has these keys. " + root.message;
+                // The first list after SettingsWindow asked for a section.
+                if (operation === "list") Qt.callLater(root.jumpToRequested);
             }
         }
     }
@@ -323,89 +419,129 @@ SettingsUi.SettingsPage {
         width: root.rowWidth
         title: "Keyboard shortcuts"
         description: "Press keys together to do things quickly, like Super + Enter to open a terminal. "
-            + "Super is the Windows key on most keyboards. Click a shortcut to change it."
+            + "Super is the Windows key on most keyboards. Pick a shortcut in the list to change it."
 
-        Components.StyledText {
-            width: parent.width
-            text: root.bindings.length > 0 ? root.bindings.length + " shortcuts set up"
-                : root.busy ? "Reading your shortcuts…" : "No shortcuts found."
-            color: Services.Colors.surfaceVariantText
-            font.pixelSize: Services.Ui.textSmall
-        }
-
-        Components.SettingField {
-            width: parent.width
-            placeholder: "Search — like \"browser\", \"volume\" or \"Super B\""
-            enabled: root.bindings.length > 0
-            onLiveEdited: value => {
-                root.query = value;
-                list.shortcutList.positionViewAtBeginning();
+        Row {
+            spacing: Services.Ui.spaceMd
+            Components.StyledText {
+                id: countLine
+                text: root.bindings.length > 0 ? root.bindings.length + " shortcuts set up"
+                    : root.busy ? "Reading your shortcuts…" : "No shortcuts found."
+                color: Services.Colors.surfaceVariantText
+                font.family: Services.Ui.uiFont
+                font.pixelSize: Services.Ui.textSmall
             }
-        }
-
-        Components.StyledDropdown {
-            width: parent.width
-            label: "Show"
-            labelWidth: 60
-            model: root.sections
-            descriptions: root.sectionDescriptions
-            currentValue: root.section
-            enabled: !root.busy && root.bindings.length > 0
-            onSelected: value => {
-                root.section = value;
-                list.shortcutList.positionViewAtBeginning();
-                if (root.adding && value !== root.allSections && value !== root.addSection) {
-                    root.addSection = value;
-                    root.chooseTemplate(root.noTemplate);
-                }
-                if (!root.visibleBindings.includes(root.selected)) {
-                    root.selectedLine = -1;
-                    form.chordField.text = "";
-                }
-                root.message = "";
-            }
-        }
-
-        Flow {
-            width: parent.width
-            spacing: 8
-
-            Components.TextButton {
-                text: "New shortcut"
-                enabled: !root.busy && root.configSections.length > 0
-                onClicked: root.beginAdd()
-            }
-
-            Components.TextButton {
-                text: "Shortcut to open an app"
-                enabled: !root.busy && root.configSections.includes(root.customAppsSection) && root.installedApps.length > 0
-                onClicked: root.beginAddApp()
-            }
-
-            Components.TextButton {
-                text: "Reload"
+            Components.LinkButton {
+                objectName: "reloadLink"
+                anchors.verticalCenter: countLine.verticalCenter
+                text: "Reload from the i3 config"
                 enabled: !root.busy
                 onClicked: root.run("list")
             }
         }
+
+        Row {
+            width: parent.width
+            spacing: Services.Ui.spaceMd
+            Components.SettingField {
+                width: parent.width - newButton.width - parent.spacing
+                placeholder: "Search — like \"browser\", \"volume\" or \"Super B\""
+                enabled: root.bindings.length > 0
+                onLiveEdited: value => root.query = value
+            }
+            SettingsUi.PrimaryButton {
+                id: newButton
+                objectName: "newShortcut"
+                text: "+ New shortcut " + (root.newMenuOpen ? "\u25b4" : "\u25be")
+                enabled: !root.busy && root.configSections.length > 0
+                onClicked: root.newMenuOpen = !root.newMenuOpen
+            }
+        }
+        // The ▾ menu, in place under the button.
+        Flow {
+            width: parent.width
+            visible: root.newMenuOpen
+            spacing: Services.Ui.spaceSm
+            layoutDirection: Qt.RightToLeft
+            Components.TextButton {
+                objectName: "newAppShortcut"
+                text: "Open an app"
+                fontFamily: Services.Ui.uiFont
+                enabled: !root.busy && root.configSections.includes(root.customAppsSection) && root.installedApps.length > 0
+                onClicked: root.beginAddApp()
+            }
+            Components.TextButton {
+                objectName: "newActionShortcut"
+                text: "Do something (windows, volume, a command…)"
+                fontFamily: Services.Ui.uiFont
+                enabled: !root.busy
+                onClicked: root.beginAdd()
+            }
+        }
+
+        // Expand all / Collapse all, then the jump chips: one per section
+        // with rows under the search, an open section's chip in the accent.
+        Flow {
+            width: parent.width
+            spacing: Services.Ui.spaceXs
+            visible: root.shownSections.length > 0
+            Components.TextButton {
+                objectName: "expandAll"
+                text: root.sectionState.allOpen ? "Collapse all" : "Expand all"
+                fontFamily: Services.Ui.uiFont
+                fontSize: Services.Ui.textSmall
+                fontBold: true
+                buttonHeight: Services.Ui.px(26)
+                horizontalPadding: Services.Ui.spaceSm
+                onClicked: root.sectionState.setAll(!root.sectionState.allOpen)
+            }
+            Repeater {
+                model: root.shownSections.length > 1 ? root.shownSections : []
+                Components.TextButton {
+                    required property string modelData
+                    readonly property bool open: root.sectionState.openSections.includes(modelData)
+                    text: modelData
+                    fontFamily: Services.Ui.uiFont
+                    fontSize: Services.Ui.textSmall
+                    buttonHeight: Services.Ui.px(26)
+                    horizontalPadding: Services.Ui.spaceSm
+                    idleTextColor: open ? Services.Colors.accent : Services.Colors.foreground
+                    idleBorderColor: open ? Services.Colors.accent : Services.Ui.subtleBorder
+                    Accessible.name: (open ? "Hide " : "Show ") + modelData
+                    // An open section's chip folds it again; a closed one opens it alone.
+                    onClicked: open ? root.sectionState.setOpen(modelData, false) : root.showSection(modelData)
+                }
+            }
+        }
     }
 
-    GridLayout {
+    // The editor first in the tree, so the keyboard cursor reaches it before
+    // the long list; side by side it is drawn to the right and kept in view.
+    Item {
+        id: area
         x: root.horizontalPadding
         width: root.rowWidth
-        height: implicitHeight
-        columns: root.stackEditor ? 1 : 2
-        columnSpacing: 18
-        rowSpacing: 18
-
-        SettingsUi.KeybindList {
-            id: list
-            page: root
-        }
+        readonly property int gap: Services.Ui.spaceLg
+        readonly property int formWidth: root.stackEditor ? width : Math.min(Services.Ui.px(460), Math.round(width * 0.48))
+        readonly property int listWidth: root.stackEditor ? width : width - formWidth - gap
+        /// The editor's y beside the list: the top of the view, kept within the list.
+        readonly property real stickyY: Math.max(0, Math.min(root.contentY - (area.parent.y + area.y) + Services.Ui.spaceMd,
+            list.height - form.height))
+        implicitHeight: root.stackEditor ? form.height + gap + list.height : Math.max(list.height, form.height)
 
         SettingsUi.KeybindForm {
             id: form
             page: root
+            x: root.stackEditor ? 0 : area.listWidth + area.gap
+            y: root.stackEditor ? 0 : area.stickyY
+            width: area.formWidth
+        }
+
+        SettingsUi.KeybindList {
+            id: list
+            page: root
+            y: root.stackEditor ? form.height + area.gap : 0
+            width: area.listWidth
         }
     }
 }

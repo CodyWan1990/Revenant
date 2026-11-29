@@ -59,6 +59,33 @@ ShellRoot {
         check(others.every(o => types(s.barMonitorProfiles[o]?.left) === "clock"),
               "shared → separate imports it for each non-primary monitor (" + others.length + " here)");
 
+        console.warn("— applying a layout keeps the bar you had");
+        s.barLayoutMode = "shared";
+        s.barPresets = [{ name: "Mini", profile: { left: s.normalizeSection(["clock"]), center: [], right: [] } }];
+        s.barLeft = s.normalizeSection(["workspaces"]);
+        const backup = s.applyBarPresetKeepingCurrent("Mini", "");
+        check(backup === "Before Mini" && types(s.barLeft) === "clock", "the layout applies and the old bar is saved (" + backup + ")");
+        check(types(s.barPresets.find(p => p.name === "Before Mini")?.profile?.left) === "workspaces", "the backup holds the old bar");
+        check(s.applyBarPresetKeepingCurrent("Before Mini", "") === "" && types(s.barLeft) === "workspaces",
+              "going back makes no second backup: \"Mini\" already holds that bar");
+        s.barLeft = s.normalizeSection(["audio"]);
+        s.applyBarPresetKeepingCurrent("Mini", "");
+        check(s.barPresets.filter(p => p.name === "Before Mini").length === 1
+              && types(s.barPresets.find(p => p.name === "Before Mini").profile.left) === "audio",
+              "a newer backup replaces the old one of the same name");
+        check(s.applyBarPresetKeepingCurrent("nope", "") === "", "an unknown layout does nothing");
+        check(s.barPresets.find(p => p.name === "Before Mini")?.backup === true, "a backup is marked as one");
+        s.barLeft = s.normalizeSection(["tray"]);
+        check(s.applyBarPresetKeepingCurrent("Before Mini", "") === "Before Mini"
+              && !s.barPresets.some(p => p.name.startsWith("Before Before")),
+              "applying a backup backs up as \"Before Mini\", not \"Before Before Mini\"");
+        s.barPresets = [{ name: "Mini", profile: { left: s.normalizeSection(["clock"]), center: [], right: [] } },
+                        { name: "Before Mini", profile: { left: s.normalizeSection(["audio"]), center: [], right: [] } }];
+        s.barLeft = s.normalizeSection(["workspaces"]);
+        check(s.applyBarPresetKeepingCurrent("Mini", "") === "" && types(s.barLeft) === "clock"
+              && types(s.barPresets.find(p => p.name === "Before Mini").profile.left) === "audio",
+              "a layout the user saved as \"Before Mini\" is never overwritten");
+
         console.warn(failures === 0 ? "RESULT: all bar-profile tests passed"
                                     : "RESULT: " + failures + " bar-profile test(s) FAILED");
     }

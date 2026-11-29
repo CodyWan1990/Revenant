@@ -1,6 +1,7 @@
 singleton Paths Paths.qml
 singleton Colors Colors.qml
 singleton Icons Icons.qml
+singleton Wm Wm.qml
 singleton I3 I3.qml
 singleton Theme Theme.qml
 singleton Actions Actions.qml
@@ -28,3 +29,4 @@ singleton ClipImages ClipImages.qml
 singleton Wifi Wifi.qml
 singleton Disks Disks.qml
 singleton Wallpaper Wallpaper.qml
+singleton KeyMode KeyMode.qml

@@ -26,7 +26,10 @@ QtObject {
     /// Sources whose last check failed ("system: exit 1"), so a failed check
     /// shows as a failure instead of "up to date".
     readonly property var errors: [system, flatpak, snap].filter(s => s.error).map(s => s.label + ": " + s.error)
-
+    /// When the last round of checks finished (ms since the epoch); 0 = none
+    /// yet this session.
+    property real lastChecked: 0
+    onCheckingChanged: if (!checking) lastChecked = Date.now()
 
     /// Check every source again; a source already checking is left to finish.
     function refresh() {
@@ -38,6 +41,11 @@ QtObject {
     function upgradeSystem() { system.upgrade(); }
     function upgradeFlatpaks() { flatpak.upgrade(); }
     function upgradeSnaps() { snap.upgrade(); }
+    /// Every source with pending updates, each in its own terminal.
+    function upgradeAll() {
+        for (const source of [system, flatpak, snap])
+            if (source.packages.length > 0) source.upgrade();
+    }
 
     /// One package source: `sys-updates.sh <checkArg>` prints a JSON array of
     /// packages, `sys-updates.sh <upgradeArg>` runs the upgrade in a terminal.

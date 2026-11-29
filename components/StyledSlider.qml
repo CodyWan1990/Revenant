@@ -2,7 +2,9 @@ import QtQuick
 import QtQuick.Layouts
 import "../services" as Services
 
-/// Reusable labeled slider with track, fill, and thumb.
+/// Reusable labeled slider: label | track | value. The track stops at
+/// maxTrackWidth and the value column has a fixed width, so sliders on a
+/// page line up and a wide window leaves the spare room empty on the right.
 Item {
     id: root
     width: parent ? parent.width : 300
@@ -16,43 +18,65 @@ Item {
     property real stepSize: 1
     property int decimals: 0
     /// Width of the label column; widen it for long setting names.
-    property int labelWidth: 100
+    property int labelWidth: Services.Ui.labelWidth
     /// Set by a host whose keyboard cursor is on this row.
     property bool cursor: false
+    /// The setting's default, marked with a tick on the track; NaN = no tick.
+    property real defaultValue: NaN
+    /// Widest the track gets (Ui.sliderMaxWidth); the row's spare width
+    /// stays empty on the right.
+    property int maxTrackWidth: Services.Ui.sliderMaxWidth
+    /// Fixed width of the value column, so tracks line up row to row.
+    property int valueWidth: Services.Ui.sliderValueWidth
 
     signal moved(real value)
+
+    opacity: Services.Ui.enabledOpacity(root)
 
     /// Keyboard surface (see SettingsPage). A slider has nothing to open, so
     /// Enter does nothing and the arrows do the work.
     function keyActivate() {}
 
     function keyAdjust(delta) {
+        if (!enabled)
+            return;
         const step = stepSize > 0 ? stepSize : (to - from) / 100;
         moved(Math.max(from, Math.min(to, value + delta * step)));
     }
 
-    property real normalizedValue: (value - from) / (to - from)
+    function fraction(v) { return Math.max(0, Math.min(1, (v - from) / (to - from))); }
+
+    property real normalizedValue: fraction(value)
     property string displayValue: decimals > 0
         ? value.toFixed(decimals) + suffix
         : Math.round(value) + suffix
 
     RowLayout {
+        id: layout
         anchors.fill: parent
         anchors.leftMargin: 4
         anchors.rightMargin: 4
         spacing: 12
 
         StyledText {
+            id: labelText
             text: root.label
             color: root.cursor ? Services.Colors.accent : Services.Colors.foreground
+            font.family: Services.Ui.uiFont
             font.pixelSize: Services.Ui.textBodyLarge
             font.bold: root.cursor
+            elide: Text.ElideRight
             Layout.preferredWidth: root.labelWidth
             visible: root.label !== ""
         }
 
+        // Width is worked out rather than left to fillWidth, which would
+        // split the spare room with the filler below.
         Item {
-            Layout.fillWidth: true
+            id: trackBox
+            Layout.preferredWidth: Math.max(0, Math.min(root.maxTrackWidth,
+                layout.width - root.valueWidth - layout.spacing
+                - (labelText.visible ? root.labelWidth + layout.spacing : 0)))
             Layout.fillHeight: true
 
             Rectangle {
@@ -60,28 +84,40 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width
                 height: 10
-                radius: 5
+                radius: Services.Ui.radiusSm
                 color: Services.Colors.color8
+
+                // The default value, under the fill: shows above and below it.
+                Rectangle {
+                    visible: !isNaN(root.defaultValue)
+                    x: track.width * root.fraction(root.defaultValue) - width / 2
+                    y: -2
+                    width: 2
+                    height: track.height + 4
+                    color: Services.Colors.outline
+                }
 
                 Rectangle {
                     width: parent.width * root.normalizedValue
                     height: parent.height
-                    radius: 5
+                    radius: Services.Ui.radiusSm
                     color: Services.Colors.accent
                 }
 
-                // Also shown for the keyboard cursor, so the row you are about
-                // to change with Left/Right is the one showing a grip.
+                // Always shown, so the value reads at rest; the keyboard
+                // cursor adds a ring, so the row Left/Right will change shows.
                 Rectangle {
-                    x: parent.width * root.normalizedValue - 7
-                    y: -2
-                    width: 14
-                    height: 14
-                    radius: 7
+                    x: parent.width * root.normalizedValue - width / 2
+                    y: (parent.height - height) / 2
+                    width: 16
+                    height: 16
+                    radius: Services.Ui.pillRadius(height)
                     color: sliderArea.containsMouse || sliderArea.pressed
                         ? Services.Colors.foreground
                         : Services.Colors.accent
-                    visible: sliderArea.containsMouse || sliderArea.pressed || root.cursor
+                    border.color: Services.Colors.foreground
+                    border.width: root.cursor ? 2 : 0
+                    Behavior on color { ColorAnimation { duration: Services.Ui.durFast } }
                 }
             }
 
@@ -91,6 +127,7 @@ Item {
                 anchors.topMargin: -8
                 anchors.bottomMargin: -8
                 hoverEnabled: true
+                cursorShape: root.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                 // The settings tabs are Flickables; without this the flick
                 // gesture steals the grab ~10px into a drag and the slider dies.
                 preventStealing: true
@@ -112,12 +149,17 @@ Item {
             }
         }
 
+        // Left-aligned, so the value sits just after the track end rather
+        // than at the far side of its column.
         StyledText {
             text: root.displayValue
             color: Services.Colors.foreground
             font.pixelSize: Services.Ui.textBodyLarge
-            Layout.preferredWidth: Math.max(48, implicitWidth)
-            horizontalAlignment: Text.AlignRight
+            elide: Text.ElideRight
+            Layout.preferredWidth: root.valueWidth
+            horizontalAlignment: Text.AlignLeft
         }
+
+        Item { Layout.fillWidth: true }
     }
 }

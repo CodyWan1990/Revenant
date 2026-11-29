@@ -1,0 +1,5 @@
+#!/bin/sh
+# Test stand-in for notify-send (scripts/run-qs-tests.sh puts tests/bin first
+# on PATH): logs each call to $HOME/notify-send.log, one line per call.
+echo "$*" >> "$HOME/notify-send.log"
+exit 0

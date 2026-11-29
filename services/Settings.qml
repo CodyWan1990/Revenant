@@ -60,7 +60,7 @@ QtObject {
         .concat(barPresets.filter(preset => preset.name !== defaultBarPresetName))
     property string preferredBarOutput: ""
     readonly property var barOutputs: Quickshell.screens.map(screen => screen.name).filter(name => name)
-    readonly property string primaryBarOutput: Services.I3.primaryOutput || barOutputs[0] || ""
+    readonly property string primaryBarOutput: Services.Wm.primaryOutput || barOutputs[0] || ""
     readonly property string selectedBarOutput: barOutputs.includes(preferredBarOutput)
         ? preferredBarOutput : barOutputs.includes(primaryBarOutput) ? primaryBarOutput : barOutputs[0] ?? ""
     readonly property string barEditOutput: barLayoutMode === "separate" ? selectedBarOutput : ""
@@ -127,9 +127,34 @@ QtObject {
         return true;
     }
 
-    function applyBarPreset(name, output) {
+    /// Apply a bar preset to `output`, first saving the bar as it is now as
+    /// "Before <name>" (marked `backup: true`), so the switch can be undone.
+    /// Only a backup this made is replaced; a layout the user saved under
+    /// that name is kept and the backup is skipped. Applying a backup backs
+    /// up as "Before <its layout>", never "Before Before …". No backup when a
+    /// preset already holds this bar. Returns the backup's name, or "" when
+    /// none was made.
+    function applyBarPresetKeepingCurrent(name, output) {
         const preset = allBarPresets.find(entry => entry.name === name);
-        if (preset) setBarValues(output, preset.profile);
+        if (!preset) return "";
+        const current = JSON.parse(JSON.stringify(barFor(output)));
+        const holdsCurrent = entry => {
+            const keys = Object.keys(entry.profile ?? {});
+            return keys.length > 0 && keys.every(key => JSON.stringify(entry.profile[key]) === JSON.stringify(current[key]));
+        };
+        let backup = "";
+        if (!allBarPresets.some(holdsCurrent)) {
+            const target = preset.backup ? name.replace(/^(Before )+/, "") : name;
+            const slot = "Before " + target;
+            const taken = allBarPresets.find(entry => entry.name === slot);
+            if (!taken || taken.backup === true) {
+                backup = slot;
+                barPresets = barPresets.filter(entry => entry.name !== slot)
+                    .concat({ name: slot, profile: current, backup: true });
+            }
+        }
+        setBarValues(output, preset.profile);
+        return backup;
     }
 
     /// Apply a bar preset to `output`, or with "*" to every bar: the shared
@@ -157,6 +182,8 @@ QtObject {
     property int shellRadius: defaultBindings.shellRadius()
     property string shellSurfaceStyle: "outlined"
     property bool shellAnimations: true
+    /// Vim keys in the keyboard panels and Settings (docs/vim-mode.md; Services.KeyMode).
+    property bool shellVimMode: false
     property string launcherMode: "full"
     property string launcherResultsLayout: "grid"
     /// Height of one result row in list layout (and compact search), px.
@@ -214,6 +241,12 @@ QtObject {
         if (all.includes(fontChoice)) return fontChoice;
         return fontFamilies.find(f => /nerd font|\bNF[MP]?\b/i.test(f)) ?? "sans-serif";   // fontconfig maps it to the system default
     }
+    /// The sans font for words people read in Settings (titles, labels,
+    /// descriptions; the role list is in services/Ui.qml). Stored as
+    /// general.uiFontFamily. "sans-serif" means fontconfig's default sans.
+    property string uiFontChoice: "sans-serif"
+    /// The choice if it's installed, else fontconfig's default sans.
+    readonly property string uiFontFamily: Qt.fontFamilies().includes(uiFontChoice) ? uiFontChoice : "sans-serif"
     property int fontSize: 17
     /// Panel, popup and Settings text, in % of the original sizes (Ui.text*).
     property int panelTextScale: 100
@@ -263,6 +296,11 @@ QtObject {
     property string screenshotNameFormat: "Screenshot_%Y-%m-%d_%H-%M-%S"
     property bool screenshotAskName: false
 
+    /// Window-manager backend (services/Wm.qml): "auto" (detect the running
+    /// WM) or a backend id (a key of Wm.backends: "i3", "none"); anything
+    /// else counts as "auto".
+    property string wmBackend: "auto"
+
 
     /// True once settings.json has been read, or ruled absent. Anything that
     /// branches on a stored value must wait for this — before it, every
@@ -288,6 +326,7 @@ QtObject {
         shellRadius: "appearance.radius",
         shellSurfaceStyle: "appearance.surfaceStyle",
         shellAnimations: "appearance.animations",
+        shellVimMode: "appearance.vimMode",
         launcherMode: "launcher.mode",
         launcherResultsLayout: "launcher.resultsLayout",
         launcherListRowHeight: "launcher.listRowHeight",
@@ -310,6 +349,7 @@ QtObject {
         updatesSnap: "updates.snap",
         polkitAgent: "polkit.agent",
         fontChoice: "general.fontFamily",
+        uiFontChoice: "general.uiFontFamily",
         fontSize: "general.fontSize",
         panelTextScale: "general.panelTextScale",
         appTerminal: "defaultApps.terminal",
@@ -327,7 +367,8 @@ QtObject {
         themeHooksDisabled: "theme.hooksDisabled",
         screenshotDir: "screenshots.directory",
         screenshotNameFormat: "screenshots.nameFormat",
-        screenshotAskName: "screenshots.askName"
+        screenshotAskName: "screenshots.askName",
+        wmBackend: "wm.backend"
     })
 
     // These hold widget-instance arrays, not scalars, so they go through

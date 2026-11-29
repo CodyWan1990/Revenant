@@ -7,21 +7,28 @@ import "../../../lib" as Lib
 /// Settings → Autostart, kept as simple as other desktops' startup settings
 /// (scripts/system/autostart.py):
 ///   Startup apps         login items that run under i3 (yours and the
-///                        system's), each with a switch; + Add for an
-///                        installed app or a command; click yours to edit
-///   Background services  the user services worth choosing, each a switch
-///                        (on = running now and at login)
+///                        system's), each with a switch, Edit and Remove;
+///                        "+ Add app" for an installed app, "Custom command"
+///                        for a command
+///   Services that start at login
+///                        the user services worth choosing, each a switch
+///                        (on = running now and at login), and a link to
+///                        the Services page
+///   Sound at login       the login volume
 /// Session plumbing (D-Bus, PipeWire, keyring, …), login items i3 doesn't
 /// run, and i3's own exec lines are not listed.
 SettingsUi.SettingsPage {
     id: root
     anchors.fill: parent
     horizontalPadding: 24
-    contentSpacing: 16
 
     property var entries: []
     property string message: ""
+    /// The message is a failure (set where it is made, never read from its text).
+    property bool messageIsError: false
     property bool dexInstalled: true
+    /// The desktop name dex filters login items for (autostart.py's ENVIRONMENT).
+    property string dexEnvironment: "i3"
     /// Adding: "" (closed) | "app" | "custom"
     property string formMode: ""
 
@@ -49,20 +56,27 @@ SettingsUi.SettingsPage {
     // Only while the Settings window shows this page (it stays loaded when hidden).
     Timer { interval: 5000; repeat: true; running: !root.busy && root.pageShown; onTriggered: worker.run("list") }
 
+    // The i3 exec-line source follows wm.backend ("" before Settings has
+    // loaded: the script then probes i3 itself).
     Lib.JsonScript {
         id: worker
         script: "system/autostart.py"
+        environment: ({ REVENANT_WM_BACKEND: Services.Wm.backend })
         fallbackError: "Could not read or change the autostart entries."
-        onFailed: message => { root.message = message; root.runQueued(); }
+        onFailed: message => { root.message = message; root.messageIsError = true; root.runQueued(); }
         onSucceeded: (result, operation) => {
             root.entries = result.entries;
             root.dexInstalled = result.dex ?? true;
+            root.dexEnvironment = result.environment ?? root.dexEnvironment;
             if (operation === "add-app" || operation === "add-custom") root.formMode = "";
             // A background refresh ("list") must not wipe the last message.
-            if (operation !== "list") root.message = ({
-                "add-app": "Added. It starts at your next login.", "add-custom": "Added. It starts at your next login.",
-                edit: "Saved.", remove: "Removed."
-            })[operation] ?? "";
+            if (operation !== "list") {
+                root.message = ({
+                    "add-app": "Added. It starts at your next login.", "add-custom": "Added. It starts at your next login.",
+                    edit: "Saved.", remove: "Removed."
+                })[operation] ?? "";
+                root.messageIsError = false;
+            }
             Qt.callLater(root.runQueued);
         }
     }
@@ -72,16 +86,14 @@ SettingsUi.SettingsPage {
         x: root.horizontalPadding
         width: root.rowWidth
         title: "Startup apps"
-        description: "Started when you log in. Click one of yours to edit it."
+        description: "Started when you log in."
 
-        Components.StyledText {
-            width: parent.width
-            visible: !root.dexInstalled
-            text: "dex isn't installed, so these don't start. Install dex and add "
-                + "`exec --no-startup-id dex --autostart --environment i3` to your i3 config."
-            color: Services.Colors.yellow
-            font.pixelSize: Services.Ui.textSmall
-            wrapMode: Text.WordWrap
+        Components.StatusLine {
+            kind: "warn"
+            text: root.dexInstalled ? "" : "dex isn't installed, so these don't start. Install dex and add "
+                + (Services.Wm.has("i3Config")
+                    ? "`exec --no-startup-id dex --autostart --environment " + root.dexEnvironment + "` to your i3 config."
+                    : "`dex --autostart --environment " + root.dexEnvironment + "` to your window manager's startup.")
         }
 
         Column {
@@ -100,6 +112,7 @@ SettingsUi.SettingsPage {
                     // Yours to edit or remove; a changed system one can be reset (×).
                     editable: modelData.editable && modelData.origin !== "system"
                     removable: modelData.removable
+                    removeText: modelData.origin === "override" ? "Reset" : "Remove"
                     command: modelData.command
                     delay: modelData.delay
                     busy: root.busy
@@ -111,77 +124,76 @@ SettingsUi.SettingsPage {
         }
 
         // ─── Add ───
-        Components.TextButton {
+        Row {
             visible: root.formMode === ""
-            text: "+ Add"
-            enabled: !root.busy
-            onClicked: { root.formMode = "app"; appPicker.currentValue = ""; appPicker.expand(); }
+            spacing: Services.Ui.spaceLg
+            SettingsUi.PrimaryButton {
+                id: addApp
+                objectName: "addApp"
+                text: "+ Add app"
+                enabled: !root.busy
+                onClicked: { root.formMode = "app"; appPicker.currentValue = ""; appPicker.expand(); }
+            }
+            Components.LinkButton {
+                objectName: "addCustom"
+                anchors.verticalCenter: addApp.verticalCenter
+                text: "Custom command"
+                enabled: !root.busy
+                onClicked: { root.formMode = "custom"; nameField.text = ""; commandField.text = ""; }
+            }
         }
         Column {
             width: parent.width
-            spacing: 10
+            spacing: Services.Ui.spaceMd
             visible: root.formMode !== ""
 
             SettingsUi.AppPicker {
                 id: appPicker
                 width: parent.width
-                labelWidth: 90
                 visible: root.formMode === "app"
                 onPicked: app => root.run("add-app", [app.id])
             }
             Components.LabeledSettingRow {
                 width: parent.width
                 label: "Name"
-                labelWidth: 90
                 visible: root.formMode === "custom"
                 Components.SettingField { id: nameField; width: parent.width }
             }
             Components.LabeledSettingRow {
                 width: parent.width
                 label: "Command"
-                labelWidth: 90
                 visible: root.formMode === "custom"
                 Components.SettingField { id: commandField; width: parent.width; placeholder: "Runs with sh: pipes, && and quotes work" }
             }
             Row {
-                spacing: 8
-                Components.TextButton {
+                spacing: Services.Ui.spaceSm
+                SettingsUi.PrimaryButton {
                     visible: root.formMode === "custom"
                     text: "Add"
-                    fontBold: true
                     enabled: !root.busy && nameField.text.trim() !== "" && commandField.text.trim() !== ""
                     onClicked: root.run("add-custom", [nameField.text, commandField.text])
                 }
                 Components.TextButton {
-                    visible: root.formMode === "app"
-                    text: "Custom command…"
-                    onClicked: { root.formMode = "custom"; nameField.text = ""; commandField.text = ""; }
-                }
-                Components.TextButton {
                     text: "Cancel"
+                    fontFamily: Services.Ui.uiFont
                     onClicked: root.formMode = ""
                 }
             }
         }
 
-        Components.StyledText {
-            width: parent.width
-            visible: text !== ""
+        Components.StatusLine {
             text: root.message
-            wrapMode: Text.WordWrap
-            color: root.message.startsWith("Could") || root.message.includes("rejected") || root.message.includes("changed")
-                ? Services.Colors.red : Services.Colors.surfaceVariantText
-            font.pixelSize: Services.Ui.textSmall
+            kind: root.messageIsError ? "error" : "ok"
         }
     }
 
-    // ─── Background services ───
+    // ─── Services that start at login ───
     Components.Card {
         x: root.horizontalPadding
         width: root.rowWidth
         visible: root.services.length > 0
-        title: "Background services"
-        description: "Your user services. On means running now and at every login."
+        title: "Services that start at login"
+        description: "Programs that run in the background without a window. On means running now and at every login."
 
         Column {
             width: parent.width
@@ -200,13 +212,17 @@ SettingsUi.SettingsPage {
                 }
             }
         }
+        Components.LinkButton {
+            pageId: "services"
+            text: "All services, with their status and logs"
+        }
     }
 
     // ─── Login volume (scripts/system/session.py) ───
     Components.Card {
         x: root.horizontalPadding
         width: root.rowWidth
-        title: "At login"
+        title: "Sound at login"
         description: "Applied once each time you log in, when the shell starts. Restarting the shell leaves your volume alone."
 
         Components.SettingsToggle {

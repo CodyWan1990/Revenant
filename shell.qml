@@ -18,7 +18,7 @@ ShellRoot {
 
     Process {
         id: monitorRestore
-        command: ["python3", Services.Paths.script("i3/monitor-layout.py"),
+        command: ["python3", Services.Paths.script("system/monitor-layout.py"),
             "restore", Services.Paths.monitorLayoutPath]
         running: !startup.monitorsRestored
         stdout: StdioCollector { id: monitorRestoreOutput }
@@ -118,6 +118,12 @@ ShellRoot {
         flow: Services.Polkit.flow
     }
 
+    /// A panel the current WM backend can't feed: say so instead of opening it empty.
+    function notAvailable(what) {
+        const wm = Services.Wm.backend === "none" || Services.Wm.backend === "" ? "this window manager" : Services.Wm.backend;
+        Quickshell.execDetached(["notify-send", "-a", Services.Paths.shellName, what, "Not available on " + wm + "."]);
+    }
+
     // ─── Action bus ───
     Connections {
         target: Services.Actions
@@ -130,14 +136,23 @@ ShellRoot {
         function onThemeSettings() { settingsWindow.openPage("theme"); }
         function onThemePicker() { themePicker.toggle(); }
         function onSettings() { settingsWindow.toggle(); }
+        function onSettingsPage(id) { settingsWindow.openPage(id); }
         // Capture first, then the selector opens over IPC (screenshotSelect).
         function onScreenshot() {
             Quickshell.execDetached(["bash", Services.Paths.script("screenshot/screenshot-capture.sh"), "region"]);
         }
-        function onWindowswitcher() { windowSwitcher.toggle(); }
+        // It lists the WM's windows and focuses the one picked.
+        function onWindowswitcher() {
+            if (Services.Wm.has("windows") && Services.Wm.has("focusWindow")) windowSwitcher.toggle();
+            else notAvailable("Window switcher");
+        }
         function onEmoji() { clipboardPicker.openSection("emoji"); }
         function onProcesses() { taskManager.toggle(); }
-        function onKeybinds() { keybindsPanel.toggle(); }
+        // Every way in (IPC, the KeybindsButton widget, …) comes through here.
+        function onKeybinds() {
+            if (Services.Wm.has("keybindList")) keybindsPanel.toggle();
+            else notAvailable("Keybinds");
+        }
         function onNotepad() { notepadPanel.toggle(); }
         function onWifiPassword(network, error) { wifiPasswordPanel.ask(network, error); }
     }

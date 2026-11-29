@@ -1,0 +1,17 @@
+#!/bin/sh
+# Test stand-in for xrandr: a canned two-monitor layout for --query; anything
+# else (a layout change) is only logged, so no test touches the real screens.
+case "$*" in
+    *--query*|"")
+        cat <<'EOF'
+Screen 0: minimum 320 x 200, current 6000 x 1440, maximum 16384 x 16384
+DP-0 connected primary 3440x1440+2560+0 (normal left inverted right x axis y axis) 797mm x 333mm
+   3440x1440    165.00*+ 144.00 +  60.00 +
+   2560x1440    120.00    60.00
+DP-1 connected 2560x1440+0+0 (normal left inverted right x axis y axis) 597mm x 336mm
+   2560x1440     59.95 + 164.96*
+HDMI-0 disconnected (normal left inverted right x axis y axis)
+EOF
+        ;;
+    *) echo "$*" >> "$HOME/xrandr.log" ;;
+esac

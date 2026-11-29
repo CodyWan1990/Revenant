@@ -103,6 +103,9 @@ ids=" ${ID:-} ${ID_LIKE:-} "
 # Quickshell is missing or too old. Every list was checked against the
 # distro's own package index; names a release lacks are dropped (apt,
 # pacman) or skipped (dnf) rather than failing the whole install.
+# i3 (Debian/Fedora `i3`, Arch `i3-wm`) is the default window manager and
+# stays in every list, but the shell no longer needs it: without i3 it runs
+# on its 'none' backend (xrandr, loginctl from systemd) and hides i3-only UI.
 fam="" pkgs=() mgr=() refresh=() xorg_pkgs=() dm_pkgs=() missing=() quickshell_hint=""
 case "$ids" in
     *" debian "*|*" ubuntu "*)

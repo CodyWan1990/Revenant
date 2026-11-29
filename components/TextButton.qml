@@ -6,6 +6,9 @@ Rectangle {
     id: root
 
     property string text: ""
+    /// The caption drawn; `text` unless a subtype swaps it (TryButton's
+    /// "Sent").
+    property string shownText: text
     property int fontSize: Services.Ui.textBody
     property bool fontBold: false
     property int horizontalPadding: 14
@@ -17,6 +20,9 @@ Rectangle {
     property color idleBorderColor: Services.Ui.subtleBorder
     property color hoverBorderColor: hoverColor
     property int borderWidth: 1
+    /// Caption font. Settings buttons use Services.Ui.uiFont; elsewhere the
+    /// shell's mono font for now.
+    property string fontFamily: Services.Ui.monoFont
     /// Set by a host whose keyboard cursor is on this button.
     property bool cursor: false
     readonly property bool hovered: mouse.containsMouse
@@ -30,17 +36,19 @@ Rectangle {
     implicitHeight: buttonHeight
     radius: Services.Ui.radiusMd
     color: hovered ? hoverColor : idleColor
+    Behavior on color { ColorAnimation { duration: Services.Ui.durFast } }
     border.color: hovered ? hoverBorderColor
         : (cursor ? Services.Colors.accent : idleBorderColor)
     border.width: cursor ? 2 : borderWidth
-    opacity: enabled ? 1 : 0.5
+    opacity: Services.Ui.enabledOpacity(root)
 
     StyledText {
         id: label
         anchors.centerIn: parent
-        text: root.text
+        text: root.shownText
         color: root.hovered ? root.hoverTextColor : root.idleTextColor
         font.pixelSize: root.fontSize
+        font.family: root.fontFamily
         font.bold: root.fontBold
     }
 

@@ -50,8 +50,9 @@ target="$(cd "$target" && pwd)"
 git -C "$repo" archive --format=tar "HEAD:$prefix" | tar -x -C "$target"
 source_rev="$(git -C "$repo" rev-parse --short HEAD)"
 
-# The README's clone URL.
-{ grep -rl --null '@REPO_URL@' "$target" || true; } | xargs -0 -r sed -i "s|@REPO_URL@|$url|g"
+# The README's clone URL. Only the README: this script names the placeholder
+# too, and filling it in here would break the exported copy of the script.
+sed -i "s|@REPO_URL@|$url|g" "$target/README.md"
 
 # Personal details that must not ship. Case-sensitive and whole-word for the
 # user name, so "CodyWan" in LICENSE (a deliberate credit) doesn't trip it.

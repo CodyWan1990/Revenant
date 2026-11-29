@@ -32,7 +32,7 @@ RowLayout {
     }
 
     function perform(action) {
-        if (action === "logout") Services.I3.quit();
+        if (action === "logout") Services.Wm.quit();
         else if (action === "reboot") power("reboot");
         else if (action === "shutdown") power("poweroff");
     }
@@ -42,22 +42,27 @@ RowLayout {
     Repeater {
         model: root.actions
 
-        delegate: Rectangle {
+        // The shared selection treatment; only Shutdown marks it in red.
+        delegate: InteractiveListRow {
             id: btn
             required property var modelData
             required property int index
-            readonly property bool active: mouse.containsMouse || index === root.selectedIndex
-            readonly property color accentCol: modelData.danger ? Services.Colors.red : Services.Colors.color1
-            readonly property color fgCol: active
-                ? (modelData.danger ? Services.Colors.foreground : Services.Colors.background)
-                : (modelData.danger ? Services.Colors.red : Services.Colors.foreground)
+            readonly property color fgCol: modelData.danger ? Services.Colors.red
+                : selected ? Services.Ui.menuSelectionText : Services.Colors.foreground
 
             Layout.fillWidth: true
             Layout.preferredHeight: root.buttonHeight
             radius: Services.Ui.radiusSm
-            color: active ? accentCol : Services.Colors.color0
-            border.color: active ? accentCol : Services.Colors.color8
+            tile: true
+            selected: index === root.selectedIndex
+            accentColor: modelData.danger ? Services.Colors.red : Services.Colors.accent
+            idleColor: Services.Colors.color0
+            border.color: Services.Colors.color8
             border.width: 1
+            onEntered: root.hovered(btn.index)
+            onClicked: root.confirm
+                ? root.requested(btn.modelData.action, btn.modelData.label)
+                : root.perform(btn.modelData.action)
 
             Column {
                 anchors.centerIn: parent
@@ -78,16 +83,6 @@ RowLayout {
                     font.pixelSize: Services.Ui.textBodyLarge
                     anchors.horizontalCenter: parent.horizontalCenter
                 }
-            }
-
-            MouseArea {
-                id: mouse
-                anchors.fill: parent
-                hoverEnabled: true
-                onContainsMouseChanged: if (containsMouse) root.hovered(btn.index)
-                onClicked: root.confirm
-                    ? root.requested(btn.modelData.action, btn.modelData.label)
-                    : root.perform(btn.modelData.action)
             }
         }
     }

@@ -5,7 +5,8 @@ too. It holds the person's own notes on their setup: what they changed and
 how they like it. Revenant never writes or replaces it, so put lasting notes
 about this machine there.
 
-Revenant is a desktop shell for **i3 on X11**, written in QML on
+Revenant is a desktop shell for **X11**, made for **i3** (the default
+window manager; others run with fewer features, see *Window managers*), written in QML on
 [Quickshell](https://quickshell.org) 0.3 (Qt 6). It provides the bar, app
 launcher, notifications, Control Center, clipboard history, Alt+Tab, power
 menu, screenshots, the Settings window and the theme switcher. When someone
@@ -34,7 +35,8 @@ You can:
 - change any setting (`settings.json`)
 - open any panel or Settings page from a key or a script (IPC)
 - send notifications
-- edit i3's keybinds and options through the shell's i3 writers
+- edit i3's keybinds and options through the shell's i3 writers (i3 only;
+  hidden on other window managers)
 
 You can't:
 - use transparency or rounded *windows*: there is no compositor, so every
@@ -60,7 +62,7 @@ it offers. Read the file rather than guessing:
 | `Actions` | open things: `launcher()`, `clipboard()`, `settings()`, `powermenu()`, `notepad()`, `processes()`, `themePicker()`, … |
 | `Theme` | the themes and `apply(slug)` |
 | `Paths` | every path the shell uses (`configDir`, `stateDir`, `script(name)`) |
-| `I3` | workspaces, windows, outputs (the one window-manager seam) |
+| `Wm` | workspaces, windows, outputs, `backend`, `has(feature)` (the one window-manager seam; `I3` is a deprecated alias) |
 | `NotifManager`, `Audio`, `Media`, `SystemStats`, `Weather`, `Wifi`, … | what their names say |
 
 ## Changing things safely
@@ -106,7 +108,7 @@ screenshots in progress and the copied-image history, in RAM.
 | Call | Opens / does |
 |---|---|
 | `launcher`, `clipboard`, `clipimages`, `emoji`, `windowswitcher`, `powermenu`, `wallpaper`, `themes`, `processes`, `keybinds`, `notepad`, `weather` | that panel (toggles) |
-| `settings`, `settingsPage <id>` | the Settings window, at a page: `theme`, `theme_hooks`, `bar_widgets`, `bar_appearance`, `launcher`, `notifications`, `keybinds`, `monitors`, `autostart`, … (the ids in `services/SettingsTabs.qml`); `presets`, `colours`, `wallpapers` open that part of `theme` |
+| `settings`, `settingsPage <id>` | the Settings window, at a page: `theme`, `theme_hooks`, `bar_widgets`, `bar_appearance`, `launcher`, `notifications`, `keybinds`, `monitors`, `autostart`, … (the ids in `services/SettingsTabs.qml`); `presets`, `colours`, `wallpapers` open the Looks, Colours or Wallpapers tab of `theme`; `desktop_appearance` (the old Icons & cursor page) opens `fonts` at its Desktop icons & cursor part; `network` is one page, and the old `network_overview`, `wifi`, `network_details`, `connections` open its status, Wi-Fi, Troubleshooting or Saved networks & VPNs part (a collapsed part opens) |
 | `themePreset <id or name>` | apply a saved preset (colours, each monitor's wallpaper, and its bar layout if it has one); prints `ok` or `no such preset` |
 | `screenshot` | the region/window/screen selector |
 | `updatesRefresh` | re-check for updates |
@@ -201,6 +203,11 @@ BarUi.BarWidget {
 }
 ```
 
+**Window-manager calls in a widget:** use `Services.Wm` (not `Services.I3`,
+which is only kept for old widgets). Before running a WM-specific tool
+(`i3-msg`, …), check `Services.Wm.backend === "i3"` or
+`Services.Wm.has("<feature>")`; on other WMs the lists are empty.
+
 **`BarUi.BarWidget`**, the base most widgets use:
 - **What the bar sets:** `bar`, and `instance` (this widget's entry, with your option keys).
 - **What you set:**
@@ -281,6 +288,7 @@ Its environment also carries:
 ```sh
 #!/bin/sh
 # theme-hook: Alacritty
+# The Alacritty terminal's colours.
 # Writes ~/.config/alacritty/colors.toml; import it from alacritty.toml.
 out="$HOME/.config/alacritty/colors.toml"
 [ -d "${out%/*}" ] || exit 0                      # not installed: nothing to do
@@ -290,7 +298,7 @@ printf '%s\n' "$new" > "$out"
 ```
 
 How hooks are named and ordered:
-- The `# theme-hook: Name` line and the comment lines under it are what the Settings page shows.
+- The `# theme-hook: Name` line and the comment lines under it are what the Settings page shows: the first comment line is the hook's one-line summary, any further lines go under its Details (with the script's path).
 - The **id** is the file name without a leading number and the extension. A hook named like a built-in (`kitty`, `gtk`, …) **replaces** it.
 - Hooks run in order of their number (`25-discord` runs between kitty, 30, and gtk, 40); one without a number runs at 90.
 
@@ -329,7 +337,32 @@ Settings → Themes & wallpapers → Colours; the theme builder there writes the
 - **Recolouring another app:** a theme hook.
 - **Opening shell UI from elsewhere** (i3 binds, scripts, other apps): IPC.
 - **Session settings:** key repeat, blanking and DPMS live in `session.env`, written by Settings and applied by the shell itself whenever it starts (`scripts/system/session.py start`; the login volume once per session). No login-file line is needed.
-- **i3 config changes:** go through the shell's i3 writers. They share `scripts/i3/i3_config.py`: lock, check with `i3 -C`, write atomically, and put the old file back if the reload fails. Don't hand-edit what Settings → Keybinds / Windows & gaps manage (`modules/keys/*.config`, `modules/window-options.config`).
+- **i3 config changes** (i3 only: the pages and writers are hidden on other window managers): go through the shell's i3 writers. They share `scripts/i3/i3_config.py`: lock, check with `i3 -C`, write atomically, and put the old file back if the reload fails. Don't hand-edit what Settings → Keybinds / Windows & gaps manage (`modules/keys/*.config`, `modules/window-options.config`).
+
+## Window managers
+
+`Services.Wm` picks a backend: `i3`, or `none` (no supported WM: empty
+workspace/window lists, monitors from `xrandr`, log out via `loginctl`).
+The `wm.backend` key in `settings.json` sets it: `"auto"` (default: i3 if it
+answers), `"i3"` or `"none"`; it applies live. `auto` takes i3 when `I3SOCK`
+is set, else asks `i3 --get-socketpath`, retrying after 1 s, 3 s and 10 s,
+then gives up: if i3 appears later, `auto` stays `none` until the setting
+changes or the shell restarts.
+
+Without i3 (the `none` backend):
+
+- the Workspaces, Running apps and Keybinds bar widgets hide (also when
+  already on the bar), and the bar editor doesn't offer them;
+- Alt+Tab / IPC `windowswitcher` and IPC `keybinds` send a "Not available"
+  notification instead of opening;
+- the launcher's "focus the existing window" launches a new one instead;
+- Settings → Keybinds and Windows & gaps are hidden, and Autostart's i3
+  `exec` lines are off;
+- screenshot window snapping uses EWMH (`scripts/screenshot/ewmh-windows.py`,
+  python3-xlib);
+- log out is `loginctl terminate-session` (this session only).
+
+Adding a backend: the shell's `services/wm/README.md`.
 
 ## Changing the shell itself
 
@@ -340,8 +373,9 @@ panel), edit the shell. Its `README.md` has the full layout. The rules:
 - **Text sizes:** from `Services.Ui`, never a literal `pixelSize` (`check-architecture.sh` rejects one).
 - **Settings pages:** one file per page in `panels/settings/pages/`.
   - Each page is a `SettingsUi.SettingsPage` (that gives it the keyboard cursor).
-  - Register it in `services/SettingsTabs.qml`.
+  - Register it in `services/SettingsTabs.qml` (optional `keywords: [...]` on the page, or on an alias for one part, are extra search words).
   - Scans and polls on a page follow its `pageShown`.
+  - Build it from the shared controls (`Card`, `OptionRow`, `StyledSlider`, `StatusLine`, `ConfirmButton` for anything destructive, `LinkButton` to another page, `PresetChoice`, `TryButton`, `PrimarySwitch`) and the `Ui` tokens (`uiFont` for words, `monoFont` for data, `space*`, `proseWidth`, `labelWidth`, `pillRadius()`, `enabledOpacity()`); they already work with the keyboard cursor. Which goes where: [docs/settings-ui.md](docs/settings-ui.md).
   - Scripts that answer with one JSON object run through `lib/JsonScript.qml`.
   - The sidebar shows a page's `material` icon when the person picked Material icons, and its `nerd` glyph otherwise. The bundled Material font only has the names in `lib/MaterialCodepoints.js`, so choose one of those (`check-architecture.sh` checks).
 - **Processes:** a `Process` that can be asked to run again while running must be a `lib/QueuedProcess`.
@@ -350,6 +384,7 @@ panel), edit the shell. Its `README.md` has the full layout. The rules:
   - Dropdowns and toasts are `PopupWindow`s: mouse only, and they close via `scripts/system/click-watch.py`.
   - Keyboard panels are `FloatingWindow`s titled `revenant`, which the i3 rules match.
   - Don't animate a window's size: i3 gets a resize command per frame.
+- **Vim mode:** a new keyboard panel opts in (`keyModel`, `Keys.forwardTo: panel.vimForward`, the `vim*` members, `vimSearch()` → false without a search); see [docs/vim-mode.md](docs/vim-mode.md).
 - **New settings:** add a property *and* its key path in `services/Settings.qml`'s schema. An array or object property also goes in `objectProps`.
 - **QML naming:** don't name properties `on…`.
 - **Before you're done:** `scripts/dev/check.sh` runs qmllint (warning-free), the architecture rules, `bash -n`, the Python compile check, the QML tests in `tests/` and the example widgets, in about 15 s. Add a `tests/<name>.qml` for new logic, following the existing ones.
@@ -358,16 +393,17 @@ panel), edit the shell. Its `README.md` has the full layout. The rules:
 
 | You changed | Run |
 |---|---|
-| your widget | `~/.config/quickshell/revenant/scripts/dev/check-widget.sh ~/.config/revenant/widgets/<id>`: checks `widget.json`, then loads `Widget.qml` once in a sandbox and fails on any error from its folder. Then add it to the bar and look at it. |
+| your widget | `~/.config/quickshell/revenant/scripts/dev/check-widget.sh ~/.config/revenant/widgets/<id>`: checks `widget.json`, then loads `Widget.qml` once in a sandbox and fails on any error from its folder or an `icon` that isn't an `Icons` key. Its last line says what the widget shows after its first poll (`shows "…"`): a fallback there (`0`, `--`, empty) means the data didn't arrive or was mangled, e.g. a byte count in a 32-bit `int` property (use `real`). Also **run the widget's command once in a terminal** and confirm its output is a real value. Then add it to the bar and look at it. |
 | a theme hook | `theme-hooks.py list` (is it there, in order, enabled?), then switch theme (or Re-apply) and check the app and the log |
 | a theme | pick it in Settings → Themes & wallpapers → Colours |
-| a preset (theme + wallpapers) | `theme.presets` in `settings.json`, or Settings → Themes & wallpapers → Presets; apply with `ipc call shell themePreset <name>` |
+| a look (theme preset: theme + wallpapers) | `theme.presets` in `settings.json`, or Settings → Themes & wallpapers → Looks; apply with `ipc call shell themePreset <name>` |
 | `settings.json` | the log shows no parse error; the change is visible |
 | the shell | `scripts/dev/check.sh`, then restart and try it |
 
 `check-widget.sh` doesn't lay the widget out on a real bar or click it, and
 a hook's success is the app changing colour. Always look at the result
-(*Seeing it*).
+(*Seeing it*). When you report back, give only values you actually saw in a
+command's output; if you didn't run it, say so.
 
 ## Keep in mind
 

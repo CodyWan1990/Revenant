@@ -21,6 +21,12 @@ QtObject {
     readonly property bool hardwareEnabled: Networking.wifiHardwareEnabled
     readonly property var networks: wifi ? wifi.networks.values : []
     readonly property var current: networks.find(n => n.connected) ?? null
+    /// No other device is connected, so disconnecting Wi-Fi takes the
+    /// computer offline. Quickshell.Networking only reports Wi-Fi and wired
+    /// devices: a phone or Bluetooth tether isn't seen, so this errs on the
+    /// side of asking.
+    readonly property bool onlyUplink: !devices.some(d => d !== wifi && d.connected
+        && (d.type === DeviceType.Wired || d.type === DeviceType.Wifi))
 
     /// Connected, then saved, then strongest first.
     readonly property var listed: networks.slice().sort((a, b) =>

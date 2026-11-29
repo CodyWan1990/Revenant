@@ -15,6 +15,8 @@ Components.OverlayPanel {
 
     required property var flow
     closeOnFocusLoss: false
+    // Vim mode: typing-first, always INSERT (Esc still cancels, Enter submits).
+    keyModel: "insert"
 
     readonly property var identities: flow?.identities ?? []
     readonly property bool canRespond: !!flow && flow.isResponseRequired && !flow.isCompleted

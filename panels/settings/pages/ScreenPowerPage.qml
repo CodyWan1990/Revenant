@@ -11,10 +11,33 @@ SettingsUi.SettingsPage {
     id: root
     anchors.fill: parent
     horizontalPadding: 24
-    contentSpacing: 16
 
     readonly property var v: Services.Session.values
     readonly property bool dpms: v.DPMS === "on"
+
+    /// Usual idle times in minutes; 0 = Never.
+    readonly property var minuteChoices: [
+        { value: 0, label: "Never" }, { value: 1, label: "1 min" }, { value: 5, label: "5 min" },
+        { value: 10, label: "10 min" }, { value: 15, label: "15 min" }, { value: 30, label: "30 min" },
+        { value: 60, label: "1 h" }
+    ]
+
+    /// One line for what happens when you're away, from a values map like
+    /// Session.values: "Black at 10 min, off at 15 min."
+    function summary(vals) {
+        const blank = vals.SCREEN_BLANK_MIN ?? 0;
+        const on = vals.DPMS === "on";
+        const standby = vals.DPMS_STANDBY_MIN ?? 10;
+        const off = vals.DPMS_OFF_MIN ?? 10;
+        if (blank === 0 && !on)
+            return "The screen stays on.";
+        const black = blank > 0 ? "Black at " + blank + " min" : "Never goes black";
+        if (!on)
+            return black + ", the monitors stay on.";
+        const sleep = standby < off ? "starts sleeping at " + standby + " min, fully off at " + off + " min"
+            : "off at " + off + " min";
+        return black + ", " + sleep + ".";
+    }
 
     /// X refuses DPMS times out of order, so moving one past its neighbour
     /// pushes the neighbour along: standby ≤ suspend ≤ off.
@@ -28,9 +51,15 @@ SettingsUi.SettingsPage {
             if ((v[order[i]] ?? 10) > minutes) Services.Session.set(order[i], minutes);
     }
 
-    /// The simple "turn off after" slider: every stage at once, so the
-    /// monitor goes straight to off. The stages card can split them again.
-    function setAllDpms(minutes) {
+    /// "Turn monitors off after": 0 (Never) turns power saving off; any other
+    /// time turns it on with every stage at that time, so the monitor goes
+    /// straight to off. The stages card can split them again.
+    function setMonitorsOff(minutes) {
+        if (minutes <= 0) {
+            Services.Session.set("DPMS", "off");
+            return;
+        }
+        Services.Session.set("DPMS", "on");
         for (const key of ["DPMS_STANDBY_MIN", "DPMS_SUSPEND_MIN", "DPMS_OFF_MIN"])
             Services.Session.set(key, minutes);
     }
@@ -41,40 +70,45 @@ SettingsUi.SettingsPage {
         title: "When you're away"
         description: "What the screen does when you haven't touched the mouse or keyboard for a while. "
             + "Full-screen videos, and the coffee-cup widget on the bar, keep it on."
+        enabled: Services.Session.ready
 
-        SettingsUi.SliderRow {
-            title: "Blank the screen after"
+        Components.StatusLine {
+            objectName: "summaryLine"
+            kind: "info"
+            text: Services.Session.ready ? root.summary(root.v) : ""
+        }
+
+        SettingsUi.PresetChoice {
+            objectName: "blankChoice"
+            title: "Turn screen black after"
             description: "The picture goes black, but the monitor stays on."
+            choices: root.minuteChoices
             from: 0; to: 120; suffix: " min"
-            valueText: value === 0 ? "Never" : ""
             value: root.v.SCREEN_BLANK_MIN ?? 0
-            onMoved: value => Services.Session.set("SCREEN_BLANK_MIN", Math.round(value))
+            onSelected: value => Services.Session.set("SCREEN_BLANK_MIN", Math.round(value))
         }
 
-        Components.SettingsToggle {
-            width: parent.width
-            label: "Turn the monitors off to save power"
-            description: "Moving the mouse or pressing a key turns them back on."
-            checked: root.dpms
-            enabled: Services.Session.ready
-            onToggled: value => Services.Session.set("DPMS", value ? "on" : "off")
-        }
-
-        SettingsUi.SliderRow {
-            visible: root.dpms
-            title: "Turn them off after"
+        SettingsUi.PresetChoice {
+            objectName: "offChoice"
+            title: "Turn monitors off after"
+            description: "Saves power. Moving the mouse or pressing a key turns them back on."
+            choices: root.minuteChoices
             from: 1; to: 120; suffix: " min"
-            value: root.v.DPMS_OFF_MIN ?? 10
-            onMoved: value => root.setAllDpms(Math.round(value))
+            value: root.dpms ? (root.v.DPMS_OFF_MIN ?? 10) : 0
+            onSelected: value => root.setMonitorsOff(Math.round(value))
         }
 
-        Components.StyledText {
-            width: parent.width
-            visible: Services.Session.error !== ""
+        Components.StatusLine {
+            readonly property int sleepAt: Services.Session.sleepsBeforeBlank(root.v)
+            kind: "warn"
+            text: sleepAt > 0
+                ? "The monitor starts sleeping after " + sleepAt + " min, before the screen would go black, so "
+                    + "the black screen never shows. Turn it black sooner, or set that to Never."
+                : ""
+        }
+        Components.StatusLine {
+            kind: "error"
             text: Services.Session.error
-            wrapMode: Text.WordWrap
-            color: Services.Colors.red
-            font.pixelSize: Services.Ui.textSmall
         }
     }
 
@@ -82,7 +116,7 @@ SettingsUi.SettingsPage {
         x: root.horizontalPadding
         width: root.rowWidth
         visible: root.dpms
-        title: "Power-saving stages"
+        title: "Advanced: power-saving stages"
         description: "Some monitors power down in steps, each using less power and taking a little longer to wake. "
             + "Each step comes no sooner than the one before it."
         collapsible: true

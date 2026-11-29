@@ -77,10 +77,9 @@ BarUi.BarWidget {
                         readonly property var theme: Services.Theme.themes.find(t => t.slug === modelData.theme)
                         width: body.width
                         height: 32
-                        selected: current
-                        accentColor: themePopup.widgetAccent
+                        // The preset in use is marked by its ✓ and accent name,
+                        // not as a selection: this mouse-only popup has none.
                         hoverColor: themePopup.widgetAccent
-                        selectedColor: Services.Colors.withAlpha(themePopup.widgetAccent, 0.2)
                         onClicked: { Services.Theme.applyPreset(modelData.id); themePopup.close(); }
 
                         RowLayout {

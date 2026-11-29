@@ -12,7 +12,7 @@ Item {
     // Split icon (RichText, colored) + title (PlainText, elides) so the title
     // truncates with "…" — Qt ignores elide on RichText.
     readonly property int maxTitleWidth: instance.maxWidth ?? 360
-    visible: Services.I3.focusedWindowTitle !== ""
+    visible: Services.Wm.focusedWindowTitle !== ""
     implicitWidth: wtRow.implicitWidth + 4
     implicitHeight: wtRow.implicitHeight
 
@@ -38,7 +38,7 @@ Item {
             Components.StyledText {
                 id: windowTitleText
                 textFormat: Text.PlainText
-                text: Services.I3.focusedWindowTitle
+                text: Services.Wm.focusedWindowTitle
                 color: Services.Colors.foreground
                 font.pixelSize: Services.Settings.fontSize
                 elide: Text.ElideRight

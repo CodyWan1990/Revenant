@@ -5,10 +5,15 @@ import "../services" as Services
 import "../components" as Components
 
 /// Keybind cheat sheet, modelled on Dux Shell's keybinds modal (MIT): every
-/// i3 binding (scripts/i3/keybinds.py), grouped by the config's own
+/// binding of the running WM (its backend's keybindScript), grouped by the config's own
 /// section comments, keys drawn as keycaps. Type to filter; Esc closes.
+/// Only for a backend with Services.Wm.features.keybindList; shell.qml
+/// decides whether it opens.
 Components.OverlayPanel {
     id: panel
+
+    /// The backend's bind lister (WmBackend.keybindScript; "" without one).
+    readonly property string bindScript: Services.Wm.keybindScript
 
     property var binds: []      // [{ section, keys, action, source, note }]
 
@@ -26,12 +31,23 @@ Components.OverlayPanel {
         return out;
     }
 
-    onOpened: { search.text = ""; load.running = true; flick.contentY = 0; }
+    onOpened: {
+        search.text = "";
+        flick.contentY = 0;
+        if (bindScript !== "") load.running = true;
+        else binds = [];
+    }
     onFocusRequested: search.forceActiveFocus()
+
+    // ─── Vim mode (components/VimKeys.qml): the sheet just scrolls ───
+    function scrollTo(y) { flick.contentY = Math.max(0, Math.min(Math.max(0, flick.contentHeight - flick.height), y)); }
+    function vimStep(dx, dy) { if (dy !== 0) scrollTo(flick.contentY + 60 * dy); }
+    function vimEdge(dir) { scrollTo(dir < 0 ? 0 : flick.contentHeight); }
+    function vimHalfPage(dir) { scrollTo(flick.contentY + dir * flick.height / 2); }
 
     Process {
         id: load
-        command: ["python3", Services.Paths.script("i3/keybinds.py")]
+        command: ["python3", Services.Paths.script(panel.bindScript)]
         stdout: StdioCollector {
             onStreamFinished: {
                 try { panel.binds = JSON.parse(this.text); }
@@ -70,7 +86,7 @@ Components.OverlayPanel {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 36
-                radius: 18
+                radius: Services.Ui.radiusMd
                 color: Services.Colors.surfaceContainerHigh
 
                 TextInput {
@@ -83,6 +99,8 @@ Components.OverlayPanel {
                     font.family: Services.Settings.fontFamily
                     font.pixelSize: Services.Ui.textBodyLarge
                     clip: true
+                    // Vim mode: keys go to the shared translator first (no-op while off).
+                    Keys.forwardTo: panel.vimForward
                     Keys.onEscapePressed: panel.close()
                     Keys.onDownPressed: flick.contentY = Math.min(flick.contentHeight - flick.height, flick.contentY + 60)
                     Keys.onUpPressed: flick.contentY = Math.max(0, flick.contentY - 60)
@@ -150,7 +168,7 @@ Components.OverlayPanel {
                                                 required property string modelData
                                                 width: Math.max(24, cap.implicitWidth + 14)
                                                 height: 24
-                                                radius: 6
+                                                radius: Services.Ui.radiusSm
                                                 color: Services.Colors.surfaceContainerHighest
                                                 border.color: Services.Colors.outlineVariant
                                                 border.width: 1

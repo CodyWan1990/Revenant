@@ -11,6 +11,10 @@ import "../services" as Services
 ///   fill       true: tabs share the whole width (in proportion to their
 ///              content), and if the titles don't all fit only the current
 ///              one keeps its title. false: tabs take their natural width.
+///   fontFamily the titles' font (mono by default; Settings passes
+///              Ui.uiFont). Icons and counts stay in the mono Nerd Font.
+///   focusedId  the tab a keyboard cursor is on: 2 px accent border
+///              (PageTabs); "" for none
 /// `selected(id)` fires on a click.
 RowLayout {
     id: root
@@ -21,6 +25,8 @@ RowLayout {
     property bool fill: false
     property int iconSize: Services.Ui.textBodyLarge
     property int titleSize: Services.Ui.textBody
+    property string fontFamily: Services.Settings.fontFamily
+    property string focusedId: ""
     signal selected(string id)
 
     spacing: fill ? 4 : 6
@@ -58,11 +64,11 @@ RowLayout {
             color: isCurrent ? Services.Colors.primaryContainer
                 : tabArea.containsMouse ? Services.Colors.surfaceContainerHighest : "transparent"
             border.color: isCurrent ? Services.Colors.accent : Services.Colors.outlineVariant
-            border.width: 1
+            border.width: root.focusedId === modelData.id ? 2 : 1
 
             TextMetrics {
                 id: titleMetrics
-                font.family: Services.Settings.fontFamily
+                font.family: root.fontFamily
                 font.pixelSize: root.titleSize
                 font.bold: true
                 text: tab.modelData.title
@@ -85,7 +91,7 @@ RowLayout {
                     visible: tab.showTitle
                     text: tab.modelData.title
                     color: tab.isCurrent ? Services.Colors.primaryContainerText : Services.Colors.foreground
-                    font.family: Services.Settings.fontFamily
+                    font.family: root.fontFamily
                     font.pixelSize: root.titleSize
                     font.bold: tab.isCurrent
                 }
@@ -95,7 +101,7 @@ RowLayout {
                     visible: tab.count > 0
                     width: Math.max(18, countText.implicitWidth + 8)
                     height: 18
-                    radius: 9
+                    radius: Services.Ui.radiusSm
                     color: tab.isCurrent ? Services.Colors.accent : Services.Colors.surfaceContainerHighest
                     Text {
                         id: countText

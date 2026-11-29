@@ -29,7 +29,7 @@ Item {
     property bool filterable: false
     property bool paletteSwatches: false
     /// Width of the label column; widen it for long setting names.
-    property int labelWidth: 100
+    property int labelWidth: Services.Ui.labelWidth
     /// Shown while nothing is chosen.
     property string placeholder: "(none)"
     /// Keyboard cursor within shownModel; -1 = nothing highlighted.
@@ -45,9 +45,14 @@ Item {
 
     signal selected(string value)
 
+    opacity: Services.Ui.enabledOpacity(root)
+    onEnabledChanged: if (!enabled && expanded) collapse()
+
     /// Open the list and put the cursor on the current value, so a keyboard
     /// user lands where they already are rather than at the top.
     function expand() {
+        if (!enabled)
+            return;
         highlight = indexOfCurrent();
         expanded = true;
         keyScope.forceActiveFocus();
@@ -144,6 +149,7 @@ Item {
                     text: root.label
                     color: root.cursor ? Services.Colors.accent
                                        : Services.Colors.foreground
+                    font.family: Services.Ui.uiFont
                     font.pixelSize: Services.Ui.textBodyLarge
                     font.bold: root.cursor
                     Layout.preferredWidth: root.labelWidth
@@ -167,7 +173,7 @@ Item {
                             visible: root.paletteSwatches && root.currentValue !== "auto"
                             Layout.preferredWidth: 12
                             Layout.preferredHeight: 12
-                            radius: 3
+                            radius: Services.Ui.radiusSm
                             color: Services.Colors.byKey(root.currentValue, "transparent")
                             border.color: Services.Colors.outline
                         }
@@ -315,7 +321,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: 12
                                     height: 12
-                                    radius: 3
+                                    radius: Services.Ui.radiusSm
                                     color: Services.Colors.byKey(modelData, "transparent")
                                     border.color: Services.Colors.outline
                                 }

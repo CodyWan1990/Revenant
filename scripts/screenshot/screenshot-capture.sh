@@ -6,7 +6,8 @@
 #   window  the same, with the focused window already selected
 #   screen  the same, with the monitor under the mouse already selected
 #   menu    wait four seconds (open your menu), then region
-# Needs maim, xdotool, xrandr, python3, qs. Copy/save happen in
+# Needs maim, xdotool, xrandr, python3, qs (and python3-xlib to pick windows
+# without i3, as the shell's click-watch.py does). Copy/save happen in
 # screenshot-deliver.sh after the selection.
 set -uo pipefail
 
@@ -91,7 +92,14 @@ for c in found:
 print(focused)
 print(";".join(rect(c) for c in found))
 '
-mapfile -t tree < <(i3-msg -t get_tree 2>/dev/null | python3 -c "$tree_py" 2>/dev/null)
+# Without i3, the same two lines from EWMH (ewmh-windows.py); empty if the WM
+# keeps no client list, and the selector just has no windows to snap to.
+here=$(dirname "$(readlink -f "$0")")
+if i3-msg -t get_version >/dev/null 2>&1; then
+    mapfile -t tree < <(i3-msg -t get_tree 2>/dev/null | python3 -c "$tree_py" 2>/dev/null)
+else
+    mapfile -t tree < <(python3 "$here/ewmh-windows.py" 2>/dev/null)
+fi
 focused=${tree[0]:-}
 windows=${tree[1]:-}
 

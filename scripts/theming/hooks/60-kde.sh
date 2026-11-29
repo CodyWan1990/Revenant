@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # theme-hook: KDE apps
-# Dolphin, Kate, Okular…: a generated KDE colour scheme, applied with plasma-apply-colorscheme. Skipped if that tool isn't installed.
+# KDE apps such as Dolphin, Kate and Okular.
+# A generated KDE colour scheme, applied with plasma-apply-colorscheme. Skipped if that tool isn't installed.
 set -euo pipefail
 source "$(dirname "$(readlink -f "$0")")/../hook-lib.sh"
 # ── KDE apps (Dolphin, Kate, Okular, ...) ─────────────────────────────────────

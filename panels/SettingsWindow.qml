@@ -13,8 +13,14 @@ import "../components" as Components
 ///   page:    Up/Down rows · Left/Right adjust · Enter activates ·
 ///            Up past the first row, Ctrl+Left or Tab return to the sidebar
 ///   Esc closes from anywhere (clears the search first).
+/// Vim mode (docs/vim-mode.md): keyModel "focus", so INSERT is "a text field
+/// has focus"; the vim* functions below answer components/VimKeys.qml.
 Components.OverlayPanel {
     id: win
+
+    keyModel: "focus"
+    /// Keybind recording must receive raw keys.
+    readonly property bool vimPassthrough: pageItem?.recordingShortcut ?? false
 
     property string pageId: "bar_appearance"
     property bool showDefaultAppKeybinds: false
@@ -26,21 +32,35 @@ Components.OverlayPanel {
     /// The loaded page, when it implements the row-cursor contract.
     readonly property var loadedPage: pageLoader.item
     readonly property var pageItem: loadedPage && loadedPage.stepCursor !== undefined ? loadedPage : null
+    /// Keys with their own handlers below; the page zone's catch-all leaves them alone.
+    readonly property var boundKeys: [Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right, Qt.Key_Return,
+        Qt.Key_Enter, Qt.Key_Tab, Qt.Key_Backtab, Qt.Key_Escape]
     closeOnFocusLoss: !((pageItem?.recordingShortcut ?? false)
         || (pageItem?.confirmingMonitorLayout ?? false))
 
     /// Sidebar rows after the search filter (categories kept only when one of
-    /// their pages matches).
+    /// their pages matches). A page found only through one part's keywords
+    /// carries `searchAlias`, that part's alias id (SettingsTabs.searchHit).
     readonly property var visibleRows: {
         const q = search.text.trim().toLowerCase();
-        const rows = Services.SettingsTabs.rows;
+        const tabs = Services.SettingsTabs;
+        const rows = tabs.rows;
         if (q === "") return rows;
-        const hit = r => r.kind === "page" && (r.text.toLowerCase().includes(q)
-            || (r.category ?? "").toLowerCase().includes(q));
-        return rows.filter(r => hit(r)
-            || (r.kind === "category" && rows.some(p => p.kind === "page" && p.category === r.text && hit(p))));
+        const pages = rows.filter(r => r.kind === "page")
+            .map(r => ({ row: r, hit: tabs.searchHit(r, q) })).filter(p => p.hit !== null)
+            .map(p => p.hit.alias === "" ? p.row : Object.assign({ searchAlias: p.hit.alias }, p.row));
+        return rows.map(r => r.kind === "page" ? pages.find(p => p.id === r.id) : r)
+            .filter(r => r !== undefined && (r.kind === "page"
+                || (r.kind === "category" && pages.some(p => p.category === r.text))));
     }
     readonly property var visiblePages: visibleRows.filter(r => r.kind === "page")
+
+    /// Show a sidebar row's page; a search result found through one of its
+    /// parts opens on that part.
+    function showRow(row) {
+        if (row.searchAlias) openPage(row.searchAlias);
+        else pageId = row.id;
+    }
 
     /// Open a page by id, or by an alias in SettingsTabs.aliases (a part of a
     /// page: "wallpapers" is the Wallpapers part of the theme page).
@@ -55,10 +75,21 @@ Components.OverlayPanel {
         pageId = id;
         // Already loaded: the Loader won't fire onLoaded again.
         if (samePage && pendingSection && pageLoader.item && "section" in pageLoader.item) {
+            // Cleared first, so asking for the part already asked for scrolls again.
+            pageLoader.item.section = "";
             pageLoader.item.section = pendingSection;
             pendingSection = "";
         }
         if (!isOpen) open();
+    }
+
+    /// After a search change: keep the page if it still matches, else show
+    /// the first result; either one opens on the part the search found.
+    function followSearch() {
+        if (!isOpen) return;   // runs a tick late: never reopen a window that just closed
+        const list = visiblePages;
+        const row = list.find(p => p.id === pageId) ?? list[0];
+        if (row && (row.searchAlias || row.id !== pageId)) showRow(row);
     }
 
     function stepPage(delta) {
@@ -66,7 +97,7 @@ Components.OverlayPanel {
         if (list.length === 0) return;
         const i = list.findIndex(p => p.id === win.page.id);
         const next = i < 0 ? 0 : Math.max(0, Math.min(list.length - 1, i + delta));
-        pageId = list[next].id;
+        showRow(list[next]);
     }
 
     function enterPage() {
@@ -80,21 +111,83 @@ Components.OverlayPanel {
         zone = "sidebar";
     }
 
+    // ─── Arrow keys (and vim mode's h/j/k/l) ───
+    function keyUp() {
+        if (zone === "sidebar") stepPage(-1);
+        else if (pageItem && !pageItem.stepCursor(-1)) leavePage();
+    }
+    function keyDown() {
+        if (zone === "sidebar") stepPage(1);
+        else if (pageItem) pageItem.stepCursor(1);
+    }
+    /// `toSidebar`: Ctrl+Left, which leaves the page instead of adjusting.
+    function keyLeft(toSidebar) {
+        if (zone === "page" && !toSidebar && pageItem) pageItem.adjust(-1);
+        else leavePage();
+    }
+    function keyRight() {
+        if (zone === "sidebar") enterPage();
+        else if (pageItem) pageItem.adjust(1);
+    }
+
+    // ─── Vim mode (components/VimKeys.qml's contract) ───
+    function vimStep(dx, dy) {
+        if (dy < 0) keyUp();
+        else if (dy > 0) keyDown();
+        else if (dx < 0) keyLeft(false);
+        else if (dx > 0) keyRight();
+    }
+    function vimEdge(dir) {
+        if (zone === "page") {
+            pageItem?.jumpCursor(dir);
+            return;
+        }
+        const list = visiblePages;
+        if (list.length > 0) showRow(list[dir < 0 ? 0 : list.length - 1]);
+    }
+    function vimHalfPage(dir) {
+        if (zone === "page") pageItem?.halfPage(dir);
+        else stepPage(dir * Math.max(1, Math.floor(sidebarList.height / 36 / 2)));
+    }
+    function vimToSidebar() { leavePage(); }
+    /// `/`: the page's own search (ThemePage's tabs) when it has one, else the sidebar's.
+    function vimSearch() {
+        if (zone === "page" && typeof loadedPage?.vimSearch === "function" && loadedPage.vimSearch())
+            return true;
+        leavePage();   // the sidebar search filters the sidebar
+        search.forceActiveFocus();
+        return true;
+    }
+    /// Back to NORMAL: the keyboard to the window's key handler, out of the
+    /// text field. The field's focus is dropped first: forceActiveFocus on
+    /// the FocusScope alone hands active focus straight back to it.
+    function vimLeaveInsert() {
+        const item = keys.Window.activeFocusItem;
+        if (item && item !== keys) item.focus = false;
+        keys.forceActiveFocus();
+    }
+    /// Printable keys in NORMAL: only the cursor's stop (a grid's E), never
+    /// the page's type-to-search.
+    function vimOtherKey(key, text, modifiers) {
+        return zone === "page" && (pageItem?.keyPress(key, text, modifiers) ?? false);
+    }
+
     onOpened: { zone = "sidebar"; search.text = ""; }
     // The page stays loaded while the window is hidden; a page holding
     // something it must not keep showing (Connection details' "Show all")
     // gets told the window closed.
     onIsOpenChanged: if (!isOpen && typeof loadedPage?.windowClosed === "function") loadedPage.windowClosed()
-    onFocusRequested: keys.forceActiveFocus()
+    // Vim mode opens in NORMAL, even when the search had focus last time.
+    onFocusRequested: Services.KeyMode.enabled ? vimLeaveInsert() : keys.forceActiveFocus()
 
     Components.OverlaySurface {
         id: surface
         anchors.centerIn: parent
-        width: Math.min(1360, (Services.I3.focusedScreen?.width ?? 1920) - 32)
+        width: Math.min(1360, (Services.Wm.focusedScreen?.width ?? 1920) - 32)
         // 90 % of the screen's height, but never over the bar.
-        height: Math.min(Math.round((Services.I3.focusedScreen?.height ?? 1080) * 0.9),
-            (Services.I3.focusedScreen?.height ?? 1080)
-                - Services.Settings.barFor(Services.I3.focusedScreen?.name ?? "").height - 32)
+        height: Math.min(Math.round((Services.Wm.focusedScreen?.height ?? 1080) * 0.9),
+            (Services.Wm.focusedScreen?.height ?? 1080)
+                - Services.Settings.barFor(Services.Wm.focusedScreen?.name ?? "").height - 32)
         opacity: win.contentOpacity
         color: Services.Colors.background
 
@@ -111,31 +204,29 @@ Components.OverlayPanel {
                 event.accepted = true;
                 if (win.zone === "sidebar") win.enterPage(); else win.leavePage();
             }
-            Keys.onUpPressed: {
-                if (win.zone === "sidebar") { win.stepPage(-1); return; }
-                if (win.pageItem && !win.pageItem.stepCursor(-1)) win.leavePage();
-            }
-            Keys.onDownPressed: {
-                if (win.zone === "sidebar") win.stepPage(1);
-                else if (win.pageItem) win.pageItem.stepCursor(1);
-            }
-            Keys.onLeftPressed: event => {
-                if (win.zone === "page" && !(event.modifiers & Qt.ControlModifier) && win.pageItem)
-                    win.pageItem.adjust(-1);
-                else
-                    win.leavePage();
-            }
-            Keys.onRightPressed: {
-                if (win.zone === "sidebar") win.enterPage();
-                else if (win.pageItem) win.pageItem.adjust(1);
-            }
+            Keys.forwardTo: win.vimForward
+            Keys.onUpPressed: win.keyUp()
+            Keys.onDownPressed: win.keyDown()
+            Keys.onLeftPressed: event => win.keyLeft((event.modifiers & Qt.ControlModifier) !== 0)
+            Keys.onRightPressed: win.keyRight()
             Keys.onReturnPressed: win.zone === "sidebar" ? win.enterPage() : win.pageItem?.activate()
             Keys.onEnterPressed: win.zone === "sidebar" ? win.enterPage() : win.pageItem?.activate()
-            // Typing in the sidebar searches.
+            // Typing in the sidebar searches. In the page, a key goes to the
+            // cursor's stop, then to the page's own pageKey() (both optional;
+            // see SettingsPage.keyPress); arrows, Enter and Tab never get here
+            // as text, so their handlers below still run.
             // Only printable characters: Enter, Tab and Backspace also carry a
             // one-character text code and must reach their own handlers.
             Keys.onPressed: event => {
-                if (win.zone !== "sidebar" || event.modifiers & Qt.ControlModifier) return;
+                if (win.zone === "page") {
+                    if (win.boundKeys.includes(event.key)) return;
+                    const page = win.pageItem;
+                    if (page?.keyPress?.(event.key, event.text, event.modifiers)
+                            || (typeof page?.pageKey === "function" && page.pageKey(event.key, event.text, event.modifiers)))
+                        event.accepted = true;
+                    return;
+                }
+                if (event.modifiers & Qt.ControlModifier) return;
                 if (event.key === Qt.Key_Backspace && search.text !== "") {
                     search.text = search.text.slice(0, -1);
                     event.accepted = true;
@@ -190,6 +281,7 @@ Components.OverlayPanel {
                             }
                             TextInput {
                                 id: search
+                                objectName: "settingsSearch"   // tests/settingssearch.qml types into it
                                 anchors.fill: parent
                                 anchors.leftMargin: 36
                                 anchors.rightMargin: 12
@@ -199,14 +291,21 @@ Components.OverlayPanel {
                                 font.pixelSize: Services.Ui.textBody
                                 clip: true
                                 // The FocusScope types into it; clicks still focus it directly.
-                                Keys.onEscapePressed: { text = ""; keys.forceActiveFocus(); }
-                                Keys.onDownPressed: keys.forceActiveFocus()
-                                Keys.onReturnPressed: { keys.forceActiveFocus(); win.enterPage(); }
-                                onTextChanged: {
-                                    const list = win.visiblePages;
-                                    if (list.length > 0 && !list.some(p => p.id === win.pageId))
-                                        win.pageId = list[0].id;
+                                // Vim mode: Esc and Enter only stop typing (the
+                                // filter stays; the next Esc clears it).
+                                Keys.onEscapePressed: {
+                                    if (Services.KeyMode.enabled) { win.vimLeaveInsert(); return; }
+                                    text = "";
+                                    keys.forceActiveFocus();
                                 }
+                                Keys.onDownPressed: keys.forceActiveFocus()
+                                Keys.onReturnPressed: {
+                                    if (Services.KeyMode.enabled) { win.vimLeaveInsert(); return; }
+                                    keys.forceActiveFocus();
+                                    win.enterPage();
+                                }
+                                // Later: visiblePages may not have seen the new text yet.
+                                onTextChanged: Qt.callLater(win.followSearch)
                             }
                             Components.StyledText {
                                 anchors.left: search.left
@@ -220,6 +319,7 @@ Components.OverlayPanel {
 
                         // Categories and pages
                         Flickable {
+                            id: sidebarList
                             width: parent.width
                             height: parent.height - y
                             contentHeight: navColumn.implicitHeight
@@ -287,14 +387,15 @@ Components.OverlayPanel {
                                                                       : (navRow.modelData.nerd ?? "")
                                                 font.family: navRow.material ? Services.Icons.materialFamily
                                                                              : Services.Settings.fontFamily
-                                                font.pixelSize: navRow.material ? 18 : 15
+                                                font.pixelSize: navRow.material ? Services.Ui.px(18) : Services.Ui.textSubtitle
                                                 color: navRow.selected ? Services.Colors.primaryContainerText
                                                     : navRow.isPage ? Services.Colors.foreground : Services.Colors.surfaceVariantText
                                             }
                                             Components.StyledText {
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 text: navRow.modelData.text ?? ""
-                                                font.pixelSize: navRow.isPage ? 14 : 12
+                                                font.family: Services.Ui.uiFont
+                                                font.pixelSize: navRow.isPage ? Services.Ui.textBodyLarge : Services.Ui.textSmall
                                                 font.bold: navRow.selected || !navRow.isPage
                                                 color: navRow.selected ? Services.Colors.primaryContainerText
                                                     : navRow.isPage ? Services.Colors.foreground : Services.Colors.surfaceVariantText
@@ -308,7 +409,7 @@ Components.OverlayPanel {
                                             hoverEnabled: true
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: {
-                                                win.pageId = navRow.modelData.id;
+                                                win.showRow(navRow.modelData);
                                                 win.zone = "sidebar";
                                                 keys.forceActiveFocus();
                                             }
@@ -326,7 +427,8 @@ Components.OverlayPanel {
                     Layout.fillHeight: true
                     spacing: 0
 
-                    // Header: category ▸ page
+                    // Header: category ▸ page, in the sans font; the key-help
+                    // line on the right stays mono (it lists keys).
                     Item {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 72
@@ -351,11 +453,13 @@ Components.OverlayPanel {
                                 visible: (win.page?.category ?? "") !== ""
                                 text: win.page?.category ?? ""
                                 color: Services.Colors.surfaceVariantText
+                                font.family: Services.Ui.uiFont
                                 font.pixelSize: Services.Ui.textSmall
                             }
                             Components.StyledText {
                                 text: win.page?.text ?? ""
                                 color: Services.Colors.foreground
+                                font.family: Services.Ui.uiFont
                                 font.pixelSize: Services.Ui.px(22)
                                 font.bold: true
                             }
@@ -365,8 +469,11 @@ Components.OverlayPanel {
                             anchors.right: parent.right
                             anchors.rightMargin: 24
                             anchors.verticalCenter: parent.verticalCenter
-                            text: win.zone === "sidebar" ? "→ / Enter to edit · type to search · Esc close"
-                                                         : "↑↓ rows · ←→ adjust · Enter · Tab back"
+                            text: Services.KeyMode.enabled
+                                ? (win.zone === "sidebar" ? "j/k pages · l / Enter to edit · / search · q close"
+                                                          : "j/k rows · h/l adjust · gg/G · Enter · Ctrl+h back")
+                                : (win.zone === "sidebar" ? "→ / Enter to edit · type to search · Esc close"
+                                                          : "↑↓ rows · ←→ adjust · Enter · Tab back")
                             color: Services.Colors.surfaceVariantText
                             font.pixelSize: Services.Ui.textCaption
                         }

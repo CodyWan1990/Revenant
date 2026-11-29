@@ -1,7 +1,8 @@
 import QtQuick
 import Quickshell.Io
 
-/// Runs `command` on an interval, emitting `output(text)` with stdout; reactive command/interval, poll() triggers immediately.
+/// Runs `command` on an interval, emitting `output(text)` with stdout; reactive command/interval, poll() and
+/// `running` turning true trigger immediately.
 /// A hung command is killed after `timeoutMs` (its partial output is dropped), and a still-running poll
 /// won't pile up another run.
 Item {
@@ -66,5 +67,8 @@ Item {
         if (proc.running) root._rerun = true;
         else root._start();
     }
+    // (Re)starting polls at once, so a reopened page doesn't show the old
+    // output for a whole interval.
+    onRunningChanged: if (root.running) root._start()
     Component.onCompleted: if (root.running) root._start()
 }

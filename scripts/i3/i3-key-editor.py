@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 
-from i3_config import (NotSetUp, config_lock, display_path, loaded_module, replace_and_reload,
+from i3_config import (NotSetUp, config_lock, display_path, loaded_module, replace_files_and_reload,
                        setup_module, substitute_include, validate_config)
 from keybinds import ACTION_LABEL, SECTION_HEADER, describe, pretty_keys
 
@@ -163,37 +163,67 @@ def read_bindings(main, keys, modules):
     return result
 
 
-def edit_binding(main, keys, modules, operation, section, revision, *args):
-    if section not in modules:
-        raise ValueError("Choose an existing shortcut section.")
-    path, original = modules[section]
-    if revision_for(path, original) != revision:
-        raise ValueError("This shortcut section changed. Refresh the list before applying.")
-    state = parse_bindings(main.read_text() + "\n" + keys.read_text(), original)
-    lines = original.splitlines(keepends=True)
+def edit_binding(main, keys, modules, operation, *args):
+    """remove | save | add, or replace: remove OTHER_SECTION OTHER_REVISION
+    OTHER_LINE, then save or add (its own arguments follow), validated and
+    written together, so either both happen or neither does."""
+    preamble = main.read_text() + "\n" + keys.read_text()
+    edits = {}  # module path -> (original source, its lines being edited, parsed state)
+
+    def module(section, revision):
+        if section not in modules:
+            raise ValueError("Choose an existing shortcut section.")
+        path, original = modules[section]
+        if revision_for(path, original) != revision:
+            raise ValueError("This shortcut section changed. Refresh the list before applying.")
+        if path not in edits:
+            edits[path] = (original, original.splitlines(keepends=True), parse_bindings(preamble, original))
+        return path, edits[path][1], edits[path][2]
+
+    taken = None
+    if operation == "replace":
+        other_section, other_revision, other_line, operation, *args = args
+        if operation not in {"save", "add"}:
+            raise ValueError("Replace saves or adds a shortcut.")
+        other_path, lines, state = module(other_section, other_revision)
+        taken = (other_path, int(other_line) % LINE_STRIDE)
+        remove_binding(lines, state, taken[1])
+    section, revision, *args = args
+    path, lines, state = module(section, revision)
+    line = int(args[0])
+    if line >= 0 and taken == (path, line % LINE_STRIDE):
+        raise ValueError("Those keys are already on this shortcut.")
     if operation == "remove":
-        line = int(args[0]) % LINE_STRIDE
-        binding = next((item for item in state["bindings"] if item["line"] == line), None)
-        if binding is None:
-            raise ValueError("That binding is no longer editable.")
-        if binding["section"] == CUSTOM_APPS:
-            start = line - 1 if line > 0 and lines[line - 1].startswith(ACTION_LABEL) else line
-            del lines[start:line + 1]
-        else:
-            lines[line] = DISABLED + lines[line]
+        remove_binding(lines, state, line % LINE_STRIDE)
     elif operation == "save":
-        line, chord = int(args[0]) % LINE_STRIDE, args[1].strip()
-        binding = next((item for item in state["bindings"] if item["line"] == line), None)
-        if binding is None:
-            raise ValueError("That binding is no longer editable.")
-        lines[line] = write_binding(lines[line], chord, args[2] == "true",
-                                    args[3].strip() if binding["appCommand"] is not None else None)
+        chord, no_repeat, command = args[1:]
+        binding = editable_binding(state, line % LINE_STRIDE)
+        lines[line % LINE_STRIDE] = write_binding(
+            lines[line % LINE_STRIDE], chord.strip(), no_repeat == "true",
+            command.strip() if binding["appCommand"] is not None else None)
     else:
-        template, chord, name, command, no_repeat = args
-        template = int(template)
-        add_binding(lines, state, section, template % LINE_STRIDE if template >= 0 else template,
+        chord, name, command, no_repeat = args[1:]
+        add_binding(lines, state, section, line % LINE_STRIDE if line >= 0 else line,
                     chord.strip(), name.strip(), command.strip(), no_repeat == "true")
-    apply_config(main, keys, modules, path, original, "".join(lines))
+    apply_config(main, keys, modules, {path: "".join(lines) for path, (_, lines, _) in edits.items()})
+
+
+def editable_binding(state, line):
+    binding = next((item for item in state["bindings"] if item["line"] == line), None)
+    if binding is None:
+        raise ValueError("That binding is no longer editable.")
+    return binding
+
+
+def remove_binding(lines, state, line):
+    """Custom Apps lines are deleted, others disabled. Deleted lines become ""
+    rather than leaving the list, so the other line numbers in this module
+    stay valid for an edit that follows (replace)."""
+    if editable_binding(state, line)["section"] == CUSTOM_APPS:
+        start = line - 1 if line > 0 and lines[line - 1].startswith(ACTION_LABEL) else line
+        lines[start:line + 1] = [""] * (line + 1 - start)
+    else:
+        lines[line] = DISABLED + lines[line]
 
 
 def write_binding(line, chord, no_repeat, app_command=None):
@@ -252,13 +282,19 @@ def add_binding(lines, state, section, template, chord, name, command, no_repeat
                    if (match := SECTION_HEADER.match(line.rstrip("\n")))]
         start = next((idx for idx, heading in headers if heading == section), -1)
         index = next((idx for idx, _ in headers if idx > start), len(lines))
-    if index and not lines[index - 1].endswith("\n"):
-        lines[index - 1] += "\n"
+    # The line before, skipping any a replace just emptied.
+    previous = next((idx for idx in range(index - 1, -1, -1) if lines[idx]), None)
+    if previous is not None and not lines[previous].endswith("\n"):
+        lines[previous] += "\n"
     lines[index:index] = [ACTION_LABEL + name + "\n", new_line.rstrip("\n") + "\n"]
 
 
-def apply_config(main, keys, modules, target, original, updated):
-    if updated == original:
+def apply_config(main, keys, modules, updates):
+    """Validate the modules with `updates` ({path: new text}) applied, then
+    write them and reload i3, all or nothing."""
+    changes = [(path, source, updates[path]) for path, source in modules.values()
+               if path in updates and updates[path] != source]
+    if not changes:
         return
 
     main_source = main.read_text()
@@ -269,7 +305,7 @@ def apply_config(main, keys, modules, target, original, updated):
         staged_modules = Path(staging) / "sections"
         staged_modules.mkdir()
         for path, source in modules.values():
-            staged_modules.joinpath(path.name).write_text(updated if path == target else source)
+            staged_modules.joinpath(path.name).write_text(updates.get(path, source))
         # Point both includes at the staged copies, however they're spelled.
         staged_keys.write_text(substitute_include(
             dispatcher_source, keys.parent, keys.parent / "keys" / "*.config", staged_modules / "*.config"))
@@ -279,7 +315,7 @@ def apply_config(main, keys, modules, target, original, updated):
     if (read_modules(keys) != modules or main.read_text() != main_source
             or keys.read_text() != dispatcher_source):
         raise ValueError("Shortcut files changed during validation. Refresh and retry.")
-    replace_and_reload(target, original, updated)
+    replace_files_and_reload(changes)
 
 
 def capture(mod):
@@ -347,7 +383,7 @@ def main():
         })
         action = "list"
     main_config, keys = loaded_module("keys.config")
-    editing = action in {"save", "add", "remove"}
+    editing = action in {"save", "add", "remove", "replace"}
     # All edits must validate and reload against a single consistent snapshot.
     with config_lock(main_config, editing):
         modules = read_modules(keys)

@@ -18,12 +18,12 @@ Item {
     readonly property int iconSize: instance.iconSize ?? 18
 
     readonly property string output: bar && bar.screen ? bar.screen.name : ""
-    readonly property var visibleWs: Services.I3.workspaces.find(w => w.output === root.output && w.isActive) ?? null
-    readonly property var outputWsIds: Services.I3.workspaces.filter(w => w.output === root.output).map(w => w.id)
-    readonly property var focusedId: Services.I3.windows.length > 0 ? Services.I3.windows[0].id : -1
+    readonly property var visibleWs: Services.Wm.workspaces.find(w => w.output === root.output && w.isActive) ?? null
+    readonly property var outputWsIds: Services.Wm.workspaces.filter(w => w.output === root.output).map(w => w.id)
+    readonly property var focusedId: Services.Wm.windows.length > 0 ? Services.Wm.windows[0].id : -1
 
     /// In stable order (by con_id) so icons don't shuffle as focus moves.
-    readonly property var apps: Services.I3.windows
+    readonly property var apps: Services.Wm.windows
         .filter(w => root.scope === "all"
             || (root.scope === "output" && root.outputWsIds.indexOf(w.workspaceId) >= 0)
             || (root.scope === "workspace" && root.visibleWs && w.workspaceId === root.visibleWs.id))
@@ -34,8 +34,11 @@ Item {
         return e && e.icon ? Quickshell.iconPath(e.icon, true) : "";
     }
 
+    // Hidden, at zero width (the bar drops its gap), when the WM lists no windows.
+    readonly property bool supported: Services.Wm.has("windows")
+    visible: supported
     Layout.fillHeight: true
-    implicitWidth: apps.length > 0 ? row.implicitWidth + 4 : 0
+    implicitWidth: supported && apps.length > 0 ? row.implicitWidth + 4 : 0
 
     BarUi.BarItem {
         style: root.instance.style ?? "none"
@@ -92,7 +95,7 @@ Item {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: Services.I3.focusWindow(app.modelData.id)
+                        onClicked: Services.Wm.focusWindow(app.modelData.id)
                     }
                 }
             }

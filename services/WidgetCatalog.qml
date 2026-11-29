@@ -19,7 +19,9 @@ import "." as Services
 /// A widget reads each option as `instance.<key> ?? <fallback>`, with the
 /// same fallback as its row here. `hidden` types still load (old settings
 /// files use them) but aren't offered; `optionsFrom` borrows another type's
-/// options.
+/// options. Optional `requires: "<feature>"` (a key of Services.Wm.features,
+/// as in SettingsTabs.qml) offers the type only when the WM backend has it;
+/// one already on the bar stays there and hides itself.
 ///
 /// Option row types:
 ///   bool | text | note (static text, no key) | csv (comma list stored as array)
@@ -60,7 +62,7 @@ QtObject {
     }
 
     readonly property var entries: [
-        { type: "workspaces", name: "Workspaces", icon: "window", file: "Workspaces.qml", options: [
+        { type: "workspaces", name: "Workspaces", icon: "window", file: "Workspaces.qml", requires: "workspaces", options: [
             { section: "Text" },
             { key: "format", label: "Label", type: "preset", fallback: "{indicator} {name}",
               hint: "{index} {name} {indicator}",
@@ -247,7 +249,7 @@ QtObject {
 
         { type: "privacy", name: "Privacy indicator", icon: "mic", file: "Privacy.qml", options: [] },
 
-        { type: "keybindsButton", name: "Keybinds", icon: "help", file: "KeybindsButton.qml", options: [] },
+        { type: "keybindsButton", name: "Keybinds", icon: "help", file: "KeybindsButton.qml", requires: "keybindList", options: [] },
 
         { type: "notepad", name: "Notepad", icon: "note", file: "Notepad.qml", options: [] },
 
@@ -264,7 +266,7 @@ QtObject {
         
         ] },
 
-        { type: "runningApps", name: "Running apps", icon: "window", file: "RunningApps.qml", options: [
+        { type: "runningApps", name: "Running apps", icon: "window", file: "RunningApps.qml", requires: "windows", options: [
             { key: "scope", label: "Which apps", type: "choice", choices: [{ value: "workspace", label: "This workspace" }, { value: "output", label: "This monitor" }, { value: "all", label: "Everywhere" }], fallback: "workspace", description: "Which open windows get an icon." },
             { key: "iconSize", label: "Icon size", type: "int", from: 12, to: 28, suffix: "px", fallback: 18 }
         
@@ -388,8 +390,10 @@ QtObject {
         for (const entry of allEntries) map[entry.type] = entry;
         return map;
     }
-    /// The types offered in the editor, in display order.
-    readonly property var types: allEntries.filter(entry => !entry.hidden).map(entry => entry.type)
+    /// The types offered in the editor, in display order: not hidden, and
+    /// what they `require` is available.
+    readonly property var types: allEntries.filter(entry => !entry.hidden && Services.Wm.has(entry.requires))
+        .map(entry => entry.type)
 
     /// One plain sentence per type: what it shows or does. Settings → Bar →
     /// Widgets shows it in the Add list and on the widget's options page.

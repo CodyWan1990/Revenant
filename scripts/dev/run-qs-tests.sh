@@ -8,20 +8,25 @@
 # Staging: Quickshell will not import a module from outside its config folder,
 # so each test is copied in as shell.qml beside copies of the shell's dirs.
 # Isolation: HOME/XDG dirs point into the staging box (Settings writes a real
-# dotfile), each run gets its own D-Bus session, so a test's notification
+# dotfile), XDG_RUNTIME_DIR too (Quickshell's instance dirs and the shell's
+# per-login flags stay out of the live session's), each run gets its own D-Bus
+# session, so a test's notification
 # server or tray never collides with the live shell, and tests/bin comes first
 # on PATH: its xset and pactl only log to $HOME, so no test can change the real
 # X server's key repeat or blanking, or the volume.
 #
 # Qt.quit() does not stop Quickshell, so a run is judged by what it printed:
 # a test passes when it prints "RESULT: all … passed". TEST_TIMEOUT (seconds,
-# default 60) bounds a test that hangs or never reports.
+# default 60) bounds a test that hangs or never reports; a run that won't stop
+# on TERM is killed (qs-sandbox.sh).
 set -euo pipefail
 
 # The shell's directory: the nearest one up from here holding shell.qml.
 shell_root() { local d; d=$(cd "$(dirname "$(readlink -f "$0")")" && pwd); while [[ ! -e $d/shell.qml && $d != / ]]; do d=$(dirname "$d"); done; printf '%s\n' "$d"; }
 root="$(shell_root)"
 timeout_s="${TEST_TIMEOUT:-60}"
+# shellcheck source=qs-sandbox.sh
+source "$root/scripts/dev/qs-sandbox.sh"
 
 command -v qs >/dev/null 2>&1 || {
     echo "tests: quickshell (qs) not found, skipping QML tests" >&2
@@ -38,12 +43,16 @@ else
 fi
 
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+# Quickshell's IPC socket is under XDG_RUNTIME_DIR and a socket path must stay
+# under ~108 bytes, so the runtime dirs get a short root of their own.
+run="$(mktemp -d /tmp/rv.XXXX)"
+trap 'rm -rf "$work" "$run"' EXIT
 
 # Run one test to completion; leaves its cleaned log in $work/<name>.log.
 run_one() {
     local name="$1" box="$work/$1"
     mkdir -p "$box/cfg" "$box/home"
+    mkdir -m 700 "$run/$name"
     cp -a "$root"/{assets,components,lib,panels,scripts,services,widgets} "$box/cfg/"
     cp "$root/tests/$name.qml" "$box/cfg/shell.qml"
 
@@ -51,17 +60,12 @@ run_one() {
     # kill below takes down the whole run.
     HOME="$box/home" XDG_CONFIG_HOME="$box/home/.config" \
         XDG_CACHE_HOME="$box/home/.cache" XDG_STATE_HOME="$box/home/.state" \
-        PATH="$root/tests/bin:$PATH" I3SHELL_TEST=1 \
+        XDG_RUNTIME_DIR="$run/$name" PATH="$root/tests/bin:$PATH" I3SHELL_TEST=1 \
         QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
         setsid "${dbus[@]}" qs -p "$box/cfg" >"$box/raw.log" 2>&1 &
     local pid=$!
-
-    # Block until the RESULT line, the process exiting, or the timeout —
-    # tail --pid ends with the process, so a crash doesn't wait out the clock.
-    timeout "$timeout_s" tail --pid="$pid" -n +1 -f "$box/raw.log" 2>/dev/null \
-        | grep -q -m1 'RESULT:' || true
-    kill -TERM -- "-$pid" 2>/dev/null || true
-    wait "$pid" 2>/dev/null || true
+    await_result "$pid" "$box/raw.log" "$timeout_s"
+    stop_group "$pid"
     sed 's/\x1b\[[0-9;]*m//g' "$box/raw.log" >"$work/$name.log"
 }
 

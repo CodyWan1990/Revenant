@@ -25,6 +25,15 @@ QtObject {
     property bool keepAwake: false
     /// Nothing to keep awake from: the saved settings never blank or sleep.
     readonly property bool neverBlanks: ready && values.SCREEN_BLANK_MIN === 0 && values.DPMS !== "on"
+    /// The minute the monitor starts sleeping (DPMS standby) when that comes
+    /// no later than blanking, so the blank never shows; 0 when it does
+    /// (blanking off, DPMS off, or blanking first). Takes a values map like
+    /// `values` so it can be checked on its own.
+    function sleepsBeforeBlank(vals) {
+        const blank = vals.SCREEN_BLANK_MIN ?? 0;
+        const standby = vals.DPMS_STANDBY_MIN ?? 10;
+        return blank > 0 && vals.DPMS === "on" && standby <= blank ? standby : 0;
+    }
     onKeepAwakeChanged: {
         if (keepAwake) holdAwake();
         else { applyQueued = true; flush.restart(); }

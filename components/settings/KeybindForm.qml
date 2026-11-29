@@ -1,11 +1,14 @@
 import QtQuick
-import QtQuick.Layouts
 import "../../services" as Services
 import ".." as Components
 import "." as SettingsUi
 
 /// Settings → Keybinds: the add / edit form (action, command or app, the
-/// key combination with recording, no-repeat, save / remove).
+/// key combination with recording, no-repeat, save / remove, another key
+/// combination for the same action). "Select a shortcut" until a list row is
+/// picked or a new one started. When the keys are taken, "Replace the other
+/// one" asks, then moves them here in one change (page.replaceClash). The page
+/// places and sizes it.
 Components.Card {
     /// The keybind editor page: what's being edited, and its actions.
     required property var page
@@ -17,18 +20,26 @@ Components.Card {
     property alias chordField: chordField
     property alias editorCard: bindingEditor
     id: bindingEditor
-    Layout.fillWidth: page.stackEditor
-    Layout.preferredWidth: Math.min(460, page.rowWidth * 0.48)
-    Layout.alignment: Qt.AlignTop
     title: page.adding
         ? (page.template && !page.template.disabled ? "Another shortcut for " + page.template.action : "New shortcut")
-        : (page.selected?.action ?? "Change a shortcut")
+        : (page.selected?.action ?? "Select a shortcut")
     description: page.adding || page.selected ? ""
-        : "Click a shortcut in the list to change it, or press New shortcut."
+        : "Pick one in the list to change its keys, or use + New shortcut."
 
     /// The shortcut already using the keys entered here, if any.
     readonly property var clash: page.clashFor(chordField.text, page.adding ? -1 : page.selectedLine)
     readonly property bool showForm: page.adding ? page.actionChosen : !!page.selected
+    /// The form is complete enough to write: keys entered, the fields this kind
+    /// of shortcut needs filled, and (when editing) something changed. Save and
+    /// Add also need the keys free; Replace needs them taken.
+    readonly property bool canSubmit: !page.busy && chordField.text.trim() !== "" && (page.adding
+        ? page.actionChosen
+            && (!page.customAction || actionName.text.trim() !== "")
+            && (!(page.customAction || page.editableExec) || actionCommand.text.trim() !== "")
+        : !!page.selected
+            && (!page.editableExec || actionCommand.text.trim() !== "")
+            && (chordField.text.trim() !== page.selected.chord || page.noRepeat !== page.selected.noRepeat
+                || (page.editableExec && actionCommand.text.trim() !== page.selected.appCommand)))
 
     SettingsUi.OptionRow {
         title: "Group"
@@ -58,25 +69,9 @@ Components.Card {
             filterable: true
             placeholder: "Choose an action\u2026"
             model: page.actionOptions
-            currentValue: page.templateLine === customTemplate ? "Custom command"
+            currentValue: page.templateLine === page.customTemplate ? "Custom command"
                 : (page.template?.action ?? "")
             onSelected: title => page.chooseAction(title)
-        }
-    }
-
-    // The keyboard route to a shortcut (the list rows are mouse-only).
-    SettingsUi.OptionRow {
-        title: "Shortcut to change"
-        visible: !page.adding
-        Components.StyledDropdown {
-            width: parent.width
-            labelWidth: 0
-            model: page.labels
-            filterable: true
-            placeholder: "Choose one\u2026"
-            enabled: !page.busy && page.visibleBindings.length > 0
-            currentValue: page.selected?.action ?? ""
-            onSelected: title => page.selectBinding(page.visibleBindings.find(item => item.action === title))
         }
     }
 
@@ -134,6 +129,7 @@ Components.Card {
             Components.TextButton {
                 width: parent.width
                 anchors.verticalCenter: parent.verticalCenter
+                fontFamily: Services.Ui.monoFont
                 visible: !page.manualShortcut
                 enabled: !page.busy
                 cursor: shortcutInput.cursor
@@ -155,17 +151,28 @@ Components.Card {
         }
     }
 
-    Components.StyledText {
+    Column {
         width: parent.width
+        spacing: Services.Ui.spaceSm
         visible: bindingEditor.showForm && bindingEditor.clash !== null
-        text: "These keys already do \"" + (bindingEditor.clash?.action ?? "") + "\". "
-            + "Pick other keys, or change that shortcut first — i3 would only keep one of them."
-        color: Services.Colors.yellow
-        font.pixelSize: Services.Ui.textSmall
-        wrapMode: Text.WordWrap
+        Components.StatusLine {
+            kind: "warn"
+            text: "These keys already do \"" + (bindingEditor.clash?.action ?? "") + "\". "
+                + "i3 keeps only one of them: pick other keys, or take them from that one."
+        }
+        Components.ConfirmButton {
+            objectName: "replaceClash"
+            text: "Replace the other one"
+            confirmText: "Replace"
+            question: "Take " + page.prettyChord(chordField.text) + " from \"" + (bindingEditor.clash?.action ?? "") + "\"?"
+            maxWidth: parent.width
+            enabled: bindingEditor.canSubmit && bindingEditor.clash !== null
+            Accessible.name: "Take these keys from " + (bindingEditor.clash?.action ?? "")
+            onConfirmed: page.replaceClash()
+        }
     }
 
-    Components.TextButton {
+    Components.LinkButton {
         text: page.manualShortcut ? "Press the keys instead" : "Type the keys instead"
         visible: bindingEditor.showForm
         enabled: !page.busy
@@ -193,7 +200,6 @@ Components.Card {
         wrapMode: Text.WrapAnywhere
         color: Services.Colors.surfaceVariantText
         font.pixelSize: Services.Ui.textSmall
-        font.family: "monospace"
     }
 
     Components.Divider {
@@ -203,42 +209,31 @@ Components.Card {
     Flow {
         width: parent.width
         spacing: 8
-        Components.TextButton {
+        SettingsUi.PrimaryButton {
             text: "Save"
-            fontBold: true
-            idleColor: Services.Ui.menuSelectionColor
-            idleTextColor: Services.Ui.menuSelectionText
             visible: !page.adding && !!page.selected
-            enabled: !!page.selected && !page.busy && chordField.text.trim() !== "" && bindingEditor.clash === null
-                && (!page.editableExec || actionCommand.text.trim() !== "")
-                && (chordField.text.trim() !== page.selected.chord || page.noRepeat !== page.selected.noRepeat
-                    || (page.editableExec && actionCommand.text.trim() !== page.selected.appCommand))
-            onClicked: page.run("save", [page.selected.section, page.revisions[page.selected.section],
-                String(page.selectedLine), chordField.text,
-                String(page.noRepeat), page.commandForInput()])
+            enabled: bindingEditor.canSubmit && bindingEditor.clash === null
+            onClicked: page.run("save", page.editArgs())
         }
-        Components.TextButton {
+        SettingsUi.PrimaryButton {
             text: "Add shortcut"
-            fontBold: true
-            idleColor: Services.Ui.menuSelectionColor
-            idleTextColor: Services.Ui.menuSelectionText
             visible: page.adding
-            enabled: !page.busy && page.actionChosen && chordField.text.trim() !== "" && bindingEditor.clash === null
-                && (!page.customAction || actionName.text.trim() !== "")
-                && (!(page.customAction || page.editableExec) || actionCommand.text.trim() !== "")
-            onClicked: page.run("add", [page.addSection, page.revisions[page.addSection], String(page.templateLine),
-                chordField.text, actionName.text, page.commandForInput(), String(page.noRepeat)])
+            enabled: bindingEditor.canSubmit && bindingEditor.clash === null
+            onClicked: page.run("add", page.editArgs())
         }
-        Components.TextButton {
+        Components.ConfirmButton {
             text: "Remove this shortcut"
+            confirmText: "Remove"
+            question: page.selected ? "Remove " + page.selected.chord + "?" : ""
+            maxWidth: parent.width
             visible: !page.adding && !!page.selected
             enabled: !page.busy
-            hoverColor: Services.Colors.red
-            onClicked: page.run("remove", [page.selected.section, page.revisions[page.selected.section],
+            onConfirmed: page.run("remove", [page.selected.section, page.revisions[page.selected.section],
                 String(page.selectedLine)])
         }
         Components.TextButton {
             text: "Cancel"
+            fontFamily: Services.Ui.uiFont
             visible: page.adding
             enabled: !page.busy
             onClicked: {
@@ -251,11 +246,16 @@ Components.Card {
         }
     }
 
-    Components.StyledText {
-        width: parent.width
+    Components.LinkButton {
+        objectName: "addAlternate"
+        visible: !page.adding && !!page.selected
+        enabled: !page.busy
+        text: "Add another key combination for this"
+        onClicked: page.beginAdd(page.selected)
+    }
+
+    Components.StatusLine {
+        kind: page.messageKind
         text: page.message
-        visible: text !== ""
-        wrapMode: Text.WordWrap
-        color: Services.Colors.surfaceVariantText
     }
 }

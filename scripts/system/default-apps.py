@@ -7,7 +7,13 @@ from gi.repository import Gio, GLib
 
 
 def describe(app):
-    return {"id": app.get_id(), "name": app.get_display_name()}
+    # Desktop-entry Categories, so Settings can tell a word processor from an
+    # archiver that merely claims .docx; [] when the entry lists none.
+    # (Duck-typed: naming Gio.DesktopAppInfo warns on newer GLib, GioUnix.)
+    get_categories = getattr(app, "get_categories", None)
+    categories = get_categories() if get_categories else None
+    return {"id": app.get_id(), "name": app.get_display_name(),
+            "categories": [c for c in (categories or "").split(";") if c]}
 
 
 def associations(mime_type):

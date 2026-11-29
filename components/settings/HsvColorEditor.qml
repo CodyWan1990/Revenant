@@ -63,12 +63,12 @@ Item {
 
                 Rectangle {
                     anchors.fill: parent
-                    radius: 6
+                    radius: Services.Ui.radiusSm
                     color: Qt.hsva(root.h, 1, 1, 1)
 
                     Rectangle {
                         anchors.fill: parent
-                        radius: 6
+                        radius: Services.Ui.radiusSm
                         gradient: Gradient {
                             orientation: Gradient.Horizontal
                             GradientStop { position: 0; color: "#ffffffff" }
@@ -77,7 +77,7 @@ Item {
                     }
                     Rectangle {
                         anchors.fill: parent
-                        radius: 6
+                        radius: Services.Ui.radiusSm
                         gradient: Gradient {
                             orientation: Gradient.Vertical
                             GradientStop { position: 0; color: "#00000000" }
@@ -115,7 +115,7 @@ Item {
 
                 Rectangle {
                     anchors.fill: parent
-                    radius: 6
+                    radius: Services.Ui.radiusSm
                     gradient: Gradient {
                         orientation: Gradient.Vertical
                         GradientStop { position: 0.000; color: "#ff0000" }
@@ -172,7 +172,7 @@ Item {
             Rectangle {
                 Layout.preferredWidth: 40
                 Layout.preferredHeight: 32
-                radius: 4
+                radius: Services.Ui.radiusSm
                 color: root.value
                 border.color: Services.Colors.color8
                 border.width: 1

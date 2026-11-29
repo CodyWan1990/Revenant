@@ -1,5 +1,6 @@
 import QtQuick
 import "../../services" as Services
+import ".." as Components
 
 /// The Emoji section: the emoji table as a grid; hovering selects.
 GridView {
@@ -23,13 +24,17 @@ GridView {
         width: emojiGrid.cellWidth
         height: emojiGrid.cellHeight
 
-        Rectangle {
+        Components.InteractiveListRow {
             anchors.fill: parent
             anchors.margins: 3
             radius: Services.Ui.radiusSm
-            color: emojiCell.index === panel.selectedIndex
-                ? Services.Colors.accent
-                : (cellHover.containsMouse ? Services.Colors.accentAlpha(0.25) : "transparent")
+            tile: true
+            selected: emojiCell.index === panel.selectedIndex
+            onEntered: panel.selectedIndex = emojiCell.index
+            onClicked: {
+                panel.selectedIndex = emojiCell.index;
+                panel.activate();
+            }
 
             Text {
                 anchors.centerIn: parent
@@ -41,18 +46,6 @@ GridView {
                 // (C++-only), and this cell holds nothing but the emoji.
                 font.family: "Noto Color Emoji"
                 font.pixelSize: Services.Ui.px(24)
-            }
-
-            MouseArea {
-                id: cellHover
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onEntered: panel.selectedIndex = emojiCell.index
-                onClicked: {
-                    panel.selectedIndex = emojiCell.index;
-                    panel.activate();
-                }
             }
         }
     }

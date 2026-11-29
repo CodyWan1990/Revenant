@@ -34,6 +34,8 @@ GridView {
                 : imageArea.containsMouse ? Services.Ui.menuHoverColor : Services.Colors.color0
             border.color: imageCell.isSelected ? Services.Colors.accent : Services.Ui.subtleBorder
             border.width: imageCell.isSelected ? 2 : 1
+            Behavior on color { ColorAnimation { duration: Services.Ui.durFast } }
+            Behavior on border.color { ColorAnimation { duration: Services.Ui.durFast } }
 
             Image {
                 id: thumb

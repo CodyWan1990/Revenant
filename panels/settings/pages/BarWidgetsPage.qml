@@ -19,11 +19,18 @@ Flickable {
     readonly property var activeNav: editor.item ?? nav
     readonly property int cursorIndex: activeNav.cursorIndex
     function stepCursor(delta) { return activeNav.stepCursor(delta); }
+    // Vim gg/G and Ctrl+d/u (SettingsWindow calls these on every page).
+    function jumpCursor(edge) { activeNav.jumpCursor?.(edge); }
+    function halfPage(dir) { activeNav.halfPage?.(dir); }
     function activate() { activeNav.activate(); }
     function adjust(delta) { activeNav.adjust(delta); }
     function clearCursor() { activeNav.clearCursor(); }
 
     function closeDetail() {
+        if (editingId === "" && movingId !== "") {
+            moveFromStrip(movingId, "done");
+            return true;
+        }
         if (editingId === "")
             return false;
         editingId = "";
@@ -74,7 +81,10 @@ Flickable {
 
     readonly property string layoutTarget: Services.Settings.barEditOutput
     readonly property var profile: Services.Settings.barFor(layoutTarget)
-    onLayoutTargetChanged: if (editingId) closeDetail()
+    onLayoutTargetChanged: {
+        movingId = "";   // the strip belongs to the other monitor's bar
+        if (editingId) closeDetail();
+    }
 
     // Layout operations: pure functions in components/settings/BarLayout.js,
     // applied to this bar's profile.
@@ -102,6 +112,47 @@ Flickable {
     }
 
     property string draggingId: ""
+    /// The row whose Move strip is open (BarWidgetRow).
+    property string movingId: ""
+    onActiveSectionChanged: if (movingId && locate(movingId)?.sec !== activeSection) movingId = ""
+
+    /// A button on a row's Move strip: `action` is "up", "down", a section
+    /// ("left" | "center" | "right") or "done". The rows rebuild after a
+    /// move, so the keyboard cursor is put back on the same button of the
+    /// widget's new row (on Up after a move to another part, on Move after
+    /// Done); a move to another part shows that part. Up/Down turn off (and
+    /// are no stops) at the ends, so a move there lands on the other one.
+    function moveFromStrip(id, action) {
+        const from = locate(id);
+        if (!from)
+            return;
+        let keep = action;
+        if (action === "done") {
+            movingId = "";
+            keep = "toggle";
+        } else if (action === "up") {
+            moveWidget(id, from.sec, from.index - 1);
+        } else if (action === "down") {
+            moveWidget(id, from.sec, from.index + 2);
+        } else {
+            moveToSection(id, action);
+            activeSection = action;
+            movingId = id;
+            keep = "up";
+        }
+        if (nav.cursorIndex >= 0)
+            Qt.callLater(() => {
+                nav.refresh();
+                const other = ({ up: "down", down: "up" })[keep];
+                for (const action of [keep, other, "done"]) {
+                    const i = nav.stops.findIndex(stop => stop.item.widgetId === id && stop.item.moveAction === action);
+                    if (i >= 0) {
+                        nav.setCursor(i);
+                        break;
+                    }
+                }
+            });
+    }
 
     property string editingId: ""
     readonly property var editedWidget: editingId === "" ? null : locate(editingId)
@@ -114,14 +165,16 @@ Flickable {
         bottomPadding: 16
         spacing: 14
 
-        Components.Card {
+        Column {
             x: 24
             width: col.width - 48
-            title: "Monitors"
-            visible: Services.Settings.barOutputs.length > 1 || Services.Settings.barLayoutMode === "separate"
+            spacing: Services.Ui.spaceMd
 
-            SettingsUi.BarMonitorPicker {
+            SettingsUi.BarMonitorPicker { width: parent.width }
+            SettingsUi.BarPreview {
                 width: parent.width
+                profile: root.profile
+                highlightSection: root.activeSection
             }
         }
 
@@ -131,8 +184,8 @@ Flickable {
             x: 24
             width: col.width - 48
             title: "What's on the bar"
-            description: "The bar has three parts: left, centre and right. Pick one to see what's in it. "
-                + "Drag \u2630 or use the arrows to change the order; the part names on a row move it there."
+            description: "The bar has three parts: left, centre and right (framed in the picture above). "
+                + "Drag \u2630 to change the order, or use Move."
 
             readonly property var items: root.arrayFor(section)
 
@@ -194,12 +247,58 @@ Flickable {
                 + "(marked \u201cyours\u201d). Saving one of its files updates it on the bar."
 
             Components.StyledText {
+                visible: Services.WidgetCatalog.userEntries.length === 0
                 width: parent.width
-                text: Services.WidgetCatalog.userEntries.length === 0 ? "None yet." :
-                    Services.WidgetCatalog.userEntries.map(entry => entry.name).join(", ")
+                text: "None yet."
                 color: Services.Colors.surfaceVariantText
                 font.pixelSize: Services.Ui.textSmall
                 wrapMode: Text.WordWrap
+            }
+            // One entry per widget: its name with a "yours" tag, then its
+            // widget.json `about`, so a name doesn't read as a setting label.
+            Repeater {
+                model: Services.WidgetCatalog.userEntries
+                Column {
+                    id: userWidget
+                    required property var modelData
+                    width: parent.width
+                    spacing: Services.Ui.spaceXs
+
+                    Row {
+                        spacing: Services.Ui.spaceSm
+                        Components.StyledText {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: userWidget.modelData.name
+                            font.pixelSize: Services.Ui.textBody
+                            font.bold: true
+                        }
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: yoursTag.implicitWidth + Services.Ui.spaceSm * 2
+                            height: yoursTag.implicitHeight + Services.Ui.spaceXs
+                            radius: Services.Ui.radiusSm
+                            color: Services.Ui.fieldColor
+                            border.color: Services.Ui.subtleBorder
+                            border.width: 1
+                            Components.StyledText {
+                                id: yoursTag
+                                anchors.centerIn: parent
+                                text: "yours"
+                                color: Services.Colors.surfaceVariantText
+                                font.family: Services.Ui.uiFont
+                                font.pixelSize: Services.Ui.textCaption
+                            }
+                        }
+                    }
+                    Components.StyledText {
+                        visible: text !== ""
+                        width: parent.width
+                        text: userWidget.modelData.about ?? ""
+                        color: Services.Colors.surfaceVariantText
+                        font.pixelSize: Services.Ui.textSmall
+                        wrapMode: Text.WordWrap
+                    }
+                }
             }
             Repeater {
                 model: Services.WidgetCatalog.userErrors
@@ -215,7 +314,7 @@ Flickable {
             Components.StyledText {
                 width: parent.width
                 text: Services.WidgetCatalog.userDir
-                color: Services.Colors.accent
+                color: Services.Colors.surfaceVariantText
                 font.pixelSize: Services.Ui.textSmall
                 wrapMode: Text.WrapAnywhere
             }
@@ -242,6 +341,8 @@ Flickable {
 
             readonly property var names: Services.Settings.allBarPresets.map(preset => preset.name)
             property string selectedName: ""
+            /// The "Before <name>" layout the last "Use this layout" saved.
+            property string lastBackup: ""
             readonly property string presetName: names.includes(selectedName) ? selectedName : names[0] ?? ""
 
             SettingsUi.OptionRow {
@@ -257,19 +358,33 @@ Flickable {
                         currentValue: presetsCard.presetName
                         onSelected: name => presetsCard.selectedName = name
                     }
-                    Row {
+                    Flow {
+                        width: parent.width
                         visible: presetsCard.presetName !== ""
-                        spacing: 8
+                        spacing: Services.Ui.spaceSm
 
                         Components.TextButton {
                             text: "Use this layout"
-                            onClicked: Services.Settings.applyBarPreset(presetsCard.presetName, root.layoutTarget)
+                            onClicked: presetsCard.lastBackup =
+                                Services.Settings.applyBarPresetKeepingCurrent(presetsCard.presetName, root.layoutTarget)
                         }
-                        Components.TextButton {
+                        Components.ConfirmButton {
                             visible: presetsCard.presetName !== Services.Settings.defaultBarPresetName
                             text: "Delete it"
-                            onClicked: Services.Settings.deleteBarPreset(presetsCard.presetName)
+                            confirmText: "Delete"
+                            question: "Delete the layout \"" + presetsCard.presetName + "\"?"
+                            onConfirmed: {
+                                if (presetsCard.lastBackup === presetsCard.presetName)
+                                    presetsCard.lastBackup = "";
+                                Services.Settings.deleteBarPreset(presetsCard.presetName);
+                            }
                         }
+                    }
+                    Components.StatusLine {
+                        kind: "ok"
+                        text: presetsCard.lastBackup && presetsCard.names.includes(presetsCard.lastBackup)
+                            ? "The bar you had is saved as \"" + presetsCard.lastBackup + "\": pick it above to go back."
+                            : ""
                     }
                 }
             }
@@ -505,7 +620,7 @@ Flickable {
     // Floating drag ghost (follows the cursor while a row is dragged).
     Item {
         id: dragGhost
-        width: 110; height: 28
+        width: Math.max(110, ghostText.implicitWidth + Services.Ui.spaceLg); height: 28
         z: 1000
         visible: Drag.active
         property string label: ""
@@ -516,10 +631,11 @@ Flickable {
 
         Rectangle {
             anchors.fill: parent
-            radius: 6
+            radius: Services.Ui.radiusSm
             color: Services.Colors.accent
             opacity: 0.92
             Components.StyledText {
+                id: ghostText
                 anchors.centerIn: parent
                 text: dragGhost.label
                 color: Services.Colors.background

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""systemd service manager backend (Settings → System → Systemd).
+"""systemd service manager backend (Settings → System → Services).
 
     services.py list
     services.py create user|system <name> <start: 1|0> [args]

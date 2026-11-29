@@ -9,6 +9,8 @@ import "../components" as Components
 Components.OverlayPanel {
     id: panel
 
+    // Vim mode: typing-first, always INSERT (Esc still cancels, Enter submits).
+    keyModel: "insert"
     property var network: null
     property string error: ""
 

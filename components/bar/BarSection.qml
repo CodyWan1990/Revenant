@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import "../../services" as Services
 import "../../lib/BarStyle.js" as BarStyle
+import "../../lib/BarState.js" as BarState
 
 /// Repeated dynamic-widget loader used by each TopBar section. It also applies
 /// the bar's widget style (Settings.barWidgetStyle) to every widget centrally:
@@ -11,6 +12,12 @@ import "../../lib/BarStyle.js" as BarStyle
 ///   segments — neighbouring pills join into one strip (BarStyle.resolveRoles)
 ///   flat     — no surface, pill padding
 /// A widget's `surface` field overrides the bar style for that widget.
+///
+/// Hover feedback is drawn here too, so every widget (user widgets included)
+/// gets it without code of its own: over a clickable spot (any MouseArea that
+/// takes a button), the surface steps up one tone, and one more while pressed
+/// or while the widget's popup (Ui.openPopup) is open. A widget that draws its
+/// own feedback sets `ownHoverFeedback: true` on its root (Workspaces).
 RowLayout {
     id: root
 
@@ -77,12 +84,48 @@ RowLayout {
             Layout.leftMargin: leadingGap
             Layout.preferredWidth: present ? contentWidth + 2 * pad : 0
 
+            // Duck-typed: any widget root.
+            readonly property var widget: loader.item
+            readonly property bool feedbackOn: present && !breaker
+                && !(widget?.ownHoverFeedback === true)
+            readonly property bool overClickable: {
+                if (!hover.hovered || !widget) return false;
+                const p = cell.mapToItem(widget, hover.point.position.x, hover.point.position.y);
+                return BarState.clickableAt(widget, p.x, p.y);
+            }
+            // The open WidgetPopup is this widget's if it hangs off it.
+            readonly property bool popupOpen: {
+                for (let p = Services.Ui.openPopup?.parentWidget ?? null; p; p = p.parent)
+                    if (p === widget) return true;
+                return false;
+            }
+            readonly property int level: feedbackOn
+                ? BarState.feedbackLevel(overClickable, hover.hovered, press.active, popupOpen) : 0
+
+            // On the cell, not on top: a HoverHandler above the widget would
+            // hide the hover from the widget's own MouseAreas.
+            HoverHandler {
+                id: hover
+                enabled: cell.feedbackOn
+            }
+
             WidgetSurface {
                 anchors.fill: parent
                 visible: cell.hasSurface && cell.present
                 role: cell.role
                 cornerRadius: root.profile.pillRadius
                 fill: root.hostBar?.widgetSurfaceColor ?? Services.Colors.widgetSurface
+                level: cell.level
+            }
+
+            // No surface (polybar, flat): a wash over the widget's height
+            // (polybar: BarItem's 1px inset; flat: a pill's inset).
+            HoverFill {
+                anchors.fill: parent
+                anchors.topMargin: cell.kind === "polybar" ? 1 : 4
+                anchors.bottomMargin: anchors.topMargin
+                visible: !cell.hasSurface && cell.feedbackOn
+                level: cell.level
             }
 
             Loader {
@@ -95,6 +138,19 @@ RowLayout {
                 onLoaded: {
                     if (item && "bar" in item) item.bar = root.hostBar;
                     if (item && "instance" in item) item.instance = cell.modelData;
+                }
+            }
+
+            // Above the widget: a PointHandler only takes a passive grab, so
+            // it sees the press and the widget's MouseArea still gets it (one
+            // on the cell would come after the MouseArea had taken it).
+            Item {
+                anchors.fill: parent
+                z: 1
+                PointHandler {
+                    id: press
+                    enabled: cell.feedbackOn
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                 }
             }
         }

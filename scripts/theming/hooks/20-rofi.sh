@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # theme-hook: rofi
+# The rofi launcher's colours, if you use rofi.
 # Writes ~/.config/rofi/colors.rasi, only if rofi's config folder exists and the file is one the shell wrote.
 set -uo pipefail
 source "$(dirname "$(readlink -f "$0")")/../hook-lib.sh"

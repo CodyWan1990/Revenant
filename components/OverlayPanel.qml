@@ -29,6 +29,28 @@ FloatingWindow {
     signal opened()
     signal focusRequested()
 
+    // ─── Vim mode (docs/vim-mode.md) ───
+    /// How this panel's NORMAL / INSERT mode is kept (Services.KeyMode):
+    /// "explicit" (its search field always holds focus; VimKeys flips the
+    /// mode), "focus" (INSERT while a text field has focus: Settings),
+    /// "insert" (always typing: the password prompts), "none" (no vim keys,
+    /// no badge).
+    property string keyModel: "explicit"
+    /// The mode open() starts in.
+    property string vimStartMode: keyModel === "insert" ? "insert" : "normal"
+    /// Enter types a newline in INSERT, only Esc leaves it (Notepad).
+    property bool vimMultiline: false
+    /// NORMAL never edits the focused text item: Tab, Delete, Ctrl+V, … are
+    /// swallowed too (Notepad; other panels need those keys).
+    property bool vimEditor: false
+    /// The shared translator; panels opt in with
+    /// `Keys.forwardTo: <panel>.vimForward` on the item holding focus.
+    readonly property alias vimKeys: vimKeysItem
+    /// Empty while vim mode is off (or keyModel has no NORMAL), so forwarding
+    /// is a no-op then and every key behaves as before.
+    readonly property var vimForward: Services.KeyMode.enabled
+        && (keyModel === "explicit" || keyModel === "focus") ? [vimKeysItem] : []
+
     // i3 matches panels by title (no WM_CLASS): the shell's name, see
     // i3/revenant.config.
     title: Services.Paths.shellName
@@ -52,16 +74,18 @@ FloatingWindow {
     // i3 keeps a floating window's size once it is mapped and ignores the
     // window's own resize requests, so a panel whose content grows while open
     // (an error line, a message that wraps after the first layout) would be
-    // clipped. Ask i3 directly instead, and re-centre. Panels are the only
-    // mapped windows titled with the shell's name, and only one is open at a time.
+    // clipped. Ask the WM directly instead (Wm.resizeFloating), and re-centre.
+    // Panels are the only mapped windows titled with the shell's name, and
+    // only one is open at a time. Without resizeFloating (a WM that honours
+    // the window's own size requests, or none) the window already follows
+    // implicitWidth/Height, so no command is needed.
     onImplicitWidthChanged: if (isOpen) fitDelay.restart()
     onImplicitHeightChanged: if (isOpen) fitDelay.restart()
     Timer {
         id: fitDelay
         interval: 30   // batch a burst of layout changes into one command
-        onTriggered: if (panel.isOpen && panel.visible)
-            Services.I3.run("[title=\"^" + Services.Paths.shellName + "$\"] resize set " + Math.round(panel.implicitWidth)
-                + " px " + Math.round(panel.implicitHeight) + " px, move position center")
+        onTriggered: if (panel.isOpen && panel.visible && Services.Wm.has("resizeFloating"))
+            Services.Wm.resizeFloating(Services.Paths.shellName, panel.implicitWidth, panel.implicitHeight)
     }
 
     Behavior on contentOpacity {
@@ -82,6 +106,8 @@ FloatingWindow {
 
         isOpen = true;
         hadFocus = false;
+        if (keyModel !== "none") Services.KeyMode.claim(panel, vimStartMode);
+        if (keyModel === "focus") Services.KeyMode.syncFocus(panel, focusProbe.editableFocused);
         opened();
         visible = true;
         contentOpacity = 1;
@@ -93,6 +119,7 @@ FloatingWindow {
         if (Services.Ui.exclusivePanel === panel)
             Services.Ui.exclusivePanel = null;
         isOpen = false;
+        Services.KeyMode.release(panel);
         contentOpacity = 0;
         hideDelay.restart();
     }
@@ -117,5 +144,30 @@ FloatingWindow {
             if (Window.active) panel.hadFocus = true;
             else if (panel.isOpen && panel.hadFocus && panel.closeOnFocusLoss) panel.close();
         }
+    }
+
+    // ─── Vim mode: translator, focus tracking, badge ───
+    VimKeys {
+        id: vimKeysItem
+        host: panel
+        multiline: panel.vimMultiline
+        editor: panel.vimEditor
+    }
+
+    // keyModel "focus": INSERT while an editable text item holds focus.
+    Item {
+        id: focusProbe
+        readonly property bool editableFocused: Services.KeyMode.isEditable(Window.activeFocusItem)
+        onEditableFocusedChanged: if (panel.keyModel === "focus") Services.KeyMode.syncFocus(panel, editableFocused)
+    }
+
+    // Over the content in the bottom-right corner, inside OverlaySurface's
+    // 2 px border: no layout or window-size change when it shows.
+    KeyModeBadge {
+        host: panel
+        z: 1000
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: Services.Ui.spaceSm
     }
 }

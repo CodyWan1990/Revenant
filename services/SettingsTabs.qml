@@ -1,6 +1,7 @@
 pragma Singleton
 
 import QtQuick
+import "." as Services
 
 /// Settings window sidebar, as data (the shape of Dux Shell's
 /// Common/SettingsTabs.qml, MIT): categories with child pages, plus
@@ -9,34 +10,38 @@ import QtQuick
 /// Page entries: { id, text, nerd, material, source } where `source` is
 /// relative to panels/ and `nerd` / `material` are the two icon flavours
 /// (panels/SettingsWindow.qml picks one from Settings.iconSet).
+/// Optional `requires: "<feature>"` (a key of Services.Wm.features, listed in
+/// services/wm/WmBackend.qml) on a page or category hides it while the
+/// running window manager's backend lacks that feature.
+/// Optional `keywords: [...]` on a page (and on an alias, for one part of a
+/// page) are extra words the sidebar search finds it by; see searchHit().
 QtObject {
     readonly property var structure: [
         { id: "appearance", text: "Appearance", nerd: "", material: "palette", children: [
             { id: "theme", text: "Themes & wallpapers", nerd: "", material: "format_paint",
               source: "settings/pages/ThemePage.qml" },
-            { id: "theme_hooks", text: "Theme hooks", nerd: "󰐱", material: "tune",
+            { id: "theme_hooks", text: "Theme hooks", nerd: "󰐱", material: "sticky_note_2",
               source: "settings/pages/ThemeHooksPage.qml" },
-            { id: "shell_style", text: "Shell style", nerd: "", material: "style",
+            { id: "shell_style", text: "Shell style", nerd: "", material: "style",
+              keywords: ["vim", "keys", "keyboard navigation"],
               source: "settings/pages/ShellStylePage.qml" },
             { id: "fonts", text: "Fonts & icons", nerd: "", material: "text_fields",
-              source: "settings/pages/FontsPage.qml" },
-            { id: "desktop_appearance", text: "Icons & cursor", nerd: "", material: "widgets",
-              source: "settings/pages/DesktopAppearancePage.qml" }
+              keywords: ["text size", "font size", "typeface"], source: "settings/pages/FontsPage.qml" }
         ] },
         { separator: true },
-        { id: "bar", text: "Bar", nerd: "", material: "view_agenda", children: [
-            { id: "bar_appearance", text: "Appearance", nerd: "", material: "style",
+        { id: "bar", text: "Bar", nerd: "", material: "storage", children: [
+            { id: "bar_appearance", text: "Appearance", nerd: "", material: "colorize",
               source: "settings/pages/BarAppearancePage.qml" },
-            { id: "bar_widgets", text: "Widgets", nerd: "", material: "widgets",
+            { id: "bar_widgets", text: "Widgets", nerd: "", material: "view_agenda",
               source: "settings/pages/BarWidgetsPage.qml" }
         ] },
         { separator: true },
-        { id: "shell", text: "Shell", nerd: "", material: "apps", children: [
+        { id: "shell", text: "Shell", nerd: "", material: "developer_board", children: [
             { id: "launcher", text: "Launcher", nerd: "", material: "apps",
               source: "settings/pages/LauncherPage.qml" },
             { id: "notifications", text: "Notifications", nerd: "", material: "notifications",
               source: "settings/pages/NotificationsPage.qml" },
-            { id: "osd", text: "Volume popup", nerd: "", material: "tune",
+            { id: "osd", text: "Volume popup", nerd: "", material: "volume_up",
               source: "settings/pages/OsdPage.qml" },
             { id: "screenshots", text: "Screenshots", nerd: "", material: "videocam",
               source: "settings/pages/ScreenshotsPage.qml" },
@@ -44,39 +49,31 @@ QtObject {
               source: "settings/pages/WeatherPage.qml" }
         ] },
         { separator: true },
-        { id: "network", text: "Network", nerd: "", material: "wifi", children: [
-            { id: "network_overview", text: "Overview", nerd: "", material: "tune",
-              source: "settings/pages/NetworkOverviewPage.qml" },
-            { id: "wifi", text: "Wi-Fi", nerd: "", material: "wifi",
-              source: "settings/pages/WifiPage.qml" },
-            { id: "network_details", text: "Connection details", nerd: "", material: "lan",
-              source: "settings/pages/NetworkDetailsPage.qml" },
-            { id: "connections", text: "Saved networks", nerd: "", material: "lock",
-              source: "settings/pages/ConnectionsPage.qml" }
-        ] },
+        { id: "network", text: "Network", nerd: "", material: "signal_wifi_4_bar",
+          keywords: ["internet", "ethernet"], source: "settings/pages/NetworkPage.qml" },
         { separator: true },
-        { id: "devices", text: "Devices", nerd: "", material: "keyboard", children: [
+        { id: "devices", text: "Devices", nerd: "", material: "memory", children: [
             { id: "bluetooth", text: "Bluetooth", nerd: "", material: "bluetooth",
               source: "settings/pages/BluetoothPage.qml" },
-            { id: "monitors", text: "Monitors", nerd: "", material: "web_asset",
+            { id: "monitors", text: "Monitors", nerd: "", material: "brightness_high",
               source: "settings/pages/MonitorsPage.qml" },
-            { id: "keyboard", text: "Keyboard", nerd: "", material: "keyboard_capslock",
+            { id: "keyboard", text: "Keyboard", nerd: "", material: "keyboard",
               source: "settings/pages/KeyboardPage.qml" }
         ] },
         { separator: true },
-        { id: "wm", text: "Window manager", nerd: "", material: "web_asset", children: [
-            { id: "keybinds", text: "Keybinds", nerd: "", material: "keyboard",
-              source: "settings/pages/KeybindEditorPage.qml" },
+        { id: "wm", text: "Window manager", nerd: "", material: "web_asset", children: [
+            { id: "keybinds", text: "Keybinds", nerd: "", material: "keyboard_capslock",
+              source: "settings/pages/KeybindEditorPage.qml", requires: "i3Config" },
             { id: "i3_options", text: "Windows & gaps", nerd: "", material: "tune",
-              source: "settings/pages/I3OptionsPage.qml" }
+              source: "settings/pages/I3OptionsPage.qml", requires: "i3Config" }
         ] },
         { separator: true },
         { id: "system", text: "System", nerd: "", material: "settings", children: [
             { id: "screen_power", text: "Screen & power", nerd: "", material: "bedtime",
               source: "settings/pages/ScreenPowerPage.qml" },
-            { id: "services", text: "Systemd", nerd: "", material: "settings",
+            { id: "services", text: "Services", nerd: "", material: "power_settings_new",
               source: "settings/pages/ServicesPage.qml" },
-            { id: "autostart", text: "Autostart", nerd: "", material: "power_settings_new",
+            { id: "autostart", text: "Autostart", nerd: "", material: "schedule",
               source: "settings/pages/AutostartPage.qml" },
             { id: "apps", text: "Default apps", nerd: "", material: "terminal",
               source: "settings/pages/DefaultAppsPage.qml" },
@@ -89,33 +86,79 @@ QtObject {
         { id: "about", text: "About", nerd: "", material: "info", source: "settings/pages/AboutPage.qml" }
     ]
 
+    /// Whether a structure entry (page or category) is shown: the running
+    /// window manager's backend has the feature it `requires`.
+    function available(entry) { return entry !== null && Services.Wm.has(entry.requires); }
+
     /// Flattened for the sidebar list: { kind: "separator" | "category" | "page", … }.
     /// A page carries `category` (its parent's text) for the page header.
+    /// Hidden pages drop out, then categories left without pages, then any
+    /// separator that would come first, last or next to another one.
     readonly property var rows: {
         let out = [];
+        const lastIsSeparator = () => out.length > 0 && out[out.length - 1].kind === "separator";
         for (const e of structure) {
-            if (e.separator) { out.push({ kind: "separator" }); continue; }
+            if (e.separator) {
+                if (out.length > 0 && !lastIsSeparator()) out.push({ kind: "separator" });
+                continue;
+            }
+            if (!available(e)) continue;
             if (e.children && e.children.length > 0) {
+                const shown = e.children.filter(c => available(c));
+                if (shown.length === 0) continue;
                 out.push({ kind: "category", id: e.id, text: e.text, nerd: e.nerd, material: e.material });
-                for (const c of e.children)
+                for (const c of shown)
                     out.push(Object.assign({ kind: "page", category: e.text, child: true }, c));
             } else {
                 out.push(Object.assign({ kind: "page", category: "", child: false }, e));
             }
         }
+        if (lastIsSeparator()) out.pop();
         return out;
     }
 
     /// Just the pages, in sidebar order (keyboard Up/Down walks these).
     readonly property var pages: rows.filter(r => r.kind === "page")
 
+    /// null for an unknown or hidden page (SettingsWindow then shows the first one).
     function pageById(id) { return pages.find(p => p.id === id) ?? null; }
 
-    /// Old page ids that are now a part of another page: { page, section }.
-    /// SettingsWindow.openPage() follows them and sets the page's `section`.
+    /// Old page ids that are now a part of another page: { page, section,
+    /// keywords }. SettingsWindow.openPage() follows them and sets the page's
+    /// `section`; a search that finds the page only through an alias's
+    /// keywords opens it at that part. On the theme page a section is a tab
+    /// (presets → Looks); on Fonts & icons it is the part the page scrolls to
+    /// (Icons & cursor was its own page), and so on Network, which was four
+    /// pages (Overview, Wi-Fi, Connection details, Saved networks). Keep each
+    /// old page title among its keywords.
     readonly property var aliases: ({
-        wallpapers: { page: "theme", section: "wallpapers" },
-        presets: { page: "theme", section: "presets" },
-        colours: { page: "theme", section: "colours" }
+        wallpapers: { page: "theme", section: "wallpapers", keywords: ["wallpapers", "background"] },
+        presets: { page: "theme", section: "presets", keywords: ["presets", "looks"] },
+        colours: { page: "theme", section: "colours", keywords: ["colours", "colors", "palette"] },
+        desktop_appearance: { page: "fonts", section: "desktop",
+                              keywords: ["icons & cursor", "cursor", "icon theme", "desktop icons"] },
+        network_overview: { page: "network", section: "status", keywords: ["overview", "connectivity", "online"] },
+        wifi: { page: "network", section: "wifi", keywords: ["wi-fi", "wifi", "wireless", "networks nearby"] },
+        network_details: { page: "network", section: "details",
+                           keywords: ["connection details", "details", "troubleshooting", "ip address", "dns"] },
+        connections: { page: "network", section: "saved", keywords: ["saved networks", "vpn", "connections"] }
     })
+
+    /// How the sidebar search finds `page` for `query` (trimmed, lower case):
+    /// null for no match; { alias: "" } when its title, category or own
+    /// keywords match; { alias: <id> } when only a part's keywords do, so the
+    /// result opens on that part.
+    function searchHit(page, query) {
+        const has = list => (list ?? []).some(word => word.toLowerCase().includes(query));
+        if (query === "") return { alias: "" };
+        if (has([page.text, page.category ?? ""]) || has(page.keywords)) return { alias: "" };
+        const alias = Object.keys(aliases).find(id => aliases[id].page === page.id && has(aliases[id].keywords));
+        return alias === undefined ? null : { alias: alias };
+    }
+
+    /// Session memory for pages, which are rebuilt every time they open
+    /// (the theme page's last tab). Not saved: it is gone after a restart.
+    property var pageMemory: ({})
+    function recall(pageId, key, fallback) { return pageMemory[pageId + "/" + key] ?? fallback; }
+    function remember(pageId, key, value) { pageMemory[pageId + "/" + key] = value; }
 }

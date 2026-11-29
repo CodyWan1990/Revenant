@@ -9,37 +9,42 @@ import ".." as Components
 ///
 /// The control is the child; give it an empty label. The keyboard cursor
 /// (KeyNavCursor) descends through this wrapper to the control.
+/// `enabled: false` dims the whole row once (Ui.enabledOpacity), not the
+/// control a second time.
 Column {
     id: row
     width: parent?.width ?? 0
     spacing: 6
     topPadding: 6
     bottomPadding: 6
+    opacity: Services.Ui.enabledOpacity(row)
 
     property string title: ""
     property string description: ""
     property string hint: ""
+    /// Show the title and description above the control. Off when the
+    /// control carries the title itself (a compact SliderRow); the
+    /// description then goes under the control, before the hint.
+    property bool showHeading: true
     default property alias content: slot.data
 
     Column {
         width: parent.width
         spacing: 2
+        visible: row.showHeading
 
         Components.StyledText {
             width: parent.width
             text: row.title
             color: Services.Colors.foreground
+            font.family: Services.Ui.uiFont
             font.pixelSize: Services.Ui.textBodyLarge
             font.bold: true
             wrapMode: Text.WordWrap
         }
-        Components.StyledText {
-            width: parent.width
+        Components.Prose {
             visible: text !== ""
             text: row.description
-            color: Services.Colors.surfaceVariantText
-            font.pixelSize: Services.Ui.textSmall
-            wrapMode: Text.WordWrap
         }
     }
 
@@ -49,12 +54,12 @@ Column {
         height: childrenRect.height
     }
 
-    Components.StyledText {
-        width: parent.width
+    Components.Prose {
+        visible: !row.showHeading && text !== ""
+        text: row.description
+    }
+    Components.Prose {
         visible: text !== ""
         text: row.hint
-        color: Services.Colors.accent
-        font.pixelSize: Services.Ui.textSmall
-        wrapMode: Text.WordWrap
     }
 }

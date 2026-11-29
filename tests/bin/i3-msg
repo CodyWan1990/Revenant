@@ -3,6 +3,30 @@
 # PATH). Queries and subscriptions (-t …) go to the real i3, read-only;
 # commands (resize, workspace, exec, …) are only logged, so no test can move,
 # resize or focus your real windows.
+#
+# Fake i3 (tests/i3backend.qml): while $HOME/i3-fake/ exists, no real i3 is
+# asked. Queries answer an empty state; each subscribe is logged to
+# $HOME/i3-fake/subscribes and, while $HOME/i3-fake/exits holds a number
+# above 0, it decrements it and exits 1 at once (a dead socket, an i3
+# restart); otherwise it acks and stays subscribed. Queries are logged to
+# $HOME/i3-fake/queries.
+fake="$HOME/i3-fake"
+if [ -d "$fake" ]; then
+    case " $* " in
+        *" -t subscribe "*)
+            echo subscribe >> "$fake/subscribes"
+            left=$(cat "$fake/exits" 2>/dev/null || echo 0)
+            if [ "$left" -gt 0 ]; then
+                echo $((left - 1)) > "$fake/exits"
+                echo "i3-msg: could not connect to i3 (fake)" >&2
+                exit 1
+            fi
+            echo '{"success":true}'
+            exec sleep 600 ;;
+        *" -t get_workspaces "*|*" -t get_outputs "*) echo "$*" >> "$fake/queries"; echo '[]'; exit 0 ;;
+        *" -t get_tree "*) echo "$*" >> "$fake/queries"; echo '{"id":1,"type":"root","window":null,"nodes":[],"floating_nodes":[]}'; exit 0 ;;
+    esac
+fi
 case " $* " in
     *" -t command "*|*" -t run_command "*) ;;   # a command spelled as a type: log it below
     *" -t "*)

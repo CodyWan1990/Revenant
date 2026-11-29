@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # theme-hook: Qt apps
+# Qt apps such as VLC and qBittorrent.
 # qt5ct / qt6ct palette with the Fusion style; open Qt apps update about 3 s later. Needs QT_QPA_PLATFORMTHEME=qt5ct in the session.
 set -euo pipefail
 source "$(dirname "$(readlink -f "$0")")/../hook-lib.sh"

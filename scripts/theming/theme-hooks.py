@@ -75,13 +75,13 @@ def parse_name(path):
 
 
 def parse_header(path):
-    """Label and description from '# theme-hook: Label' and the comment lines after it."""
+    """Label and description lines from '# theme-hook: Label' and the comment lines after it."""
     label, desc = "", []
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
             lines = [next(f, "") for _ in range(30)]
     except OSError:
-        return label, ""
+        return label, []
     in_header = False
     for line in lines:
         line = line.rstrip("\n")
@@ -94,7 +94,7 @@ def parse_header(path):
         if not m or not m.group(1).strip():
             break
         desc.append(m.group(1).strip())
-    return label, " ".join(desc)
+    return label, desc
 
 
 def disabled_ids():
@@ -126,11 +126,15 @@ def scan(directory, builtin):
         if not path.is_file() or skipped_name(path.name):
             continue
         order, hook_id = parse_name(path)
-        label, description = parse_header(path)
+        label, lines = parse_header(path)
         hooks[hook_id] = {
             "id": hook_id,
             "label": label or hook_id,
-            "description": description,
+            "description": " ".join(lines),
+            # The first comment line is the plain one-liner the Settings page
+            # shows; the lines after it are the details behind its disclosure.
+            "summary": lines[0] if lines else "",
+            "details": " ".join(lines[1:]),
             "order": order,
             "builtin": builtin,
             "overrides": False,

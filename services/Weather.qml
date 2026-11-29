@@ -6,6 +6,10 @@ import "." as Services
 /// Open-Meteo geocoding and five-day forecast.
 QtObject {
     readonly property string cityName: internal.cityName
+    /// Where the matched place is ("Ontario, Canada"), so a page can show
+    /// which of several same-named places was found; "" before a match.
+    readonly property string region: internal.location
+        ? [internal.location.admin1, internal.location.country].filter(Boolean).join(", ") : ""
     readonly property int temp: internal.temp
     readonly property int feelsLike: internal.feelsLike
     readonly property string description: internal.description

@@ -5,8 +5,10 @@ import "../../services" as Services
 import ".." as Components
 
 /// One row of Settings → Autostart: icon, name, a small detail line, and a
-/// switch. With `editable`, clicking the name edits it in place (name,
-/// command, delay); with `removable`, × removes it.
+/// switch. With `editable`, an Edit button opens it for editing in place
+/// (name, command, delay); with `removable`, a Remove button (`removeText`:
+/// "Reset" for a changed system item) removes it after asking, as on the
+/// Services page.
 Rectangle {
     id: row
 
@@ -17,6 +19,7 @@ Rectangle {
     property bool checked: false
     property bool editable: false
     property bool removable: false
+    property string removeText: "Remove"
     property string command
     property int delay: 0
     property bool busy: false
@@ -25,6 +28,13 @@ Rectangle {
     signal edited(string name, string command, int delay)
 
     property bool editing: false
+
+    function startEditing() {
+        nameField.text = row.name;
+        commandField.text = row.command;
+        delaySlider.value = row.delay;
+        editing = true;
+    }
 
     width: parent ? parent.width : 400
     implicitHeight: body.implicitHeight + 12
@@ -74,6 +84,7 @@ Rectangle {
                 Components.StyledText {
                     Layout.fillWidth: true
                     text: row.name
+                    font.family: Services.Ui.uiFont
                     font.pixelSize: Services.Ui.textBody
                     font.bold: true
                     elide: Text.ElideRight
@@ -83,41 +94,32 @@ Rectangle {
                     visible: text !== ""
                     text: row.detail
                     color: Services.Colors.surfaceVariantText
+                    font.family: Services.Ui.uiFont
                     font.pixelSize: Services.Ui.textCaption
                     elide: Text.ElideRight
-                }
-                MouseArea {
-                    parent: row
-                    anchors.fill: parent
-                    anchors.rightMargin: 110
-                    anchors.bottomMargin: row.editing ? row.height - 40 : 0
-                    enabled: row.editable && !row.busy
-                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                    z: -1
-                    onClicked: {
-                        row.editing = !row.editing;
-                        if (row.editing) {
-                            nameField.text = row.name;
-                            commandField.text = row.command;
-                            delaySlider.value = row.delay;
-                        }
-                    }
                 }
             }
 
             Components.TextButton {
-                visible: row.removable
-                text: "×"
-                width: 28
-                buttonHeight: 26
-                fontSize: Services.Ui.textSubtitleLarge
-                idleColor: "transparent"
-                idleTextColor: Services.Colors.surfaceVariantText
-                hoverColor: Services.Colors.red
-                borderWidth: 0
+                objectName: "editButton"
+                visible: row.editable && !row.editing
+                text: "Edit"
+                fontFamily: Services.Ui.uiFont
+                buttonHeight: 28
                 enabled: !row.busy
-                Accessible.name: "Remove " + row.name
-                onClicked: row.removed()
+                Accessible.name: "Edit " + row.name
+                onClicked: row.startEditing()
+            }
+            Components.ConfirmButton {
+                objectName: "removeButton"
+                visible: row.removable
+                text: row.removeText
+                question: row.removeText + " " + row.name + "?"
+                keepText: "Keep it"
+                buttonHeight: 28
+                enabled: !row.busy
+                Accessible.name: row.removeText + " " + row.name
+                onConfirmed: row.removed()
             }
 
             Components.SettingsToggle {
@@ -155,6 +157,7 @@ Rectangle {
                 spacing: 8
                 Components.TextButton {
                     text: "Save"
+                    fontFamily: Services.Ui.uiFont
                     fontBold: true
                     enabled: !row.busy && nameField.text.trim() !== "" && commandField.text.trim() !== ""
                     onClicked: {
@@ -164,6 +167,7 @@ Rectangle {
                 }
                 Components.TextButton {
                     text: "Cancel"
+                    fontFamily: Services.Ui.uiFont
                     onClicked: row.editing = false
                 }
             }

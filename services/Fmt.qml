@@ -38,6 +38,15 @@ QtObject {
         return /^(https?|mailto):/i.test(String(url ?? ""));
     }
 
+    /// A network link speed as "100 Mb/s" or "2.5 Gb/s", from Mb/s as a
+    /// number (Wifi.wired.linkSpeed) or as nmcli prints it ("1000 Mb/s").
+    /// "" when unknown (nmcli's "unknown", 0, a negative or no value).
+    function linkSpeed(speed) {
+        const mbps = typeof speed === "number" ? speed : parseFloat(String(speed ?? ""));
+        if (!(mbps > 0)) return "";
+        return mbps >= 1000 ? Math.round(mbps / 100) / 10 + " Gb/s" : Math.round(mbps) + " Mb/s";
+    }
+
     /// "just now", "5 min ago", "today 14:05", "Mon 3 Nov 14:05" for a time
     /// in ms since the epoch.
     function ago(ms) {

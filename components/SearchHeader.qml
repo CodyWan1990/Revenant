@@ -22,8 +22,9 @@ Rectangle {
     height: 48
     color: Services.Ui.fieldColor
     radius: Services.Ui.radiusMd
+    // Accent stays on the icon: these fields are focused whenever their panel is.
     border.color: inputHolder.children.some(item => item.activeFocus)
-        ? Services.Colors.accent : Services.Ui.subtleBorder
+        ? Services.Colors.outline : Services.Ui.subtleBorder
     border.width: 1
 
     RowLayout {

@@ -23,6 +23,7 @@ Column {
     Components.StyledText {
         text: header.text
         color: Services.Colors.foreground
+        font.family: Services.Ui.uiFont
         font.pixelSize: header.size
         font.bold: true
         visible: header.text !== ""

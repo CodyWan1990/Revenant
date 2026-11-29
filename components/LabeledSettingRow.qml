@@ -7,7 +7,7 @@ Item {
 
     default property alias content: controlSlot.data
     property string label: ""
-    property int labelWidth: 110
+    property int labelWidth: Services.Ui.labelWidth
     property int rowHeight: 40
     property int gap: 12
 
@@ -47,6 +47,7 @@ Item {
         width: root.labelWidth
         text: root.label
         color: root.cursor ? Services.Colors.accent : Services.Colors.foreground
+        font.family: Services.Ui.uiFont
         font.pixelSize: Services.Ui.textBodyLarge
         font.bold: root.cursor
         elide: Text.ElideRight

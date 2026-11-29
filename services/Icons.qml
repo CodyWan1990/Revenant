@@ -56,7 +56,8 @@ QtObject {
         "help":        { emoji: String.fromCodePoint(0x2753),          nerd: String.fromCodePoint(0xF059) },
         "settings":    { emoji: String.fromCodePoint(0x2699, 0xFE0F), nerd: String.fromCodePoint(0xF013) },
         "wallpaper":   { emoji: String.fromCodePoint(0x1F5BC, 0xFE0F), nerd: String.fromCodePoint(0xF03E) },
-        "camera":      { emoji: String.fromCodePoint(0x1F4F7),         nerd: String.fromCodePoint(0xF0100) }
+        "camera":      { emoji: String.fromCodePoint(0x1F4F7),         nerd: String.fromCodePoint(0xF0100) },
+        "emoji":       { emoji: String.fromCodePoint(0x1F600),         nerd: String.fromCodePoint(0xF01F5) }
     })
 
     readonly property FontLoader materialFont: FontLoader {

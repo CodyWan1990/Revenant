@@ -13,6 +13,12 @@ Item {
     property int vInset: 4
     property int cornerRadius: Services.Settings.barPillRadius
     property color fill: Services.Colors.widgetSurface
+    /// Hover feedback, 0 idle / 1 hovered / 2 pressed or open
+    /// (lib/BarState.js): one tonal step toward the foreground per level.
+    property int level: 0
+    property color tone: level === 0 ? fill
+        : Services.Colors.blend(fill, Services.Colors.foreground, level === 2 ? 0.12 : 0.08)
+    Behavior on tone { ColorAnimation { duration: Services.Ui.durFast } }
 
     Rectangle {
         id: body
@@ -20,7 +26,7 @@ Item {
         anchors.topMargin: surface.vInset
         anchors.bottomMargin: surface.vInset
         radius: Math.min(surface.cornerRadius, height / 2)
-        color: surface.fill
+        color: surface.tone
     }
 
     // Square off the right side (joined to the next widget).
@@ -30,7 +36,7 @@ Item {
         anchors.top: body.top
         anchors.bottom: body.bottom
         width: body.radius
-        color: surface.fill
+        color: surface.tone
     }
     // Square off the left side (joined to the previous widget).
     Rectangle {
@@ -39,6 +45,6 @@ Item {
         anchors.top: body.top
         anchors.bottom: body.bottom
         width: body.radius
-        color: surface.fill
+        color: surface.tone
     }
 }

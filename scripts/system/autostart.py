@@ -3,9 +3,13 @@
 with the session, from three sources.
 
   xdg      Login items: ~/.config/autostart over /etc/xdg/autostart, run by
-           `dex --autostart --environment i3` (dex's rules are followed:
-           user file overrides system, Hidden=, OnlyShowIn/NotShowIn, TryExec).
-  i3       `exec` / `exec_always` lines in the main i3 config.
+           `dex --autostart --environment <desktop>` (dex's rules are followed:
+           user file overrides system, Hidden=, TryExec, and OnlyShowIn/
+           NotShowIn tested against that one <desktop> name exactly, as dex
+           does: the first of $XDG_CURRENT_DESKTOP, else "i3").
+  i3       `exec` / `exec_always` lines in the main i3 config (only under i3:
+           REVENANT_WM_BACKEND, as the shell passes its wm.backend, is "i3"
+           or another backend id; unset or empty, i3 is probed).
   systemd  User services (`systemctl --user`), enabled or disabled.
 
     autostart.py list
@@ -43,7 +47,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "i3"))
 import i3_config as i3_config_module  # noqa: E402
 from desktop_entries import applications, entry_group, installed, read_entry, set_key, write_atomically
 
-ENVIRONMENT = "i3"
+# The desktop name the page tells you to pass to `dex --environment`: the
+# first of $XDG_CURRENT_DESKTOP ("ubuntu:GNOME" -> "ubuntu"), "i3" when unset.
+# dex compares that one string exactly (case-sensitive) with OnlyShowIn/
+# NotShowIn, ignoring the other desktops the XDG spec would match, so
+# why_not_here() does the same: the page must say what dex will do.
+ENVIRONMENT = next((d.strip() for d in (os.environ.get("XDG_CURRENT_DESKTOP") or "").split(":") if d.strip()), "i3")
 COMMAND_KEY = "X-I3shell-Command"
 DELAY_KEY = "X-I3shell-Delay"
 I3_DISABLED = "# Disabled autostart: "
@@ -185,7 +194,7 @@ def why_not_here(keys):
     if only and ENVIRONMENT not in only:
         return "Only for " + ", ".join(only)
     if ENVIRONMENT in never:
-        return "Not for i3"
+        return "Not for " + ENVIRONMENT
     if keys.get("TryExec") and not installed(keys["TryExec"].strip()):
         return "Program not installed: " + keys["TryExec"].strip()
     # No TryExec: dex runs it anyway and it fails at every login (it shows in
@@ -348,6 +357,28 @@ def xdg_add_custom(label, command):
 
 # ─── i3 exec lines ───
 
+_i3_running = None
+def i3_running():
+    """Is i3 the WM? REVENANT_WM_BACKEND (the shell's resolved wm.backend)
+    decides: "i3" is, any other backend id is not, so a new backend needs
+    nothing here. Unset or empty, the same test as the shell's detection
+    (services/Wm.qml): I3SOCK set, else `i3 --get-socketpath` exits 0."""
+    global _i3_running
+    if _i3_running is None:
+        backend = os.environ.get("REVENANT_WM_BACKEND") or ""
+        if backend:
+            _i3_running = backend == "i3"
+        elif os.environ.get("I3SOCK"):
+            _i3_running = True
+        else:
+            try:
+                _i3_running = subprocess.run(["i3", "--get-socketpath"], capture_output=True,
+                                             timeout=5).returncode == 0
+            except (OSError, subprocess.TimeoutExpired):
+                _i3_running = False
+    return _i3_running
+
+
 def i3_config():
     # The file the running i3 loaded (~/.config/i3, ~/.i3, -c …).
     return i3_config_module.main_config()
@@ -358,6 +389,8 @@ def i3_id(index, line):
 
 
 def i3_entries():
+    if not i3_running():
+        return []
     try:
         path = i3_config()
     except ValueError:
@@ -391,6 +424,8 @@ def i3_change(entry_id, change):
     """Apply change(lines, index) to the i3 config, after checking the line is
     still the one listed, once `i3 -C` accepts the result. No reload: exec
     lines only run at login (exec_always also on restart)."""
+    if not i3_running():
+        raise ValueError("i3 isn't running.")
     _, index, digest = entry_id.split(":")
     index = int(index)
     path = i3_config()
@@ -494,7 +529,7 @@ def find(entry_id):
 
 def listing():
     # dex runs the login items; without it they're listed but never start.
-    return {"entries": entries(), "dex": shutil.which("dex") is not None}
+    return {"entries": entries(), "dex": shutil.which("dex") is not None, "environment": ENVIRONMENT}
 
 
 def main(action="list", *args):

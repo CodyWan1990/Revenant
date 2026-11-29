@@ -33,10 +33,17 @@ Column {
 
         Text {
             text: "×"
-            color: Services.Colors.color8
+            color: closeArea.containsMouse ? Services.Colors.foreground : Services.Colors.color8
+            Behavior on color { ColorAnimation { duration: Services.Ui.durFast } }
             font.pixelSize: Services.Ui.textBody
+            // Bigger than the glyph, centred on it, so the row keeps its height;
+            // the overhang falls in the card's margin.
             MouseArea {
-                anchors.fill: parent
+                id: closeArea
+                anchors.centerIn: parent
+                width: Math.max(parent.width, Services.Ui.px(24))
+                height: Math.max(parent.height, Services.Ui.px(24))
+                hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: root.notif?.dismiss()
             }

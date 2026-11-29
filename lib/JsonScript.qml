@@ -18,6 +18,9 @@ QtObject {
     property string script: ""
     /// …or a full path, for a helper that lives elsewhere (x11's session.py).
     property string scriptPath: script ? Services.Paths.script(script) : ""
+    /// Changes to the script's environment, as Process.environment: a string
+    /// sets a variable, null removes it; the rest is inherited.
+    property var environment: ({})
     /// Shown when the script gives no usable answer.
     property string fallbackError: "The helper script failed."
 
@@ -81,6 +84,7 @@ QtObject {
     readonly property Process proc: Process {
         stdout: root.stdout
         stderr: root.stderr
+        environment: root.environment
         onStarted: root.startWatch.stop()
         onExited: code => root._finish(code)  // qmllint disable signal-handler-parameters
     }

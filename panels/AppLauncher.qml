@@ -33,28 +33,35 @@ Components.OverlayPanel {
     readonly property int appCellHeight: listResults
         ? Math.max(28, Math.min(64, Services.Settings.launcherListRowHeight)) : 110
 
+    // Vim mode (components/VimKeys.qml): the results live in AppsView.
+    function vimStep(dx, dy) { appsView.vimStep(dx, dy); }
+    function vimEdge(dir) { appsView.vimEdge(dir); }
+    function vimHalfPage(dir) { appsView.vimHalfPage(dir); }
+
     function launchApp(app, forceLaunch = false) {
         if (!app?.entry)
             return;
         const id = app.entry.id;
+        // Without window focus (no WM backend for it), always a new launch.
         const existing = !forceLaunch && Services.Settings.launcherAction === "focus" && id
-            ? Services.I3.windows.find(window => window.appId
+            && Services.Wm.has("focusWindow")
+            ? Services.Wm.windows.find(window => window.appId
                 && DesktopEntries.heuristicLookup(window.appId)?.id === id) : null;
         if (Services.Settings.launcherHistoryEnabled && id) {
             const recent = Services.Settings.launcherRecentApps;
             Services.Settings.launcherRecentApps = [id, ...recent.filter(item => item !== id)].slice(0, 20);
         }
         close();
-        if (existing) Services.I3.focusWindow(existing.id);
+        if (existing) Services.Wm.focusWindow(existing.id);
         else app.entry.execute();
     }
 
     Components.OverlaySurface {
         anchors.centerIn: parent
         width: Math.min(launcher.compact ? 560 : launcher.listResults ? 680 : 860,
-            (Services.I3.focusedScreen?.width ?? 1280) - 32)
+            (Services.Wm.focusedScreen?.width ?? 1280) - 32)
         height: Math.min(launcher.compact ? 420 : launcher.listResults ? 580 : 650,
-            (Services.I3.focusedScreen?.height ?? 900) - Services.Settings.barFor(Services.I3.focusedScreen?.name ?? "").height - 32)
+            (Services.Wm.focusedScreen?.height ?? 900) - Services.Settings.barFor(Services.Wm.focusedScreen?.name ?? "").height - 32)
         opacity: launcher.contentOpacity
 
         LV.AppsView {

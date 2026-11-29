@@ -97,10 +97,8 @@ Rectangle {
                                     required property int index
                                     width: slotCol.width
                                     height: 36
-                                    radius: 6
+                                    radius: Services.Ui.radiusSm
                                     selected: index === createOverlay.picker.activeSlotIndex
-                                    selectedColor: Services.Colors.accentAlpha(0.2)
-                                    hoverColor: Services.Colors.accentAlpha(0.1)
                                     onClicked: createOverlay.picker.activeSlotIndex = index
 
                                     RowLayout {
@@ -112,7 +110,7 @@ Rectangle {
                                         Rectangle {
                                             Layout.preferredWidth: 22
                                             Layout.preferredHeight: 22
-                                            radius: 4
+                                            radius: Services.Ui.radiusSm
                                             color: createOverlay.picker.newPalette[modelData.key] || "#000000"
                                             border.color: Services.Colors.color8
                                             border.width: 1
@@ -157,7 +155,7 @@ Rectangle {
                         text: "Cancel"
                         fontSize: Services.Ui.textBodyLarge
                         buttonHeight: 34
-                        radius: 6
+                        radius: Services.Ui.radiusSm
                         idleColor: "transparent"
                         hoverColor: Services.Colors.color0
                         hoverTextColor: Services.Colors.foreground
@@ -172,7 +170,7 @@ Rectangle {
                         fontSize: Services.Ui.textBodyLarge
                         fontBold: true
                         buttonHeight: 34
-                        radius: 6
+                        radius: Services.Ui.radiusSm
                         enabled: ready
                         idleColor: Services.Colors.accent
                         idleBorderColor: Services.Colors.accent

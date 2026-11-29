@@ -1,7 +1,8 @@
 # Revenant
 
 A [Quickshell](https://quickshell.outfoxxed.me/) (QML) desktop shell for **i3
-on X11**, for people going back to X11 and i3. It replaces polybar, dunst and
+on X11**, for people going back to X11 and i3 (other window managers work
+with fewer features). It replaces polybar, dunst and
 rofi:
 
 - a bar per monitor (per-monitor layouts and presets, four widget styles,
@@ -42,9 +43,17 @@ Claude Code reads `CLAUDE.md` rather than `AGENTS.md`: the shell's `CLAUDE.md`
 imports it, and so does the one created in `~/.config/revenant/`.
 
 There's no compositor: every window is opaque and square (see *X11 rules*).
-The window-manager seam is `services/I3.qml`: a long-lived
-`i3-msg -t subscribe` in, `get_workspaces` / `get_tree` / `get_outputs` to
-refresh, and `i3-msg` commands out.
+The window-manager seam is `Services.Wm` (`services/Wm.qml`), which forwards
+to one backend in `services/wm/`: `i3` (a long-lived `i3-msg -t subscribe`
+in, `i3-msg` commands out) or `none` (no supported WM). The `wm.backend`
+setting picks it (`auto`, `i3`, `none`; `auto` retries the i3 probe after
+1 s, 3 s and 10 s, then stays `none` until the setting changes or the shell
+restarts). Without i3: the Workspaces, Running apps and Keybinds widgets hide
+(and the bar editor doesn't offer them); Alt+Tab and the `windowswitcher`
+/ `keybinds` IPC calls show a "Not available" notification; the launcher
+starts a new window instead of focusing an open one; the Keybinds and
+Windows & gaps pages and Autostart's i3 `exec` lines are off. The contract and how
+to add a backend: [`services/wm/README.md`](services/wm/README.md).
 
 ## Install
 
@@ -72,7 +81,7 @@ Tested on minimal installs of Debian 13, Arch and Fedora 45, and on Ubuntu 26.10
 3. **Get Revenant and run the installer:**
 
    ```sh
-   git clone https://github.com/CodyWan1990/Revenant.git ~/Projects/revenant
+   git clone @REPO_URL@ ~/Projects/revenant
    cd ~/Projects/revenant
    ./install.sh --dry-run    # optional: see what it would do, changing nothing
    ./install.sh
@@ -170,7 +179,7 @@ Then choose one:
 #### With the installer
 
 ```sh
-git clone https://github.com/CodyWan1990/Revenant.git ~/Projects/revenant
+git clone @REPO_URL@ ~/Projects/revenant
 cd ~/Projects/revenant
 ./install.sh --no-packages --dry-run   # see what it would change
 ./install.sh --no-packages             # install the packages yourself (below)
@@ -199,7 +208,7 @@ Then log out and back in. Or, to stay logged in: restart i3 in place
 #### By hand
 
 ```sh
-git clone https://github.com/CodyWan1990/Revenant.git ~/.config/quickshell/revenant
+git clone @REPO_URL@ ~/.config/quickshell/revenant
 ```
 
 The directory name matters: panel window titles, runtime files and the config
@@ -271,7 +280,16 @@ Bar → Widgets → Layouts.
 What the shell needs, for installing by hand. The installer installs these
 and more (sound, fonts, icons, kitty, qt5ct/qt6ct, xsettingsd).
 
-- **Quickshell ≥ 0.3** (with X11 and I3 support), **i3 ≥ 4.20**, Python 3
+- **Quickshell ≥ 0.3** (with X11 support), Python 3
+- **i3 ≥ 4.20**: the default and recommended window manager, but optional.
+  Without i3 the shell uses its `none` backend (`wm.backend`): monitors from
+  `xrandr`, log out through `loginctl` (systemd-logind), screenshot window
+  snapping through EWMH (python3-xlib); the Workspaces and Running apps
+  widgets, Alt+Tab, the launcher's focus-existing-window, the Keybinds editor,
+  Windows & gaps, the keybind cheat sheet and i3 autostart lines are
+  unavailable (see the window-manager paragraph near the top, or *Window
+  managers* in `AGENTS.md`). Package `i3`
+  (Debian, Fedora) / `i3-wm` (Arch); the tables below include it
 - **NetworkManager** (Wi-Fi, connections) and **PipeWire** (volume, OSD,
   visualiser), **BlueZ** for Bluetooth
 - **clipmenu 7** (`clipmenud`) for text history: no distro packages version 7
@@ -313,9 +331,9 @@ agent), kitty (themed whenever it is installed).
 | Themes & wallpapers | `i3-colors.config`, kitty, GTK, Qt, rofi, your hooks | `scripts/theming/apply-theme-externals.sh` (see *Theming*) |
 | Keybinds | i3 `modules/keys/*.config` | `scripts/i3/i3-key-editor.py` |
 | Windows & gaps | i3 `modules/window-options.config` | `scripts/i3/i3-window-options.py` |
-| Monitors | xrandr now; `monitors.json` in the state dir for later sessions | `scripts/i3/monitor-layout.py` |
+| Monitors | xrandr now; `monitors.json` in the state dir for later sessions | `scripts/system/monitor-layout.py` |
 | Default apps | your XDG MIME associations | `scripts/system/default-apps.py` |
-| Network → Saved networks | NetworkManager profiles (connect, auto-connect, delete; may ask via polkit) | `scripts/system/network.py` (nmcli) |
+| Network → Saved networks & VPNs | NetworkManager profiles (connect, auto-connect, delete; may ask via polkit) | `scripts/system/network.py` (nmcli) |
 | Autostart | `~/.config/autostart/*.desktop` (run at login by `dex --autostart`); `exec` lines in the i3 config (checked with `i3 -C`, no reload); `systemctl --user` enable/disable/start/stop | `scripts/system/autostart.py` |
 | Keyboard, Screen & power, Autostart ▸ At login | `session.env` in the config dir, applied now with `xset`, and by the shell at every start (`session.py start`; the login volume once per session) |
 
@@ -492,7 +510,7 @@ drops it). From a script: `wallpaper.sh --set PATH`
 (every monitor) or `--set DisplayPort-0=PATH` (one), `--state` prints the
 choice. A theme binding remembers the whole set.
 
-**Presets** (Settings → Themes & wallpapers → Presets) save the colour theme
+**Looks** (theme presets; Settings → Themes & wallpapers → Looks) save the colour theme
 and the wallpaper on each monitor under a name (`theme.presets` in
 `settings.json`); one click, the **Quick theme** bar widget or
 `qs -c revenant ipc call shell themePreset <name>` brings the whole look back.
@@ -512,7 +530,7 @@ key. Set the city (and optionally a country name or 2-letter code) in
 ## Develop
 
 ```sh
-./scripts/dev/check.sh                   # the full gate, a few seconds — run before committing
+./scripts/dev/check.sh                   # the full gate, about 15 s — run before committing
 ./scripts/dev/run-qs-tests.sh navcursor  # one or more QML tests by name
 ./scripts/dev/screenshots.sh nord         # retake docs/screenshots in a throwaway nested desktop
 ./scripts/dev/export-repo.sh --url URL DIR  # the shell as its own repo: one fresh commit, checked
@@ -530,10 +548,22 @@ warning fails (the header of `check.sh` says how to handle the few that are
 Quickshell type-info gaps) — then `check-architecture.sh`, `bash -n` on the
 shell scripts, a compile check of the Python helpers, and the QML tests.
 
+Dev/test tools (not needed to run the shell):
+
+| | Packages |
+|---|---|
+| Debian / Ubuntu | `qt6-declarative-dev-tools` (qmllint), `qml6-module-qttest` (QtTest, for `tests/vimkeys.qml`'s real key presses), `perl` (`check-architecture.sh`) |
+| Arch | `qt6-declarative` (qmllint and QtTest), `perl` |
+| Fedora | `qt6-qtdeclarative-devel` (qmllint), `qt6-qtdeclarative` (QtTest), `perl` |
+
+Without QtTest, `tests/vimkeys.qml` skips its real-key checks and prints a
+`skip:` line; the rest still runs.
+
 | Check | Enforces |
 |---|---|
 | `check-architecture.sh` | shared-component ownership, `SettingsPage` pages, the widget catalog matches `widgets/`, no dead file in `components/`, no Niri/Wayland API or Wayland CLI tool |
 | `tests/navcursor.qml` | `KeyNavCursor` + `SettingsPage` keyboard navigation |
+| `tests/themepage.qml` | Themes & wallpapers loads; `presets`/`colours`/`wallpapers` open their tab; the tab is remembered; tab strip and grid are cursor stops |
 | `tests/barreorder.qml` | bar widget drag-reorder |
 | `tests/barstyle.qml` | bar widget styles |
 | `tests/taskmanager.qml` | Task Manager: finds a process, two-press end really ends it (the test's own `sleep`), refuses others' processes |
@@ -546,7 +576,8 @@ shell scripts, a compile check of the Python helpers, and the QML tests.
 | `tests/queuedprocess.qml` | `QueuedProcess`: requests made mid-run aren't dropped (latest wins / keep all, in order) |
 | `tests/settingsreload.qml` | a key deleted from settings.json goes back to its default (bound defaults re-bound); keys the file never had are left alone |
 | `tests/notifhistory.qml` | notification history and toast selection |
-| `tests/i3workspaces.qml` | the `services/I3.qml` reducer: workspaces, tree walk, MRU, outputs |
+| `tests/i3backend.qml` | the i3 backend's reducer (`services/wm/I3Backend.qml`): workspaces, tree walk, MRU, outputs |
+| `tests/wm.qml` | `services/Wm.qml`: the backend contract (feature keys), forwarding, the deprecated `Services.I3`, `requires:` on Settings pages |
 | `tests/userwidgets.qml` | user widgets: catalog merge, option keys kept before the scan, broken folders reported, reload on save |
 | `check-widget.sh examples/widgets/*` | the example user widgets load in a sandbox (and so the `qs.*` imports work) |
 
@@ -559,6 +590,10 @@ one at its `RESULT:` line. A new test is a `tests/<name>.qml` that prints
 `  ok: …` per assertion and ends with `RESULT: all … passed` (or any other
 `RESULT:` line on failure — catch exceptions so a crash still prints one);
 `TEST_TIMEOUT` (default 60 s) bounds a hang.
+`scripts/dev/qs-sandbox.sh` (sourced by `run-qs-tests.sh` and
+`check-widget.sh`, not run directly) holds the shared watch/stop helpers: wait
+for a `RESULT:` line, the process exiting or the timeout, then TERM the
+sandboxed `qs` process group and KILL it 3 s later.
 
 Widget files loaded by path aren't hot-reloaded; restart with
 `pkill -x qs; setsid -f qs -c revenant`. For logs, run
@@ -568,7 +603,8 @@ Widget files loaded by path aren't hot-reloaded; restart with
 
 ```
 shell.qml            entry point: bars, panels, IPC
-services/            singletons: state and system access (Settings, I3, Theme, …)
+services/            singletons: state and system access (Settings, Wm, Theme, …)
+  wm/                window-manager backends (i3, none)
 lib/                 non-visual helpers (JsonScript, PolledProcess, QueuedProcess) and JS libraries
 components/          shared building blocks (text, buttons, cards, popups, …)
   bar/  controlcenter/  clipboard/  settings/  screenshot/   pieces used by one area
@@ -586,7 +622,8 @@ a `lib/QueuedProcess` (a plain one silently drops the request).
 Text sizes come from `services/Ui.qml` (`textCaption` … `textHeading`, or
 `Ui.px(n)`), scaled by Settings → Fonts → **Panel text size**; the bar's text
 follows the bar text size instead. `check-architecture.sh` rejects literal
-`pixelSize` values.
+`pixelSize` values (anything but `Ui.px(…)`, nested parentheses included).
+Settings controls, fonts and spacing: [docs/settings-ui.md](docs/settings-ui.md).
 
 ## Helper scripts
 
@@ -596,18 +633,19 @@ follows the bar text size instead. `check-architecture.sh` rejects literal
 | `theming/theme-hooks.py`, `hooks/*`, `hook-lib.sh` | the above, Settings → Theme hooks | the hook runner (`run`, `list`) and the built-ins |
 | `theming/apply-theme.sh`, `kitty-theme.sh` | other switchers; `30-kitty` | the hooks for a bare palette; kitty |
 | `theming/wallpaper.sh`, `apply-wallpaper.sh` | Wallpapers / Theme, login | xwallpaper `--daemon` (follows monitor changes) |
-| `screenshot/screenshot-capture.sh` | Print binds, IPC `screenshot` | maim (BMP) + i3 tree → IPC `screenshotSelect` |
+| `screenshot/screenshot-capture.sh` | Print binds, IPC `screenshot` | maim (BMP) + window rects → IPC `screenshotSelect`; rects from the i3 tree, or from `ewmh-windows.py` when `i3-msg -t get_version` fails |
+| `screenshot/ewmh-windows.py` | `screenshot-capture.sh` (no i3) | needs python3-xlib; prints the focused window rect, then all shown window rects, topmost first; both empty when the WM keeps no EWMH client list |
 | `screenshot/screenshot-deliver.sh` | screenshot selector | PNG encode, xclip, save, notification |
 | `clipboard/clip-*.sh` | clipboard panel, Text | clipmenu 7 via a stub `CM_LAUNCHER` |
 | `clipboard/clip-entries.py` | clipboard panel, Text | the entries as JSON, each with its full text from clipmenu's store |
 | `clipboard/clip-image-watch.py` | `services/ClipImages.qml` | saves copied images (XFixes owner-change events), newest 40 |
 | `i3/i3-key-editor.py`, `i3/keybinds.py` | Settings → Keybinds, cheat sheet | `keybinds.py` parses; the editor writes |
 | `i3/i3-window-options.py`, `i3/i3_config.py` | Settings → Windows & gaps | `i3_config.py` is shared by every i3 writer |
-| `i3/monitor-layout.py` | Settings → Monitors, startup | xrandr; keep/revert watchdog |
+| `system/monitor-layout.py` | Settings → Monitors, startup | xrandr; keep/revert watchdog |
 | `system/session.py` | Keyboard, Screen & power, login | xset / login volume from `session.env` |
 | `system/polkit-agent.sh` | Password prompts | start/stop the system's polkit agent |
 | `system/sys-updates.sh` | Updates | apt / pacman / dnf, Flatpak and Snap checks + upgrades |
-| `system/autostart.py`, `desktop_entries.py` | Settings → Autostart | follows dex's rules; custom commands stored base64 |
+| `system/autostart.py`, `desktop_entries.py` | Settings → Autostart | follows dex's rules; custom commands stored base64. Like dex (one `--environment`), only the first entry of `XDG_CURRENT_DESKTOP` counts: under `ubuntu:GNOME`, `OnlyShowIn=GNOME` entries show as not for this desktop |
 | `system/default-apps.py` | Default apps, Keybinds | Gio MIME associations |
 | `system/network.py` | Settings → Network | nmcli: addresses, DNS, saved profiles, VPNs |
 | `system/missing-tryexec.py` | `services/Apps.qml` | desktop entries whose `TryExec` isn't installed |

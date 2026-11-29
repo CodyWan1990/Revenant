@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import "../services" as Services
 import "../components" as Components
 import "../components/bar" as BarUi
+import "../lib/BarState.js" as BarState
 
 /// Workspace indicators (click to switch), filtered to this bar's output.
 Item {
@@ -13,13 +14,39 @@ Item {
 
     property var bar: null
     property var instance: ({})
+    // Hidden, at zero width (the bar drops its gap), when the WM has no workspaces.
+    readonly property bool supported: Services.Wm.has("workspaces")
+    visible: supported
     Layout.fillHeight: true
-    implicitWidth: row.implicitWidth
+    implicitWidth: supported ? row.implicitWidth : 0
+    // Each button lights up on its own (below), not the whole widget.
+    readonly property bool ownHoverFeedback: true
+
+    property int delegateEpoch: 0
+    // The button of the focused workspace if it is on this output, else null.
+    readonly property Item focusedButton: {
+        void delegateEpoch;
+        const i = wsList.findIndex(w => w.isFocused);
+        return i < 0 ? null : buttons.itemAt(i);
+    }
+
+    // State colours. The fallbacks are the look before these were wired up:
+    // current green, the rest orange, hover unchanged.
+    readonly property color activeColor: Services.Colors.byKey(instance.activeColor, Services.Colors.green)
+    readonly property color urgentColor: Services.Colors.byKey(instance.urgentColor, Services.Colors.red)
+    readonly property color occupiedColor: Services.Colors.byKey(instance.occupiedColor, Services.Colors.orange)
+    readonly property color vacantColor: Services.Colors.byKey(instance.vacantColor, Services.Colors.orange)
+    // null while "auto": hovering only lights the button, it keeps its colour.
+    readonly property var hoverColor: Services.Colors.byKey(instance.hoverColor, null)
+
+    // Labels: the bar's font size times the widget's scale.
+    readonly property real labelSize: (bar ? bar.fontSize : Services.Settings.fontSize)
+        * (instance.tagScale ?? 1.3)
 
     // workspace.output matches the connector name.
     readonly property string outputName: bar && bar.screen ? bar.screen.name : ""
 
-    readonly property var allWsList: Services.I3.workspaces
+    readonly property var allWsList: Services.Wm.workspaces
         .filter(w => w.output === root.outputName)
         .slice().sort((a, b) => a.idx - b.idx)
 
@@ -44,7 +71,7 @@ Item {
         const targetIndex = activeIndex < 0
             ? (step > 0 ? 0 : list.length - 1)
             : (activeIndex + step + list.length) % list.length;
-        Services.I3.focusWorkspace(list[targetIndex].idx);
+        Services.Wm.focusWorkspace(list[targetIndex].idx);
     }
 
     BarUi.BarItem {
@@ -59,7 +86,11 @@ Item {
         anchors.rightMargin: 2
 
         Repeater {
+            id: buttons
             model: root.wsList
+            // itemAt() isn't a binding source: count delegate changes instead.
+            onItemAdded: root.delegateEpoch++
+            onItemRemoved: root.delegateEpoch++
 
             delegate: Item {
                 id: wsButton
@@ -71,35 +102,26 @@ Item {
                 readonly property bool urgent: modelData.isUrgent === true
                 readonly property string dispVal: (modelData.name && modelData.name.length > 0)
                     ? modelData.name : String(modelData.idx)
-                readonly property color accent: Services.Colors.byKey(root.instance.color, Services.Colors.clockUnderline)
-                readonly property color activeColor: Services.Colors.byKey(
-                    root.instance.activeColor, Services.Colors.workspaceActive)
-                readonly property color urgentColor: Services.Colors.byKey(
-                    root.instance.urgentColor, Services.Colors.red)
-                readonly property color hoverColor: Services.Colors.byKey(
-                    root.instance.hoverColor, Services.Colors.red)
-                readonly property color occupiedColor: Services.Colors.byKey(
-                    root.instance.occupiedColor, Services.Colors.color7)
-                readonly property color vacantColor: Services.Colors.byKey(
-                    root.instance.vacantColor, Services.Colors.color8)
-
-                // Label colour for this workspace's state, polybar-style.
-                // Inputs: focused, active (visible on its output but not focused),
-                // urgent, wsHover.containsMouse. Theme colours to pick from:
-                // Services.Colors.green / yellow / orange / red / foreground,
-                // or the per-instance overrides above (activeColor, urgentColor, …).
-                // Same precedence as polybar's internal/i3 module: focused wins
-                // (i3 clears urgency once you look at it), then urgent, visible, the rest.
                 function stateColor() {
-                    if (focused) return Services.Colors.green;
-                    if (urgent) return Services.Colors.red;
-                    if (active) return Services.Colors.yellow;
-                    return Services.Colors.orange;
+                    return BarState.workspaceColor(
+                        { focused: focused, urgent: urgent, hovered: wsHover.containsMouse,
+                          visible: active, occupied: occupied },
+                        { active: root.activeColor, urgent: root.urgentColor, hover: root.hoverColor,
+                          visible: Services.Colors.yellow, occupied: root.occupiedColor,
+                          vacant: root.vacantColor });
                 }
 
                 Layout.fillHeight: true
                 Layout.preferredWidth: wsLabel.implicitWidth
                     + 2 * (root.instance.tagPadding ?? 4)
+
+                // 3px in from BarItem's 1px margin: the same height as a pill surface.
+                BarUi.HoverFill {
+                    anchors.fill: parent
+                    anchors.topMargin: 3
+                    anchors.bottomMargin: 3
+                    level: BarState.feedbackLevel(true, wsHover.containsMouse, wsHover.pressed, false)
+                }
 
                 Components.StyledText {
                     id: wsLabel
@@ -114,19 +136,9 @@ Item {
                             : (root.instance.otherGlyph ?? root.instance.indicator ?? root.defaultIndicator)
                     })
                     color: wsButton.stateColor()
-                    font.pixelSize: Math.round((root.bar ? root.bar.fontSize : 17)
-                        * (root.instance.tagScale ?? 1.3))
+                    font.pixelSize: Math.round(root.labelSize)
                     font.bold: root.instance.bold ?? true
                     horizontalAlignment: Text.AlignHCenter
-                }
-
-                Rectangle {
-                    anchors.bottom: parent.bottom
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    height: root.instance.underlineHeight ?? 2
-                    color: wsButton.accent
-                    visible: wsButton.focused && height > 0
                 }
 
                 MouseArea {
@@ -134,11 +146,44 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: Services.I3.focusWorkspace(wsButton.modelData.idx)
+                    onClicked: Services.Wm.focusWorkspace(wsButton.modelData.idx)
                 }
             }
         }
     }
+
+        // One focus underline for the row, sliding to the focused workspace.
+        Rectangle {
+            id: indicator
+            // Slides between this output's buttons; appears in place when focus
+            // comes (back) to this output.
+            property bool placed: false
+            anchors.bottom: parent.bottom
+            height: root.instance.underlineHeight ?? 2
+            visible: root.focusedButton !== null && height > 0
+            onVisibleChanged: {
+                placed = false;
+                if (visible) settle.restart();
+            }
+            Component.onCompleted: if (visible) settle.restart()
+            // Past the row's next layout pass, so the first position isn't slid to.
+            Timer {
+                id: settle
+                interval: 100
+                onTriggered: indicator.placed = true
+            }
+            x: root.focusedButton ? row.x + root.focusedButton.x : 0
+            width: root.focusedButton ? root.focusedButton.width : 0
+            color: root.activeColor
+            Behavior on x {
+                enabled: indicator.placed
+                NumberAnimation { duration: Services.Ui.durOpen; easing.type: Easing.OutCubic }
+            }
+            Behavior on width {
+                enabled: indicator.placed
+                NumberAnimation { duration: Services.Ui.durOpen; easing.type: Easing.OutCubic }
+            }
+        }
 
         MouseArea {
             anchors.fill: parent

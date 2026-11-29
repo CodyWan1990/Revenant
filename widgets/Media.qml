@@ -55,7 +55,7 @@ Item {
 
             Text {
                 font.family: root.bar?.fontFamily ?? ""
-                font.pixelSize: root.bar?.smallFontSize ?? 12
+                font.pixelSize: root.bar?.smallFontSize ?? Services.Settings.fontSize
                 font.weight: Font.DemiBold
                 color: root.playing ? Services.Colors.foreground : Services.Colors.surfaceVariantText
                 elide: Text.ElideRight

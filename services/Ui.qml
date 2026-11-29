@@ -3,9 +3,33 @@ pragma Singleton
 import QtQuick
 import "." as Services
 
-/// Shared UI tokens so panels and popups match — text sizes, radii, animation durations.
-/// Radii scale from the user's Radius setting (12 → the classic 12/8/4 look).
+/// Shared UI tokens so panels and popups match — text sizes, fonts, spacing,
+/// widths, radii, states, animation durations.
+/// Radii scale from the user's Radius setting (12 → the classic 12/8/4 look);
+/// 0 means square everywhere, so no control may use a literal or
+/// `height / 2` radius: use radiusSm/Md/Lg or pillRadius(h).
+///
+/// Font roles (Settings window first; other panels keep monoFont for now).
+/// The full table is docs/settings-ui.md.
+///   uiFont   (sans)  words people read: page header (category, title), sidebar
+///                    labels, Card title + description, OptionRow title +
+///                    description + hint, SettingsToggle label + description,
+///                    SectionHeader, LabeledSettingRow / StyledSlider /
+///                    StyledDropdown labels, SegmentedControl and button
+///                    captions inside Settings, StatusLine, LinkButton,
+///                    ConfirmButton question.
+///   monoFont (mono)  data: values (slider number, dropdown field and list),
+///                    paths, keys and key help, IDs, numbers, commands,
+///                    format codes, logs, text fields.
+/// StyledText defaults to monoFont; a sans spot sets
+/// `font.family: Services.Ui.uiFont`.
 QtObject {
+    // ─── Fonts ───
+    /// Sans, for prose and labels (Settings → Fonts → Interface font).
+    readonly property string uiFont: Services.Settings.uiFontFamily
+    /// Mono Nerd Font, for data and glyphs (Settings → Fonts → Font).
+    readonly property string monoFont: Services.Settings.fontFamily
+
     // ─── Text sizes for panels, popups and Settings (not the bar's text, which
     // follows Settings.fontSize). Each is scaled by Settings → Fonts → Panel
     // text size; at 100 % they are the shell's original pixel sizes.
@@ -25,6 +49,51 @@ QtObject {
     readonly property int radiusLg: Math.max(0, Math.min(24, Services.Settings.shellRadius))
     readonly property int radiusMd: Math.round(radiusLg * 2 / 3)
     readonly property int radiusSm: Math.round(radiusLg / 3)
+    /// Radius for a pill-shaped part `h` tall (switch track and thumb, slider
+    /// handle, status dot): round at the default Radius, square at 0.
+    function pillRadius(h) { return Math.min(h / 2, radiusLg); }
+
+    // ─── Spacing (layout px, not scaled with text) ───
+    readonly property int spaceXs: 4
+    readonly property int spaceSm: 8
+    readonly property int spaceMd: 12
+    readonly property int spaceLg: 16
+    readonly property int spaceXl: 24
+    /// Between rows inside a Card.
+    readonly property int rowSpacing: spaceMd
+    /// Between Cards on a page: more than rows, so cards read as groups.
+    readonly property int cardSpacing: spaceXl
+
+    // ─── Widths (scaled with text, since they hold text) ───
+    /// Cap for description / hint text, about 75 characters of textSmall
+    /// sans. Use `width: Math.min(parent.width, Ui.proseWidth)`.
+    readonly property int proseWidth: px(520)
+    /// The one label column for label | control rows (LabeledSettingRow,
+    /// StyledSlider / StyledDropdown `labelWidth`, compact sliders).
+    readonly property int labelWidth: px(140)
+    /// Widest a slider track gets; past it the row leaves space on the right.
+    readonly property int sliderMaxWidth: px(360)
+    /// Fixed value column after a slider, so tracks line up row to row.
+    readonly property int sliderValueWidth: px(64)
+
+    // ─── States ───
+    /// Opacity of a control with `enabled: false` (TextButton's value).
+    readonly property real disabledOpacity: 0.5
+    /// Opacity for a control that honours `enabled`:
+    /// `opacity: Services.Ui.enabledOpacity(root)`. Item.enabled propagates,
+    /// so only the topmost disabled item dims; one inside an ancestor that
+    /// already dims stays at 1 instead of compounding to 0.25.
+    function enabledOpacity(item) {
+        if (!item || item.enabled)
+            return 1;
+        for (let p = item.parent; p; p = p.parent) {
+            if (p.enabled)
+                break;
+            if (p.opacity < 1)
+                return 1;
+        }
+        return disabledOpacity;
+    }
 
     readonly property string surfaceStyle: Services.Settings.shellSurfaceStyle
     readonly property color panelColor: surfaceStyle === "tonal"
@@ -41,6 +110,8 @@ QtObject {
 
     readonly property int durOpen: Services.Settings.shellAnimations ? 180 : 0
     readonly property int durClose: Services.Settings.shellAnimations ? 120 : 0
+    // Hover / selection colour fades and indicator slides inside a window.
+    readonly property int durFast: Services.Settings.shellAnimations ? 90 : 0
 
     /// The OverlayPanel currently holding exclusive keyboard focus, or null.
     /// Kept here rather than in the panels because it is one seat-wide fact:

@@ -13,8 +13,17 @@ QtObject {
     readonly property string userThemesDir: Services.Paths.userThemesDir
     readonly property string statePath: Services.Paths.statePath
 
-    /// [{ name, slug, swatches, shipped, userFile }] from both theme folders, sorted by name.
+    /// [{ name, slug, swatches, shipped, userFile, dark }] from both theme folders, sorted by name.
+    /// `dark`: the file's meta.dark, else worked out from bg (see internal.darkOf).
     property var themes: []
+    /// How many of `themes` are dark / light (the Colours tab's filter counts).
+    readonly property int darkCount: themes.filter(t => t.dark).length
+    readonly property int lightCount: themes.length - darkCount
+    /// The slug shown before the last apply() in this session, for "Back to …"
+    /// (one level; not saved). "" when there is nothing to go back to.
+    property string previousSlug: ""
+    /// Why the last apply's theme hooks failed, or "" (cleared by the next apply).
+    property string lastError: ""
     /// slug -> name and slug -> swatches, for dropdowns (StyledDropdown labels/swatches).
     /// A loop, not Object.fromEntries: Qt's JS engine doesn't have it.
     readonly property var names: { const m = {}; for (const t of themes) m[t.slug] = t.name; return m; }
@@ -30,6 +39,8 @@ QtObject {
 
     /// Re-scan the themes folder.
     function refresh() { internal.listProc.running = true; }
+    /// The themes folders are being read (Colours shows skeleton cards).
+    readonly property bool loading: internal.listProc.running
 
     /// Save a theme (name + palette) to the user's themes dir as <slug>.json,
     /// then apply it. A name that matches a shipped theme gets a suffix
@@ -50,15 +61,7 @@ QtObject {
         if (p.teal === undefined)      p.teal = p.cyan || "";
         if (p.selection === undefined) p.selection = p.comment || "";
 
-        let bg = p.bg || "000000";
-        let lum = 0;
-        try {
-            lum = (parseInt(bg.slice(0, 2), 16) * 0.299
-                 + parseInt(bg.slice(2, 4), 16) * 0.587
-                 + parseInt(bg.slice(4, 6), 16) * 0.114) / 255;
-        } catch (e) { lum = 0; }
-
-        let obj = { meta: { name: name || slug, slug: slug, dark: lum < 0.5 }, palette: p };
+        let obj = { meta: { name: name || slug, slug: slug, dark: internal.luminance(p.bg) < 0.5 }, palette: p };
         internal.pendingApplySlug = slug;
         internal.saveView.path = Qt.resolvedUrl("file://" + root.userThemesDir + "/" + slug + ".json");
         internal.saveView.setText(JSON.stringify(obj, null, 2));
@@ -80,6 +83,38 @@ QtObject {
         return true;
     }
 
+    /// Save what's on screen (current theme + wallpapers) as a preset named
+    /// `name`. A preset of the same name (any case) is updated, keeping its
+    /// id and bar layout, rather than getting a twin. Returns the preset's id,
+    /// or "" for an empty name. (Moved from ThemePage's "Save as preset".)
+    function saveCurrentPreset(name) {
+        name = String(name ?? "").trim();
+        if (!name) return "";
+        const same = (Services.Settings.themePresets ?? []).find(p => (p.name ?? "").toLowerCase() === name.toLowerCase());
+        return Services.Settings.saveThemePreset({ id: same?.id ?? "", name: name, theme: root.currentSlug,
+            wallpapers: Services.Wallpaper.compact(Services.Wallpaper.current), bar: same?.bar });
+    }
+
+    /// Update preset `id` from the screen (theme + wallpapers), keeping its
+    /// name and bar layout. (Moved from ThemePage's per-row "Update".)
+    function updatePresetFromScreen(id) {
+        const preset = (Services.Settings.themePresets ?? []).find(p => p.id === id);
+        if (!preset) return;
+        Services.Settings.saveThemePreset({ id: preset.id, name: preset.name, theme: root.currentSlug,
+            wallpapers: Services.Wallpaper.compact(Services.Wallpaper.current), bar: preset.bar });
+    }
+
+    /// Go back to previousSlug ("Back to …"); wallpapers are left alone. One
+    /// level, no redo: previousSlug is cleared, so the button hides after use.
+    /// Nothing when there is no previous theme or it is no longer in `themes`.
+    function applyPrevious() {
+        const slug = root.previousSlug;
+        if (!slug || !root.themes.some(t => t.slug === slug))
+            return;
+        apply(slug);
+        root.previousSlug = "";
+    }
+
     /// The preset matching what's on screen now (colours and wallpapers), or null.
     readonly property var activePreset: {
         return (Services.Settings.themePresets ?? []).find(p =>
@@ -91,6 +126,9 @@ QtObject {
     /// set; a preset passes its own), set those. Colours alone leave the
     /// wallpaper as it is: a preset is how the two go together.
     function apply(slug, wallpapers) {
+        if (root.currentSlug && root.currentSlug !== slug)
+            root.previousSlug = root.currentSlug;
+        root.lastError = "";
         root.currentSlug = slug;
         // Deliberately a shell call, not currentView.setText(): Quickshell's
         // FileView cannot create missing parent directories, and on a fresh
@@ -149,11 +187,12 @@ QtObject {
             }
         }
 
-        // Parse one theme file into `map` (name + ordered swatches + wallpaper path).
+        // Parse one theme file into `map` (name + ordered swatches + dark).
         function ingestInto(map, slug, txt, shipped) {
-            let name = slug, swatches = [];
+            let name = slug, swatches = [], dark = true;
             try {
                 let j = JSON.parse(txt || "{}");
+                dark = darkOf(j);
                 name = (j.meta && j.meta.name) || slug;
                 let pal = j.palette || {};
                 let order = ["bg", "red", "green", "yellow", "blue", "mauve", "cyan", "fg"];
@@ -166,8 +205,24 @@ QtObject {
             }
             // `shipped` stays true when a user theme overrides a shipped slug,
             // so the builder still won't write over the shipped file's name.
-            map[slug] = { slug: slug, name: name, swatches: swatches,
+            map[slug] = { slug: slug, name: name, swatches: swatches, dark: dark,
                 shipped: shipped || (map[slug]?.shipped ?? false), userFile: !shipped };
+        }
+
+        /// Is a parsed theme file dark? meta.dark when it is a bool, else
+        /// palette.bg's luminance < 0.5.
+        function darkOf(j) {
+            const flag = j?.meta?.dark;
+            return typeof flag === "boolean" ? flag : luminance(j?.palette?.bg) < 0.5;
+        }
+
+        /// Perceived brightness (0–1) of a hex colour ("1e1e2e" or "#1e1e2e");
+        /// 0 (dark) when it isn't one.
+        function luminance(hex) {
+            const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(String(hex ?? ""));
+            if (!m)
+                return 0;
+            return (parseInt(m[1], 16) * 0.299 + parseInt(m[2], 16) * 0.587 + parseInt(m[3], 16) * 0.114) / 255;
         }
 
         // Old theme -> wallpaper links become presets once both the themes
@@ -202,7 +257,12 @@ QtObject {
             onFinished: code => { if (code !== 0) console.warn("Theme: could not save the current theme"); }
         }
         property Lib.QueuedProcess externalsProc: Lib.QueuedProcess {
-            onFinished: code => { if (code !== 0) console.warn("Theme: re-theming external apps failed"); }
+            // The Now strip shows lastError with a link to Settings → Theme hooks.
+            onFinished: code => {
+                if (code === 0) return;
+                console.warn("Theme: re-theming external apps failed");
+                root.lastError = "Some apps didn't follow the theme";
+            }
         }
 
         // Track the persisted current slug so the UI can highlight it.

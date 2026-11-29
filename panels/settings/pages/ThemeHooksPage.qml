@@ -6,14 +6,13 @@ import "../../../lib" as Lib
 import "../../../services" as Services
 
 /// Appearance ▸ Theme hooks: everything a theme switch recolours outside the
-/// shell, one switch each. The list (order, labels, which of yours replace a
-/// built-in) comes from scripts/theming/theme-hooks.py; the on/off state is
-/// Settings.themeHooksDisabled, which that script also reads.
+/// shell, one switch each. The list (order, labels, summaries, which of yours
+/// replace a built-in) comes from scripts/theming/theme-hooks.py; the on/off
+/// state is Settings.themeHooksDisabled, which that script also reads.
 SettingsUi.SettingsPage {
     id: root
     anchors.fill: parent
     horizontalPadding: 24
-    contentSpacing: 16
 
     property var hooks: []
     property string userDir: Services.Paths.configDir + "/hooks/theme.d"
@@ -26,14 +25,6 @@ SettingsUi.SettingsPage {
         const off = Services.Settings.themeHooksDisabled.filter(x => x !== id);
         if (!on) off.push(id);
         Services.Settings.themeHooksDisabled = off;   // a new array: var compares by reference
-    }
-
-    function describe(hook) {
-        const parts = [];
-        if (hook.description) parts.push(hook.description);
-        parts.push(hook.builtin ? "Built-in." : hook.overrides ? "Yours — replaces the built-in one." : "Yours.");
-        if (!hook.executable) parts.push("Not executable, so it can't run: chmod +x " + hook.path);
-        return parts.join(" ");
     }
 
     Lib.JsonScript {
@@ -51,64 +42,79 @@ SettingsUi.SettingsPage {
     Components.Card {
         x: root.horizontalPadding; width: root.rowWidth
         title: "Where the theme goes"
-        description: "When you switch theme, each of these recolours one thing outside the shell, top to bottom. "
-            + "Switch one off to leave that app's colours alone — it keeps whatever it has now."
+        description: "When you switch theme, each of these recolours one app outside the shell, top to bottom. "
+            + "Switch one off to leave that app's colours as they are."
+
+        Row {
+            spacing: Services.Ui.spaceSm
+            Components.TextButton {
+                text: "Re-apply current theme"
+                fontFamily: Services.Ui.uiFont
+                fontBold: true
+                idleColor: Services.Colors.accent
+                idleTextColor: Services.Colors.background
+                idleBorderColor: Services.Colors.accent
+                onClicked: Services.Theme.reapplyExternals()
+            }
+            Components.TextButton {
+                text: "Look again"
+                fontFamily: Services.Ui.uiFont
+                enabled: !hookList.running
+                onClicked: hookList.run("list")
+            }
+        }
+
+        Components.StatusLine {
+            kind: root.message ? "error" : Services.Theme.lastError ? "warn" : "loading"
+            text: root.message
+                || (Services.Theme.lastError ? Services.Theme.lastError + ": a hook failed on the last theme switch (the shell's log says which)." : "")
+                || (hookList.running && root.hooks.length === 0 ? "Looking for hooks…" : "")
+        }
 
         Repeater {
             model: root.hooks
 
-            delegate: Components.SettingsToggle {
+            delegate: SettingsUi.ThemeHookRow {
                 required property var modelData
-                label: modelData.label
-                description: root.describe(modelData)
+                hook: modelData
                 checked: !Services.Settings.themeHooksDisabled.includes(modelData.id)
-                onToggled: v => root.setEnabled(modelData.id, v)
-            }
-        }
-
-        Components.StyledText {
-            width: parent.width
-            visible: text !== ""
-            text: hookList.running && root.hooks.length === 0 ? "Looking for hooks…" : root.message
-            color: root.message ? Services.Colors.red : Services.Colors.surfaceVariantText
-            font.pixelSize: Services.Ui.textSmall
-            wrapMode: Text.WordWrap
-        }
-
-        Row {
-            spacing: 8
-            Components.TextButton {
-                text: "Re-apply current theme"
-                onClicked: Services.Theme.reapplyExternals()
-            }
-            Components.TextButton {
-                text: "Refresh list"
-                enabled: !hookList.running
-                onClicked: hookList.run("list")
+                onToggled: on => root.setEnabled(modelData.id, on)
             }
         }
     }
 
     Components.Card {
         x: root.horizontalPadding; width: root.rowWidth
-        title: "Add your own"
-        description: "Put an executable script in your hooks folder and it runs on every theme switch. "
-            + "It gets the theme name and colours as arguments (NAME BG FG COMMENT SELECTION RED GREEN YELLOW BLUE MAUVE CYAN, "
-            + "hex without #) and as THEME_BG, THEME_FG, … variables, including THEME_ORANGE, THEME_TEAL, THEME_MAROON and "
-            + "THEME_LAVENDER. A line \"# theme-hook: Name\" near the top names it here, and the comment lines under it "
-            + "describe it. Give it a built-in's name (say kitty) to replace that one. A number at the front (25-foo) sets "
-            + "the order."
+        title: "For script authors"
+        description: "Add a hook of your own: any executable script in your hooks folder runs on every theme switch."
+        collapsible: true
+        expanded: Services.SettingsTabs.recall("theme_hooks", "authors", false)
+        onToggled: open => Services.SettingsTabs.remember("theme_hooks", "authors", open)
+
+        Components.Prose {
+            text: "It gets the theme name and colours as arguments (NAME BG FG COMMENT SELECTION RED GREEN YELLOW "
+                + "BLUE MAUVE CYAN, hex without #) and as THEME_BG, THEME_FG, … variables, including THEME_ORANGE, "
+                + "THEME_TEAL, THEME_MAROON and THEME_LAVENDER."
+        }
+        Components.Prose {
+            text: "A line \"# theme-hook: Name\" near the top names it here. The comment line under it is the "
+                + "one-line summary; further comment lines go under Details."
+        }
+        Components.Prose {
+            text: "Give it a built-in's name (say kitty) to replace that one. A number at the front (25-foo) sets the order."
+        }
 
         Components.StyledText {
-            width: parent.width
+            width: Math.min(parent.width, Services.Ui.proseWidth)
             text: root.userDir
-            color: Services.Colors.accent
+            color: Services.Colors.surfaceVariantText
             font.pixelSize: Services.Ui.textSmall
             wrapMode: Text.WrapAnywhere
         }
 
         Components.TextButton {
             text: "Open hooks folder"
+            fontFamily: Services.Ui.uiFont
             onClicked: Quickshell.execDetached(["sh", "-c", "mkdir -p \"$1\" && exec xdg-open \"$1\"", "sh", root.userDir])
         }
     }

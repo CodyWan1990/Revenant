@@ -152,7 +152,7 @@ PopupWindow {
 
     // A workspace switch by key moves i3 focus without any click.
     Connections {
-        target: Services.I3
+        target: Services.Wm
         enabled: popup.isOpen
         function onFocusMoved() { popup.close(); }
     }

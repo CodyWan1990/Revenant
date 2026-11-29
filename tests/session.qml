@@ -42,6 +42,13 @@ ShellRoot {
     function advance() {
         switch (step) {
         case 0:
+            check(s.sleepsBeforeBlank({ SCREEN_BLANK_MIN: 15, DPMS: "on", DPMS_STANDBY_MIN: 10 }) === 10,
+                  "standby before blanking hides the blank");
+            check(s.sleepsBeforeBlank({ SCREEN_BLANK_MIN: 10, DPMS: "on", DPMS_STANDBY_MIN: 10 }) === 10,
+                  "so does standby at the same minute");
+            check(s.sleepsBeforeBlank({ SCREEN_BLANK_MIN: 5, DPMS: "on", DPMS_STANDBY_MIN: 10 }) === 0, "blanking first is fine");
+            check(s.sleepsBeforeBlank({ SCREEN_BLANK_MIN: 15, DPMS: "off", DPMS_STANDBY_MIN: 10 }) === 0, "DPMS off never hides it");
+            check(s.sleepsBeforeBlank({ SCREEN_BLANK_MIN: 0, DPMS: "on", DPMS_STANDBY_MIN: 1 }) === 0, "no blanking, nothing to hide");
             check(s.values.KEY_REPEAT_DELAY === 200 && s.values.DPMS === "off", "no file: the old .xprofile defaults");
             check(s.values.LOGIN_VOLUME === -1, "no file: the login volume is left alone");
             since();

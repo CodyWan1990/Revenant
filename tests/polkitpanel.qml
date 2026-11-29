@@ -2,11 +2,14 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "panels" as Panels
+import "services" as Services
 
 /// Regression test for panels/PolkitPanel.qml with a fake AuthFlow (no real
 /// polkit agent is ever registered in tests): it opens on a request, submits
 /// and clears the password, stays open on failure, closes on completion
-/// without cancelling, and cancels a request it is closed on.
+/// without cancelling, and cancels a request it is closed on. The i3 backend
+/// is chosen outright: "auto" finds i3 through the X display, so without one
+/// (headless) no resize would be asked for and the fit check could not run.
 /// Run with scripts/dev/run-qs-tests.sh.
 ShellRoot {
     id: root
@@ -60,6 +63,9 @@ ShellRoot {
     function advance() {
         switch (step) {
         case 0:
+            if (!Services.Settings.ready) return;
+            Services.Settings.wmBackend = "i3";
+            check(Services.Wm.has("resizeFloating"), "the i3 backend can resize floating windows");
             check(!panel.isOpen, "closed with no request");
             panel.flow = first;
             break;

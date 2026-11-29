@@ -5,6 +5,7 @@ import Quickshell.Io
 import "../services" as Services
 import "../components" as Components
 import "../lib" as Lib
+import "../lib/VimKeys.js" as Vim
 
 /// Task Manager (Ctrl+Shift+Escape; IPC `processes`): CPU, memory, GPU and
 /// disk cards with live graphs (the same history as the bar popups), and a
@@ -56,6 +57,11 @@ Components.OverlayPanel {
             : kb >= 1024 ? Math.round(kb / 1024) + " MB" : kb + " KB";
     }
     function colored(color, text) { return "<font color='" + color + "'>" + text + "</font>"; }
+
+    // ─── Vim mode (components/VimKeys.qml) ───
+    function vimStep(dx, dy) { if (dy !== 0) move(dy); }
+    function vimEdge(dir) { move(dir * shown.length); }
+    function vimHalfPage(dir) { move(dir * Vim.halfRows(list.height, 30)); }
 
     function move(d) {
         if (shown.length === 0) return;
@@ -147,8 +153,8 @@ Components.OverlayPanel {
 
     Components.OverlaySurface {
         anchors.centerIn: parent
-        width: Math.min(1100, (Services.I3.focusedScreen?.width ?? 1920) - 64)
-        height: Math.round((Services.I3.focusedScreen?.height ?? 1080) * 0.85)
+        width: Math.min(1100, (Services.Wm.focusedScreen?.width ?? 1920) - 64)
+        height: Math.round((Services.Wm.focusedScreen?.height ?? 1080) * 0.85)
         opacity: panel.contentOpacity
 
         ColumnLayout {
@@ -330,6 +336,8 @@ Components.OverlayPanel {
                     clip: true
                     onTextChanged: panel.selectedPid = panel.shown[0]?.pid ?? -1
 
+                    // Vim mode: keys go to the shared translator first (no-op while off).
+                    Keys.forwardTo: panel.vimForward
                     Keys.onEscapePressed: panel.close()
                     Keys.onUpPressed: panel.move(-1)
                     Keys.onDownPressed: panel.move(1)

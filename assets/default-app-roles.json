@@ -9,14 +9,20 @@
           "x-scheme-handler/http",
           "text/html"
         ],
-        "action": "Open browser"
+        "action": "Open browser",
+        "categories": [
+          "WebBrowser"
+        ]
       },
       {
         "label": "Email",
         "types": [
           "x-scheme-handler/mailto"
         ],
-        "action": "Open email"
+        "action": "Open email",
+        "categories": [
+          "Email"
+        ]
       }
     ]
   },
@@ -28,14 +34,20 @@
         "types": [
           "inode/directory"
         ],
-        "action": "Open file manager"
+        "action": "Open file manager",
+        "categories": [
+          "FileManager"
+        ]
       },
       {
         "label": "Text editor",
         "types": [
           "text/plain"
         ],
-        "action": "Open text editor"
+        "action": "Open text editor",
+        "categories": [
+          "TextEditor"
+        ]
       },
       {
         "label": "Archive manager",
@@ -45,7 +57,11 @@
           "application/x-7z-compressed",
           "application/vnd.rar"
         ],
-        "action": "Open archive manager"
+        "action": "Open archive manager",
+        "categories": [
+          "Archiving",
+          "Compression"
+        ]
       }
     ]
   },
@@ -60,7 +76,12 @@
           "image/webp",
           "image/gif"
         ],
-        "action": "Open image viewer"
+        "action": "Open image viewer",
+        "categories": [
+          "Graphics",
+          "Photography",
+          "Viewer"
+        ]
       },
       {
         "label": "Audio player",
@@ -70,7 +91,13 @@
           "audio/ogg",
           "audio/x-wav"
         ],
-        "action": "Open audio player"
+        "action": "Open audio player",
+        "categories": [
+          "Audio",
+          "Music",
+          "AudioVideo",
+          "Player"
+        ]
       },
       {
         "label": "Video player",
@@ -79,7 +106,12 @@
           "video/x-matroska",
           "video/webm"
         ],
-        "action": "Open video player"
+        "action": "Open video player",
+        "categories": [
+          "Video",
+          "AudioVideo",
+          "Player"
+        ]
       }
     ]
   },
@@ -91,7 +123,12 @@
         "types": [
           "application/pdf"
         ],
-        "action": "Open PDF viewer"
+        "action": "Open PDF viewer",
+        "categories": [
+          "Viewer",
+          "Office",
+          "WebBrowser"
+        ]
       },
       {
         "label": "Word processor",
@@ -100,7 +137,10 @@
           "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
           "application/msword"
         ],
-        "action": "Open word processor"
+        "action": "Open word processor",
+        "categories": [
+          "WordProcessor"
+        ]
       },
       {
         "label": "Spreadsheet",
@@ -109,7 +149,10 @@
           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
           "application/vnd.ms-excel"
         ],
-        "action": "Open spreadsheet"
+        "action": "Open spreadsheet",
+        "categories": [
+          "Spreadsheet"
+        ]
       },
       {
         "label": "Presentation",
@@ -118,7 +161,10 @@
           "application/vnd.openxmlformats-officedocument.presentationml.presentation",
           "application/vnd.ms-powerpoint"
         ],
-        "action": "Open presentation"
+        "action": "Open presentation",
+        "categories": [
+          "Presentation"
+        ]
       }
     ]
   }

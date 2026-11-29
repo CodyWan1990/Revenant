@@ -10,6 +10,10 @@ import "../components" as Components
 Components.OverlayPanel {
     id: panel
 
+    // Vim mode: the body is multi-line, so Enter types a newline in INSERT; only Esc leaves it.
+    // NORMAL never edits it: Tab, Delete, Ctrl+V, … are swallowed too (vimEditor).
+    vimMultiline: true
+    vimEditor: true
     readonly property string notePath: Services.Paths.notepadPath
     property bool dirty: false
     property bool loaded: false
@@ -22,6 +26,26 @@ Components.OverlayPanel {
         // by thinking it was saved.
         dirty = false;
         file.setText(editor.text);
+    }
+
+    // ─── Vim mode (components/VimKeys.qml): NORMAL moves the text cursor ───
+    function vimActivate() {
+        Services.KeyMode.enterInsert(panel);
+        return true;
+    }
+    /// The cursor `lines` visual lines up (-) or down (+), keeping its x.
+    function moveLines(lines) {
+        const r = editor.cursorRectangle;
+        const y = Math.max(0, Math.min(editor.height - 1, r.y + r.height / 2 + lines * r.height));
+        editor.cursorPosition = editor.positionAt(r.x, y);
+    }
+    function vimStep(dx, dy) {
+        if (dy !== 0) moveLines(dy);
+        else editor.cursorPosition = Math.max(0, Math.min(editor.length, editor.cursorPosition + dx));
+    }
+    function vimEdge(dir) { editor.cursorPosition = dir < 0 ? 0 : editor.length; }
+    function vimHalfPage(dir) {
+        moveLines(dir * Math.max(1, Math.floor(flick.height / Math.max(1, editor.cursorRectangle.height) / 2)));
     }
 
     onOpened: { if (!loaded) file.reload(); }
@@ -80,7 +104,7 @@ Components.OverlayPanel {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                radius: 14
+                radius: Services.Ui.radiusMd
                 color: Services.Colors.surfaceContainer
 
                 Flickable {
@@ -109,9 +133,16 @@ Components.OverlayPanel {
                         font.pixelSize: Services.Ui.textSubtitle
                         textFormat: TextEdit.PlainText
                         selectByMouse: true
+                        // NORMAL never edits, including text an input method commits
+                        // (ibus Ctrl+Shift+U, emoji) and middle-click paste.
+                        readOnly: Services.KeyMode.modeFor(panel) === "normal"
+                        cursorVisible: activeFocus
+                        selectByKeyboard: true
                         onCursorRectangleChanged: flick.ensureVisible(cursorRectangle)
                         onTextChanged: if (panel.loaded) { panel.dirty = true; autosave.restart(); }
 
+                        // Vim mode: keys go to the shared translator first (no-op while off).
+                        Keys.forwardTo: panel.vimForward
                         Keys.onEscapePressed: panel.close()
                         Keys.onPressed: event => {
                             if (event.key === Qt.Key_S && (event.modifiers & Qt.ControlModifier)) {

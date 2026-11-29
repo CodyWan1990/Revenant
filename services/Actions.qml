@@ -13,6 +13,9 @@ QtObject {
     signal themeSettings()
     signal themePicker()
     signal settings()
+    /// Open Settings at a page (an id or alias in services/SettingsTabs.qml).
+    /// LinkButton's `pageId` goes through here.
+    signal settingsPage(string id)
     signal screenshot()
     signal weather()
     signal emoji()

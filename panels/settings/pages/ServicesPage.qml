@@ -4,11 +4,13 @@ import "../../../components" as Components
 import "../../../components/settings" as SettingsUi
 import "../../../lib" as Lib
 
-/// Settings → System → Systemd, written for people who have never heard of
+/// Settings → System → Services, written for people who have never heard of
 /// systemd (scripts/system/services.py does the work):
-///   About         what services are, and a banner when one has failed
-///   Add a service a guided form: checks the program exists as you type and
-///                 shows what will run before anything is created
+///   Problems      a banner on top when one has failed
+///   About         what services are, a search, the All · Running · Problems ·
+///                 Made by you filter, and "+ Add a service", which opens a
+///                 guided form in place: it checks the program exists as you
+///                 type and shows what will run before anything is created
 ///   Your services / System services
 ///                 compact rows (ServiceRow) with plain statuses; click one
 ///                 for what it is, a "Start automatically" switch, Start /
@@ -21,22 +23,21 @@ SettingsUi.SettingsPage {
     id: root
     anchors.fill: parent
     horizontalPadding: 24
-    contentSpacing: 16
 
     property var userServices: []
     property var systemServices: []
     property string message: ""
     property bool messageIsError: false
     property string query: ""
-    property bool onlyProblems: false
+    /// "all" | "running" | "problems" | "mine" (made on this page)
+    property string filter: "all"
+    readonly property bool onlyProblems: filter === "problems"
     property bool showTemporary: false
     /// Per list: are the core services (the session needs them) shown?
     property var showCore: ({ user: false, system: false })
     /// Which lists are open (the cards are rebuilt on every refresh).
     property var openLists: ({ user: true, system: false })
     property string expandedKey: ""
-    /// { key, op } waiting for "are you sure?", or null.
-    property var confirm: null
     property string logKey: ""
     property string logText: ""
 
@@ -59,7 +60,19 @@ SettingsUi.SettingsPage {
         const from = actionsDone;
         if (lister.run("list")) refreshFrom = from;
     }
-    readonly property var failedServices: userServices.concat(systemServices).filter(s => s.state === "failed")
+    readonly property var allServices: userServices.concat(systemServices)
+    readonly property var failedServices: allServices.filter(s => s.state === "failed")
+    function passesFilter(s, which) {
+        return which === "running" ? s.running === true
+            : which === "problems" ? s.state === "failed"
+            : which === "mine" ? s.created === true
+            : true;
+    }
+    function pickFilter(value) {
+        filter = value;
+        // A filter looks through both lists, so open them.
+        if (value !== "all") openLists = { user: true, system: true };
+    }
 
     function keyOf(scope, service) { return scope + ":" + service.unit; }
     function matches(s) {
@@ -72,33 +85,26 @@ SettingsUi.SettingsPage {
     function byRank(a, b) { return rank(a) - rank(b) || a.name.localeCompare(b.name); }
     /// Core services stay tucked away unless shown, searched for, or failed.
     function isTucked(s) { return s.essential && s.state !== "failed" && query.trim() === ""; }
-    function shown(list, scope) {
-        return list.filter(s => matches(s) && (!onlyProblems || s.state === "failed")
+    function shown(list, scope, which = filter) {
+        return list.filter(s => matches(s) && passesFilter(s, which)
                                 && (scope !== "user" || showTemporary || !s.transient))
             .sort(byRank);
+    }
+    /// How many services a filter chip would show (both lists).
+    function countFor(which) {
+        return shown(userServices, "user", which).length + shown(systemServices, "system", which).length;
     }
 
     function run(operation, args = []) {
         if (worker.run(operation, args)) { message = ""; messageIsError = false; }
     }
 
-    /// A row's button or switch. Services the session needs ask first.
+    /// A row's button or switch. Services the session needs have already
+    /// asked (ServiceRow's ConfirmButtons) before stop/disable gets here.
     function handle(scope, service, operation) {
         const key = keyOf(scope, service);
         const args = [scope, service.unit];
         switch (operation) {
-        case "stop":
-        case "disable":
-            if (service.essential) { confirm = { key: key, op: operation }; return; }
-            run(operation, args);
-            return;
-        case "confirm":
-            if (confirm?.key === key) run(confirm.op, args);
-            confirm = null;
-            return;
-        case "cancel":
-            confirm = null;
-            return;
         case "log":
             logKey = key;
             logText = "";
@@ -176,7 +182,40 @@ SettingsUi.SettingsPage {
         }
     }
 
-    // ─── About ───
+    // ─── Problems ───
+    Rectangle {
+        objectName: "problemsBanner"
+        x: root.horizontalPadding
+        width: root.rowWidth
+        visible: root.failedServices.length > 0
+        implicitHeight: problemRow.implicitHeight + Services.Ui.spaceMd * 2
+        radius: Services.Ui.radiusMd
+        color: Services.Ui.cardColor
+        border.color: Services.Colors.red
+        border.width: 1
+        Row {
+            id: problemRow
+            x: Services.Ui.spaceLg
+            y: Services.Ui.spaceMd
+            width: parent.width - Services.Ui.spaceLg * 2
+            spacing: Services.Ui.spaceMd
+            Components.StatusLine {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - problemButton.width - parent.spacing
+                kind: "error"
+                text: (root.failedServices.length === 1 ? "1 service has" : root.failedServices.length + " services have")
+                    + " stopped with an error: " + root.failedServices.map(s => s.name).join(", ")
+            }
+            Components.TextButton {
+                id: problemButton
+                text: root.onlyProblems ? "Show all" : "Show problems"
+                fontFamily: Services.Ui.uiFont
+                onClicked: root.pickFilter(root.onlyProblems ? "all" : "problems")
+            }
+        }
+    }
+
+    // ─── About, search, filter, add ───
     Components.Card {
         x: root.horizontalPadding
         width: root.rowWidth
@@ -185,164 +224,139 @@ SettingsUi.SettingsPage {
             + "screen. Your services run as you while you're logged in; system services run for the whole "
             + "computer and need your password to change. Click a service to see what it does."
 
-        Rectangle {
-            width: parent.width
-            visible: root.failedServices.length > 0
-            implicitHeight: problemRow.implicitHeight + 16
-            radius: Services.Ui.radiusSm
-            color: "transparent"
-            border.color: Services.Colors.red
-            border.width: 1
-            Row {
-                id: problemRow
-                x: 10
-                y: 8
-                width: parent.width - 20
-                spacing: 12
-                Components.StyledText {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - problemButton.width - 12
-                    text: (root.failedServices.length === 1 ? "1 service has" : root.failedServices.length + " services have")
-                        + " stopped with an error: " + root.failedServices.map(s => s.name).join(", ")
-                    color: Services.Colors.red
-                    wrapMode: Text.WordWrap
-                    font.pixelSize: Services.Ui.textSmall
-                }
-                Components.TextButton {
-                    id: problemButton
-                    text: root.onlyProblems ? "Show all" : "Show"
-                    buttonHeight: 28
-                    onClicked: {
-                        root.onlyProblems = !root.onlyProblems;
-                        if (root.onlyProblems) root.openLists = { user: true, system: true };
-                    }
-                }
-            }
-        }
-
         Row {
             width: parent.width
-            spacing: 10
+            spacing: Services.Ui.spaceMd
+            visible: !root.formOpen
             Components.SettingField {
-                width: parent.width - addButton.width - 10
+                width: parent.width - addButton.width - parent.spacing
                 placeholder: "Search services, e.g. sound, wifi, bluetooth"
                 onLiveEdited: value => root.query = value
             }
             Components.TextButton {
                 id: addButton
-                text: root.formOpen ? "Close" : "+ Add a service"
-                onClicked: root.formOpen = !root.formOpen
+                objectName: "addService"
+                text: "+ Add a service"
+                fontFamily: Services.Ui.uiFont
+                onClicked: root.formOpen = true
             }
-        }
-
-        Components.StyledText {
-            width: parent.width
-            visible: text !== ""
-            text: root.message
-            wrapMode: Text.WordWrap
-            color: root.messageIsError ? Services.Colors.red : Services.Colors.surfaceVariantText
-            font.pixelSize: Services.Ui.textSmall
-        }
-    }
-
-    // ─── Add a service ───
-    Components.Card {
-        x: root.horizontalPadding
-        width: root.rowWidth
-        visible: root.formOpen
-        title: "Add a service"
-        description: "Keeps a program running in the background, starts it automatically, and restarts it if it crashes."
-
-        Components.LabeledSettingRow {
-            width: parent.width
-            label: "Program"
-            labelWidth: 120
-            Components.SettingField {
-                id: programField
-                width: parent.width
-                placeholder: "The command you'd type in a terminal, e.g. syncthing"
-                onLiveEdited: { root.programChecked = false; probeDelay.restart(); }
-            }
-        }
-        Components.StyledText {
-            x: 120
-            width: parent.width - 120
-            visible: programField.text.trim() !== ""
-            text: !root.programChecked ? "Checking…"
-                : root.programPath ? "✓ Found " + root.programPath
-                : "✗ There's no program called \"" + programField.text.trim() + "\". Check the spelling, or install it first."
-            color: !root.programChecked ? Services.Colors.surfaceVariantText
-                : root.programPath ? Services.Colors.green : Services.Colors.red
-            wrapMode: Text.WordWrap
-            font.pixelSize: Services.Ui.textCaption
         }
 
         Components.SegmentedControl {
-            label: "Run it for"
-            labelWidth: 120
-            model: [{ value: "user", label: "Just me" }, { value: "system", label: "Everyone (as administrator)" }]
-            valueRole: "value"; textRole: "label"
-            currentValue: root.formScope
-            onSelected: value => root.formScope = value
-        }
-        Components.StyledText {
-            width: parent.width
-            text: root.formScope === "user"
-                ? "Runs as you, from when you log in until you log out. Right for most apps."
-                : "Runs as the administrator (root) from when the computer starts, even before anyone logs in. "
-                  + "Only for programs that need it; creating it asks for your password."
-            color: root.formScope === "user" ? Services.Colors.surfaceVariantText : Services.Colors.yellow
-            wrapMode: Text.WordWrap
-            font.pixelSize: Services.Ui.textCaption
+            objectName: "filterChips"
+            visible: !root.formOpen
+            labelWidth: 0
+            width: Math.min(parent.width, Services.Ui.px(520))
+            valueRole: "value"; textRole: "text"
+            model: [
+                { value: "all", text: "All " + root.countFor("all") },
+                { value: "running", text: "Running " + root.countFor("running") },
+                { value: "problems", text: "Problems " + root.countFor("problems") },
+                { value: "mine", text: "Made by you " + root.countFor("mine") }
+            ]
+            currentValue: root.filter
+            onSelected: value => root.pickFilter(value)
         }
 
-        Components.SettingsToggle {
-            width: parent.width
-            label: "Add options"
-            description: "Extra things to pass to the program, as you'd type them after its name."
-            checked: root.customArgs
-            onToggled: value => root.customArgs = value
+        Components.StatusLine {
+            text: root.message
+            kind: root.messageIsError ? "error" : "ok"
         }
-        Components.LabeledSettingRow {
+
+        // ─── Add a service: a step in place of the search ───
+        Column {
             width: parent.width
-            visible: root.customArgs
-            label: "Options"
-            labelWidth: 120
-            Components.SettingField {
-                id: argsField
+            spacing: Services.Ui.rowSpacing
+            visible: root.formOpen
+
+            SettingsUi.SectionHeader {
+                text: "Add a service"
+                size: Services.Ui.textBodyLarge
+            }
+            Components.Prose {
+                text: "Keeps a program running in the background, starts it automatically, and restarts it if it crashes."
+            }
+
+            Components.LabeledSettingRow {
                 width: parent.width
-                placeholder: "e.g. --no-browser"
+                label: "Program"
+                Components.SettingField {
+                    id: programField
+                    width: parent.width
+                    placeholder: "The command you'd type in a terminal, e.g. syncthing"
+                    onLiveEdited: { root.programChecked = false; probeDelay.restart(); }
+                }
             }
-        }
-        Components.SettingsToggle {
-            width: parent.width
-            label: "Start it now"
-            description: "Otherwise it first starts " + (root.formScope === "user" ? "the next time you log in." : "the next time the computer starts.")
-            checked: root.startNow
-            onToggled: value => root.startNow = value
-        }
+            Components.StatusLine {
+                x: Services.Ui.labelWidth
+                width: parent.width - x
+                visible: programField.text.trim() !== ""
+                kind: !root.programChecked ? "loading" : root.programPath ? "ok" : "error"
+                text: !root.programChecked ? "Checking…"
+                    : root.programPath ? "Found " + root.programPath
+                    : "There's no program called \"" + programField.text.trim() + "\". Check the spelling, or install it first."
+            }
 
-        Components.StyledText {
-            width: parent.width
-            visible: root.programPath !== ""
-            text: "It will run  " + root.programPath + (root.customArgs && argsField.text.trim() ? " " + argsField.text.trim() : "")
-                + "  " + (root.formScope === "user" ? "whenever you log in" : "whenever the computer starts")
-                + (root.startNow ? ", starting now" : "") + "."
-            wrapMode: Text.WordWrap
-            font.pixelSize: Services.Ui.textSmall
-        }
-        Row {
-            spacing: 10
-            Components.TextButton {
-                text: "Create"
-                fontBold: true
-                enabled: !root.busy && root.programPath !== ""
-                onClicked: root.run("create", [root.formScope, programField.text.trim(), root.startNow ? "1" : "0",
-                    root.customArgs ? argsField.text : ""])
+            Components.SegmentedControl {
+                label: "Run it for"
+                model: [{ value: "user", label: "Just me" }, { value: "system", label: "Everyone (as administrator)" }]
+                valueRole: "value"; textRole: "label"
+                currentValue: root.formScope
+                onSelected: value => root.formScope = value
             }
-            Components.TextButton {
-                text: "Cancel"
-                onClicked: root.formOpen = false
+            Components.StatusLine {
+                kind: root.formScope === "user" ? "info" : "warn"
+                text: root.formScope === "user"
+                    ? "Runs as you, from when you log in until you log out. Right for most apps."
+                    : "Runs as the administrator (root) from when the computer starts, even before anyone logs in. "
+                      + "Only for programs that need it; creating it asks for your password."
+            }
+
+            Components.SettingsToggle {
+                width: parent.width
+                label: "Add options"
+                description: "Extra things to pass to the program, as you'd type them after its name."
+                checked: root.customArgs
+                onToggled: value => root.customArgs = value
+            }
+            Components.LabeledSettingRow {
+                width: parent.width
+                visible: root.customArgs
+                label: "Options"
+                Components.SettingField {
+                    id: argsField
+                    width: parent.width
+                    placeholder: "e.g. --no-browser"
+                }
+            }
+            Components.SettingsToggle {
+                width: parent.width
+                label: "Start it now"
+                description: "Otherwise it first starts " + (root.formScope === "user" ? "the next time you log in." : "the next time the computer starts.")
+                checked: root.startNow
+                onToggled: value => root.startNow = value
+            }
+
+            Components.Prose {
+                visible: root.programPath !== ""
+                color: Services.Colors.foreground
+                text: "It will run " + root.programPath + (root.customArgs && argsField.text.trim() ? " " + argsField.text.trim() : "")
+                    + " " + (root.formScope === "user" ? "whenever you log in" : "whenever the computer starts")
+                    + (root.startNow ? ", starting now" : "") + "."
+            }
+            Row {
+                spacing: Services.Ui.spaceSm
+                SettingsUi.PrimaryButton {
+                    text: "Create"
+                    enabled: !root.busy && root.programPath !== ""
+                    onClicked: root.run("create", [root.formScope, programField.text.trim(), root.startNow ? "1" : "0",
+                        root.customArgs ? argsField.text : ""])
+                }
+                Components.TextButton {
+                    text: "Cancel"
+                    fontFamily: Services.Ui.uiFont
+                    onClicked: root.formOpen = false
+                }
             }
         }
     }
@@ -366,7 +380,7 @@ SettingsUi.SettingsPage {
             title: modelData.title + "  ·  " + all.filter(s => s.running).length + " running"
                 + (all.length > all.filter(s => s.running).length ? ", " + (all.length - all.filter(s => s.running).length) + " not running" : "")
             collapsible: true
-            // A search or "Show problems" opens both, so matches are never hidden.
+            // A search opens both (a filter does via pickFilter), so matches are never hidden.
             expanded: root.openLists[modelData.scope] || root.query.trim() !== ""
             onToggled: value => {
                 root.openLists = Object.assign({}, root.openLists, { [modelData.scope]: value });
@@ -374,11 +388,10 @@ SettingsUi.SettingsPage {
                 expanded = Qt.binding(() => root.openLists[modelData.scope] || root.query.trim() !== "");
             }
 
-            Components.StyledText {
+            Components.StatusLine {
                 visible: group.rows.length === 0
-                text: root.query || root.onlyProblems ? "Nothing matches." : "Only core services here."
-                color: Services.Colors.surfaceVariantText
-                font.pixelSize: Services.Ui.textSmall
+                kind: "info"
+                text: root.query || root.filter !== "all" ? "Nothing matches." : "Only core services here."
             }
             Column {
                 width: parent.width
@@ -392,44 +405,27 @@ SettingsUi.SettingsPage {
                         scope: group.modelData.scope
                         busy: root.busy
                         expanded: root.expandedKey === key
-                        confirming: root.confirm?.key === key ? root.confirm.op : ""
                         logText: root.logKey === key ? (root.logText || "Loading…") : ""
-                        onToggleExpanded: {
-                            root.expandedKey = expanded ? "" : key;
-                            root.confirm = null;
-                        }
+                        onToggleExpanded: root.expandedKey = expanded ? "" : key
                         onAction: operation => root.handle(group.modelData.scope, modelData, operation)
                     }
                 }
             }
-            Components.StyledText {
-                width: parent.width
-                visible: group.core.length > 0 && !root.onlyProblems
+            Components.LinkButton {
+                width: Math.min(parent.width, Services.Ui.proseWidth)
+                visible: group.core.length > 0 && root.filter === "all"
                 text: (root.showCore[group.modelData.scope] ? "Hide the " : "Show ") + group.core.length
                     + " core service" + (group.core.length === 1 ? "" : "s")
                     + (root.showCore[group.modelData.scope] ? "" : " your " + (group.modelData.scope === "user" ? "session" : "computer")
                        + " needs (sound, network, login…). Best left alone.")
-                color: Services.Colors.accent
-                wrapMode: Text.WordWrap
-                font.pixelSize: Services.Ui.textSmall
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.showCore = Object.assign({}, root.showCore,
-                        { [group.modelData.scope]: !root.showCore[group.modelData.scope] })
-                }
+                onClicked: root.showCore = Object.assign({}, root.showCore,
+                    { [group.modelData.scope]: !root.showCore[group.modelData.scope] })
             }
-            Components.StyledText {
-                visible: group.modelData.scope === "user" && group.temporary > 0 && !root.onlyProblems
+            Components.LinkButton {
+                visible: group.modelData.scope === "user" && group.temporary > 0 && root.filter === "all"
                 text: (root.showTemporary ? "Hide" : "Show") + " " + group.temporary
                     + " temporary service" + (group.temporary === 1 ? "" : "s") + " started by apps"
-                color: Services.Colors.accent
-                font.pixelSize: Services.Ui.textSmall
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.showTemporary = !root.showTemporary
-                }
+                onClicked: root.showTemporary = !root.showTemporary
             }
         }
     }

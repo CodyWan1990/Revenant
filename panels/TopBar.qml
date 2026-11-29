@@ -86,12 +86,12 @@ PanelWindow {  // qmllint disable uncreatable-type
     // until the first i3 reply names one).
     NotificationToast {
         bar: bar
-        isThisScreen: !Services.I3.focusedScreen || Services.I3.focusedScreen === bar.screen
+        isThisScreen: !Services.Wm.focusedScreen || Services.Wm.focusedScreen === bar.screen
     }
 
     // Volume / mic OSD, same screen rule as the toasts.
     OsdPopup {
         bar: bar
-        isThisScreen: !Services.I3.focusedScreen || Services.I3.focusedScreen === bar.screen
+        isThisScreen: !Services.Wm.focusedScreen || Services.Wm.focusedScreen === bar.screen
     }
 }

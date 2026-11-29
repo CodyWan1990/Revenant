@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import "services" as Services
 import "panels/settings/pages" as Pages
 
@@ -8,7 +9,11 @@ import "panels/settings/pages" as Pages
 /// custom commands (quoting, delay), off/on, a system entry's override round
 /// trip, "Run in i3" + reset, adding an app, removing, and the page's filter
 /// and search. The system autostart dir and systemd are only read; no
-/// service is started or stopped. Run with scripts/dev/run-qs-tests.sh.
+/// service is started or stopped. Then the page passes wm.backend to the script
+/// (REVENANT_WM_BACKEND), and, in Python, OnlyShowIn/NotShowIn against a
+/// multi-desktop XDG_CURRENT_DESKTOP (matched like dex: only the first name)
+/// and the backend variable.
+/// Run with scripts/dev/run-qs-tests.sh.
 ShellRoot {
     id: root
     property int failures: 0
@@ -24,6 +29,44 @@ ShellRoot {
     property string systemId: ""
     property string forceId: ""
     property string appId: ""
+
+    // autostart.py's environment handling, called directly (envCheck).
+    readonly property string envScript: `
+import importlib, json, os, sys
+sys.path.insert(0, sys.argv[1])
+os.environ.pop("REVENANT_WM_BACKEND", None)
+os.environ["XDG_CURRENT_DESKTOP"] = "ubuntu:GNOME"
+import autostart as a
+entry = lambda **keys: {"Exec": "true", **keys}
+out = {"hint": a.ENVIRONMENT,
+       "onlyGnome": a.why_not_here(entry(OnlyShowIn="GNOME;")),
+       "onlyUbuntu": a.why_not_here(entry(OnlyShowIn="ubuntu;")),
+       "onlyKde": a.why_not_here(entry(OnlyShowIn="KDE;")),
+       "notGnome": a.why_not_here(entry(NotShowIn="GNOME;")),
+       "notUbuntu": a.why_not_here(entry(NotShowIn="ubuntu;"))}
+os.environ.pop("XDG_CURRENT_DESKTOP")
+importlib.reload(a)
+out["unsetHint"] = a.ENVIRONMENT
+def running(value, sock):
+    for key, v in (("REVENANT_WM_BACKEND", value), ("I3SOCK", sock)):
+        if v is None: os.environ.pop(key, None)
+        else: os.environ[key] = v
+    a._i3_running = None
+    try: return a.i3_running()
+    except ValueError as error: return "error: " + str(error)
+out["i3"], out["none"] = running("i3", None), running("none", "/x")
+out["unsetSock"], out["empty"] = running(None, "/x"), running("", "/x")
+out["bogus"] = running("bspwm", "/x")
+print(json.dumps(out))
+`
+    property var env: null
+    Process {
+        id: envCheck
+        command: ["python3", "-B", "-c", root.envScript, Services.Paths.script("system")]
+        running: true
+        stdout: StdioCollector { onStreamFinished: { try { root.env = JSON.parse(text); } catch (e) { root.env = { error: text }; } } }
+        stderr: StdioCollector { onStreamFinished: if (text.trim()) console.warn("envCheck:", text.trim()) }
+    }
 
     FloatingWindow {
         implicitWidth: 900; implicitHeight: 700
@@ -96,6 +139,32 @@ ShellRoot {
             break;
         case 10:
             check(page.message.length > 0, "a bad id is refused with a message (message: '" + page.message + "')");
+            if (!Services.Settings.ready) return;
+            Services.Settings.wmBackend = "none";
+            page.run("list");
+            break;
+        case 11:
+            check(!page.entries.some(e => e.source === "i3"), "wm.backend none: no i3 exec lines are listed");
+            if (!env) return;
+            check(env.hint === "ubuntu", "XDG_CURRENT_DESKTOP ubuntu:GNOME: dex's --environment is the first name");
+            check(env.onlyGnome === "Only for GNOME", "OnlyShowIn=GNOME does not run in ubuntu:GNOME (dex tests only 'ubuntu')");
+            check(env.onlyUbuntu === "", "OnlyShowIn=ubuntu runs");
+            check(env.onlyKde === "Only for KDE", "OnlyShowIn=KDE does not");
+            check(env.notGnome === "", "NotShowIn=GNOME still runs in ubuntu:GNOME (as dex)");
+            check(env.notUbuntu === "Not for ubuntu", "NotShowIn=ubuntu is skipped");
+            check(env.unsetHint === "i3", "unset XDG_CURRENT_DESKTOP counts as i3");
+            check(env.i3 === true && env.none === false, "REVENANT_WM_BACKEND i3 / none decides the i3 source");
+            check(env.unsetSock === true && env.empty === true, "unset or empty: the old I3SOCK / probe test (CLI use)");
+            check(env.bogus === false, "another backend id (bspwm) means not i3, no error: " + env.bogus);
+            Services.Settings.wmBackend = "bspwm";
+            page.run("list");
+            break;
+        case 12:
+            check(Services.Wm.backend === "i3" || Services.Wm.backend === "none",
+                  "wm.backend bspwm (unknown) resolves like auto: " + Services.Wm.backend);
+            check(page.message === "" && (Services.Wm.backend === "i3" || !page.entries.some(e => e.source === "i3")),
+                  "and the page lists without error, i3 exec lines only if that found i3");
+            Services.Settings.wmBackend = "auto";
             finish();
             return;
         }

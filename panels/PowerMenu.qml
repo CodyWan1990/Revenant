@@ -25,6 +25,16 @@ Components.OverlayPanel {
         pendingLabel = label;
     }
 
+    /// The last button: Shutdown, or Yes while confirming.
+    readonly property int lastButton: pendingAction !== "" ? 1 : 2
+
+    // ─── Vim mode (components/VimKeys.qml): one row, so j = right, k = left ───
+    function moveButton(step) { selectedButton = Math.max(0, Math.min(lastButton, selectedButton + step)); }
+    function vimStep(dx, dy) { moveButton(dx !== 0 ? dx : dy); }
+    function vimEdge(dir) { selectedButton = dir < 0 ? 0 : lastButton; }
+    /// No search field: `/` stays in NORMAL.
+    function vimSearch() { return false; }
+
     function confirm() {
         powerActions.perform(pendingAction);
         if (pendingAction !== "logout") close();
@@ -38,22 +48,16 @@ Components.OverlayPanel {
         anchors.fill: parent
         focus: true
 
+        // Vim mode: keys go to the shared translator first (no-op while off).
+        Keys.forwardTo: menu.vimForward
         Keys.onEscapePressed: {
             if (menu.pendingAction !== "")
                 menu.pendingAction = "";
             else
                 menu.close();
         }
-        Keys.onLeftPressed: {
-            if (menu.pendingAction !== "")
-                menu.selectedButton = Math.max(0, menu.selectedButton - 1);
-            else
-                menu.selectedButton = Math.max(0, menu.selectedButton - 1);
-        }
-        Keys.onRightPressed: {
-            let max = menu.pendingAction !== "" ? 1 : 2;
-            menu.selectedButton = Math.min(max, menu.selectedButton + 1);
-        }
+        Keys.onLeftPressed: menu.moveButton(-1)
+        Keys.onRightPressed: menu.moveButton(1)
         Keys.onReturnPressed: {
             if (menu.pendingAction !== "") {
                 if (menu.selectedButton === 0) menu.pendingAction = "";
@@ -131,42 +135,45 @@ Components.OverlayPanel {
                         anchors.horizontalCenter: parent.horizontalCenter
                         spacing: 16
 
-                        Rectangle {
-                            property bool active: cancelHover.containsMouse || (menu.pendingAction !== "" && menu.selectedButton === 0)
+                        Components.InteractiveListRow {
+                            id: cancelButton
                             Layout.preferredWidth: 120
                             Layout.preferredHeight: 40
-                            color: active ? Services.Colors.color8 : Services.Colors.color0
-                            border.color: active ? Services.Colors.foreground : Services.Colors.color8
+                            radius: Services.Ui.radiusSm
+                            tile: true
+                            selected: menu.pendingAction !== "" && menu.selectedButton === 0
+                            idleColor: Services.Colors.color0
+                            border.color: Services.Colors.color8
                             border.width: 1
+                            onEntered: menu.selectedButton = 0
+                            onClicked: menu.pendingAction = ""
 
                             Text {
                                 anchors.centerIn: parent
                                 text: "No"
-                                color: parent.active ? Services.Colors.foreground : Services.Colors.color8
+                                color: cancelButton.selected ? Services.Ui.menuSelectionText : Services.Colors.surfaceVariantText
                                 font.family: menu.fontFamily
                                 font.pixelSize: Services.Ui.textSubtitle
                             }
-                            MouseArea {
-                                id: cancelHover
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                onClicked: menu.pendingAction = ""
-                                onContainsMouseChanged: if (containsMouse) menu.selectedButton = 0
-                            }
                         }
 
+                        // A confirmed action is the one solid fill: red for danger.
                         Rectangle {
-                            property bool active: confirmHover.containsMouse || (menu.pendingAction !== "" && menu.selectedButton === 1)
+                            id: confirmButton
+                            readonly property bool active: confirmHover.containsMouse || (menu.pendingAction !== "" && menu.selectedButton === 1)
+                            readonly property color fill: menu.pendingAction === "shutdown" ? Services.Colors.red : Services.Colors.accent
                             Layout.preferredWidth: 120
                             Layout.preferredHeight: 40
-                            color: active ? Services.Colors.red : Services.Colors.color0
-                            border.color: active ? Services.Colors.red : Services.Colors.color8
+                            radius: Services.Ui.radiusSm
+                            color: active ? fill : Services.Colors.color0
+                            border.color: active ? fill : Services.Colors.color8
                             border.width: 1
+                            Behavior on color { ColorAnimation { duration: Services.Ui.durFast } }
 
                             Text {
                                 anchors.centerIn: parent
                                 text: "Yes"
-                                color: parent.active ? Services.Colors.foreground : Services.Colors.red
+                                color: confirmButton.active ? Services.Colors.textOn(confirmButton.fill) : confirmButton.fill
                                 font.family: menu.fontFamily
                                 font.pixelSize: Services.Ui.textSubtitle
                             }
@@ -184,7 +191,7 @@ Components.OverlayPanel {
                 Text {
                     id: hint
                     text: "Press Escape to cancel"
-                    color: Services.Colors.color8
+                    color: Services.Colors.surfaceVariantText
                     font.family: menu.fontFamily
                     font.pixelSize: Services.Ui.textSmall
                     anchors.horizontalCenter: parent.horizontalCenter

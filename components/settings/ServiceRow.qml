@@ -3,14 +3,17 @@ import QtQuick.Layouts
 import "../../services" as Services
 import ".." as Components
 
-/// One systemd service in Settings → System → Systemd, written for people
+/// One systemd service in Settings → System → Services, written for people
 /// who don't know systemd. Collapsed: a status dot, the service's name and a
-/// plain status ("Running · Starts automatically"). Click to expand: what it
+/// plain status line ("Not running now (will start at next login)"). Click
+/// to expand: what it
 /// is, a "Start automatically" switch, Start / Stop / Restart, its log, and
 /// Remove for services made on the page.
 ///
-/// The page owns which row is open, which one is asking "are you sure?",
-/// and the log text, so they survive the list refreshing every few seconds.
+/// The page owns which row is open and the log text, so they survive the
+/// list refreshing every few seconds. Stopping, or turning off autostart
+/// for, a service the session needs asks first, inline (ConfirmButton); the
+/// page only hears the confirmed operation.
 /// `service` is one entry of scripts/system/services.py's list.
 Rectangle {
     id: row
@@ -19,35 +22,36 @@ Rectangle {
     /// "user" or "system": what "automatically" means (login or boot).
     property string scope: "user"
     property bool expanded: false
-    /// The operation waiting for "are you sure?" ("stop" | "disable"), or "".
-    property string confirming: ""
     /// This service's log while it's shown, else "".
     property string logText: ""
     property bool busy: false
 
     signal toggleExpanded()
-    /// start | stop | restart | enable | disable | remove | log | hidelog |
-    /// confirm (yes to `confirming`) | cancel
+    /// start | stop | restart | enable | disable | remove | log | hidelog
     signal action(string operation)
 
     readonly property bool failed: service.state === "failed"
     readonly property bool canAutostart: service.enabled === "enabled" || service.enabled === "disabled"
     readonly property bool autostarts: service.enabled === "enabled"
     readonly property string when: scope === "user" ? "when you log in" : "when the computer starts"
+    readonly property string nextStart: scope === "user" ? "at next login" : "when the computer next starts"
+    readonly property bool essential: service.essential === true
 
-    function statusText() {
-        if (failed) return "Failed";
+    /// The collapsed row's one line: now, then what happens next time.
+    function summaryText() {
+        if (service.transient) return service.running ? "Running (started by an app)" : "Stopped (it was started by an app)";
+        if (failed) return autostarts ? "Stopped with an error (will try again " + nextStart + ")" : "Stopped with an error";
         if (service.state === "activating" || service.state === "reloading") return "Starting…";
-        if (service.running && service.sub === "exited") return "Done (it ran its job)";
-        if (service.running) return "Running";
-        return "Stopped";
-    }
-    function autostartText() {
-        if (service.transient) return "Started by an app";
-        if (service.enabled === "enabled") return "Starts automatically";
-        if (service.enabled === "disabled") return "Doesn't start automatically";
+        if (service.running && service.sub === "exited")
+            return autostarts ? "Done: it ran its job (runs again " + nextStart + ")" : "Done: it ran its job";
+        if (service.running) {
+            if (autostarts) return "Running, and starts automatically";
+            return service.enabled === "disabled" ? "Running now (won't start " + nextStart + ")" : "Running";
+        }
+        if (autostarts) return "Not running now (will start " + nextStart + ")";
+        if (service.enabled === "disabled") return "Not running (doesn't start by itself)";
         // static, indirect, generated, alias: started by something else.
-        return "Started when needed";
+        return "Not running (starts when something needs it)";
     }
 
     width: parent ? parent.width : 400
@@ -74,7 +78,7 @@ Rectangle {
             Rectangle {
                 Layout.preferredWidth: 9
                 Layout.preferredHeight: 9
-                radius: 4.5
+                radius: Services.Ui.pillRadius(height)
                 color: row.failed ? Services.Colors.red
                     : row.service.sub === "running" ? Services.Colors.green
                     : row.service.running ? Services.Colors.accent : Services.Colors.color8
@@ -88,6 +92,7 @@ Rectangle {
                     Components.StyledText {
                         Layout.fillWidth: true
                         text: row.service.name ?? ""
+                        font.family: Services.Ui.uiFont
                         font.pixelSize: Services.Ui.textBody
                         font.bold: true
                         elide: Text.ElideRight
@@ -96,19 +101,23 @@ Rectangle {
                         visible: row.service.essential === true
                         text: "Needed by your session"
                         color: Services.Colors.yellow
+                        font.family: Services.Ui.uiFont
                         font.pixelSize: Services.Ui.textCaption
                     }
                     Components.StyledText {
                         visible: row.service.created === true
                         text: "Made here"
                         color: Services.Colors.accent
+                        font.family: Services.Ui.uiFont
                         font.pixelSize: Services.Ui.textCaption
                     }
                 }
                 Components.StyledText {
                     Layout.fillWidth: true
-                    text: row.statusText() + "  ·  " + row.autostartText()
+                    objectName: "summary"
+                    text: row.summaryText()
                     color: row.failed ? Services.Colors.red : Services.Colors.surfaceVariantText
+                    font.family: Services.Ui.uiFont
                     font.pixelSize: Services.Ui.textCaption
                     elide: Text.ElideRight
                 }
@@ -140,6 +149,7 @@ Rectangle {
                 Layout.fillWidth: true
                 text: row.service.about || "No description for this one. Its name is " + row.service.unit + "."
                 wrapMode: Text.WordWrap
+                font.family: Services.Ui.uiFont
                 font.pixelSize: Services.Ui.textSmall
             }
             Components.StyledText {
@@ -147,6 +157,7 @@ Rectangle {
                 visible: row.service.essential === true
                 text: "Your session relies on this. Stopping it can cut sound, network, login or other basics until you restart."
                 color: Services.Colors.yellow
+                font.family: Services.Ui.uiFont
                 wrapMode: Text.WordWrap
                 font.pixelSize: Services.Ui.textCaption
             }
@@ -155,6 +166,7 @@ Rectangle {
                 visible: row.failed
                 text: "It stopped with an error. \"Show log\" shows its last messages, which usually say why."
                 color: Services.Colors.red
+                font.family: Services.Ui.uiFont
                 wrapMode: Text.WordWrap
                 font.pixelSize: Services.Ui.textCaption
             }
@@ -165,49 +177,22 @@ Rectangle {
                 label: "Start automatically"
                 description: "Starts " + row.when + "." + (row.scope === "system" ? " Changing this asks for your password." : "")
                 checked: row.autostarts
-                onToggled: on => row.action(on ? "enable" : "disable")
-            }
-
-            // "Are you sure?" for essential services.
-            Rectangle {
-                Layout.fillWidth: true
-                visible: row.confirming !== ""
-                implicitHeight: confirmBody.implicitHeight + 20
-                radius: Services.Ui.radiusSm
-                color: "transparent"
-                border.color: Services.Colors.yellow
-                border.width: 1
-                Column {
-                    id: confirmBody
-                    x: 10
-                    y: 10
-                    width: parent.width - 20
-                    spacing: 8
-                    Components.StyledText {
-                        width: parent.width
-                        text: row.confirming === "stop"
-                            ? "Stop " + row.service.name + "? Things that depend on it stop working until it's started again or you restart."
-                            : "Stop " + row.service.name + " from starting " + row.when + "? Things that depend on it won't work next time."
-                        wrapMode: Text.WordWrap
-                        font.pixelSize: Services.Ui.textSmall
-                    }
-                    Row {
-                        spacing: 8
-                        Components.TextButton {
-                            text: row.confirming === "stop" ? "Stop it" : "Turn it off"
-                            buttonHeight: 28
-                            hoverColor: Services.Colors.red
-                            enabled: !row.busy
-                            onClicked: row.action("confirm")
-                        }
-                        Components.TextButton {
-                            text: "Keep it"
-                            buttonHeight: 28
-                            fontBold: true
-                            onClicked: row.action("cancel")
-                        }
-                    }
+                onToggled: on => {
+                    if (!on && row.essential)
+                        disableConfirm.arm();
+                    else
+                        row.action(on ? "enable" : "disable");
                 }
+            }
+            // Asked by the switch above, so it only shows while asking.
+            Components.ConfirmButton {
+                id: disableConfirm
+                visible: armed
+                text: "Turn it off"
+                question: "Stop " + row.service.name + " from starting " + row.when + "? Things that depend on it won't work next time."
+                keepText: "Keep it"
+                enabled: !row.busy
+                onConfirmed: row.action("disable")
             }
 
             Flow {
@@ -216,6 +201,7 @@ Rectangle {
                 Components.TextButton {
                     visible: !row.service.running
                     text: "Start"
+                    fontFamily: Services.Ui.uiFont
                     buttonHeight: 28
                     fontBold: true
                     enabled: !row.busy
@@ -224,30 +210,42 @@ Rectangle {
                 Components.TextButton {
                     visible: row.service.running === true
                     text: "Restart"
+                    fontFamily: Services.Ui.uiFont
                     buttonHeight: 28
                     enabled: !row.busy
                     onClicked: row.action("restart")
                 }
                 Components.TextButton {
-                    visible: row.service.running === true
+                    visible: row.service.running === true && !row.essential
                     text: "Stop"
+                    fontFamily: Services.Ui.uiFont
                     buttonHeight: 28
                     enabled: !row.busy
                     onClicked: row.action("stop")
                 }
+                Components.ConfirmButton {
+                    visible: row.service.running === true && row.essential
+                    text: "Stop"
+                    question: "Stop " + row.service.name + "? Things that depend on it stop working until it's started again or you restart."
+                    confirmText: "Stop it"
+                    keepText: "Keep it"
+                    enabled: !row.busy
+                    onConfirmed: row.action("stop")
+                }
                 Components.TextButton {
                     text: row.logText ? "Hide log" : "Show log"
+                    fontFamily: Services.Ui.uiFont
                     buttonHeight: 28
                     enabled: !row.busy
                     onClicked: row.action(row.logText ? "hidelog" : "log")
                 }
-                Components.TextButton {
+                Components.ConfirmButton {
                     visible: row.service.created === true
                     text: "Remove"
-                    buttonHeight: 28
-                    hoverColor: Services.Colors.red
+                    question: "Remove " + row.service.name + "?"
+                    keepText: "Keep it"
                     enabled: !row.busy
-                    onClicked: row.action("remove")
+                    onConfirmed: row.action("remove")
                 }
             }
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # theme-hook: GTK apps
+# GTK apps such as Files, GIMP and Thunar.
 # GTK 3 recolours live through a generated X11ThemeA/B theme and xsettingsd; GTK 4 and libadwaita apps pick up ~/.config/gtk-4.0/gtk.css when they start.
 set -euo pipefail
 source "$(dirname "$(readlink -f "$0")")/../hook-lib.sh"

@@ -104,6 +104,20 @@ QtObject {
     function withAlpha(c, a) { return Qt.rgba(c.r, c.g, c.b, a); }
     function accentAlpha(a) { return Qt.rgba(accent.r, accent.g, accent.b, a); }
 
+    /// WCAG relative luminance and contrast ratio (1–21).
+    function luminance(c) {
+        const lin = v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+    }
+    function contrast(a, b) {
+        const la = luminance(a), lb = luminance(b);
+        return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+    }
+    /// Text colour for a solid `fill`: foreground, or background when that reads better.
+    function textOn(fill) {
+        return contrast(foreground, fill) >= contrast(background, fill) ? foreground : background;
+    }
+
     /// Status color for a value at ascending thresholds:
     /// value < t1 → green, < t2 → yellow, < t3 → orange, else red.
     function threshold(value, t1, t2, t3) {

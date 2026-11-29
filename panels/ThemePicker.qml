@@ -21,6 +21,17 @@ Components.OverlayPanel {
 
     // ─── Theme creator state ───
     property bool creatingTheme: false
+    // Vim mode: the new-theme form (ThemeBuilder) has no NORMAL, its fields
+    // type straight away, so the mode is INSERT while it's open. Closing it
+    // gives the keys back to the search field (and with them the vim keys).
+    onCreatingThemeChanged: {
+        if (creatingTheme) {
+            Services.KeyMode.enterInsert(picker);
+        } else {
+            Services.KeyMode.leaveInsert(picker);
+            if (isOpen) themesView.focusView();
+        }
+    }
     property string newThemeName: ""
     property var newPalette: ({})
     property int activeSlotIndex: 0
@@ -36,6 +47,11 @@ Components.OverlayPanel {
         { key: "mauve",   label: "Purple",     def: "#d4bfff" },
         { key: "cyan",    label: "Cyan",       def: "#95e6cb" }
     ]
+
+    // Vim mode (components/VimKeys.qml): the grid lives in ThemesView.
+    function vimStep(dx, dy) { themesView.vimStep(dx, dy); }
+    function vimEdge(dir) { themesView.vimEdge(dir); }
+    function vimHalfPage(dir) { themesView.vimHalfPage(dir); }
 
     function openCreateTheme() {
         let pal = {};
@@ -65,8 +81,8 @@ Components.OverlayPanel {
 
     Components.OverlaySurface {
         anchors.centerIn: parent
-        width: Math.min(940, (Services.I3.focusedScreen?.width ?? 1280) - 32)
-        height: Math.min(660, (Services.I3.focusedScreen?.height ?? 900) - Services.Settings.barFor(Services.I3.focusedScreen?.name ?? "").height - 32)
+        width: Math.min(940, (Services.Wm.focusedScreen?.width ?? 1280) - 32)
+        height: Math.min(660, (Services.Wm.focusedScreen?.height ?? 900) - Services.Settings.barFor(Services.Wm.focusedScreen?.name ?? "").height - 32)
         opacity: picker.contentOpacity
 
         Appearance.ThemesView {

@@ -25,8 +25,6 @@ ListView {
         height: 42
         radius: Services.Ui.radiusMd
         selected: index === panel.selectedIndex
-        selectedColor: Services.Ui.menuSelectionColor
-        hoverColor: Services.Ui.menuHoverColor
         clickRightMargin: 42
         onClicked: {
             panel.selectedIndex = index;
