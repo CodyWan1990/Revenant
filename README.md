@@ -27,7 +27,7 @@ rofi:
 > as is: read what a script does before you run it, especially the installer,
 > which uses `sudo`. Bug reports and fixes are welcome.
 
-![Settings → Themes & wallpapers: presets, colour theme and wallpapers](docs/screenshots/settings.jpg)
+![Settings → Themes & wallpapers: the current look, and every colour theme as a preview card](docs/screenshots/settings.jpg)
 
 | | |
 |---|---|

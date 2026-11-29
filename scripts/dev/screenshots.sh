@@ -6,7 +6,7 @@
 # your desktop while it runs (about 20 s).
 #
 # Usage: screenshots.sh [theme-slug]          default: tokyonight
-# Needs: Xephyr, i3, qs, maim, ImageMagick (magick), xwallpaper.
+# Needs: Xephyr, i3, qs, maim, ImageMagick (magick), xwallpaper; xdotool (optional, hides the pointer).
 set -euo pipefail
 
 shell_root() { local d; d=$(cd "$(dirname "$(readlink -f "$0")")" && pwd); while [[ ! -e $d/shell.qml && $d != / ]]; do d=$(dirname "$d"); done; printf '%s\n' "$d"; }
@@ -104,6 +104,8 @@ env=(env -u I3SOCK -u SWAYSOCK HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_
 Xephyr ":$d" -screen ${w}x${h} -br -ac -noreset >/dev/null 2>&1 &
 pids+=($!)
 for _ in $(seq 50); do [[ -e /tmp/.X11-unix/X$d ]] && break; sleep 0.1; done
+# Park the nested display's pointer in a corner so it isn't in the shots.
+DISPLAY=":$d" xdotool mousemove $((w - 1)) $((h - 1)) 2>/dev/null || true
 setsid "${env[@]}" i3 -c "$box/i3.config" >/dev/null 2>&1 &
 pids+=($!)
 sleep 1.5
@@ -124,7 +126,7 @@ mkdir -p "$out"
 shot desktop 1
 ipc launcher;                 shot launcher
 ipc launcher;                 sleep 0.5
-ipc settingsPage presets;     shot settings 2
+ipc settingsPage colours;     shot settings 2
 for s in desktop launcher settings; do
     crop=()
     # The Settings page ends on the wallpaper folder field, which shows this

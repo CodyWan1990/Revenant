@@ -62,6 +62,16 @@ GridView {
             return;
         selectedIndex = Math.max(0, Math.min(count - 1, index));
         positionViewAtIndex(selectedIndex, GridView.Contain);
+        // Whole rows: Contain can stop mid-row and leave the top row cut in
+        // half; scroll on to the next row boundary while the cell stays in view.
+        const offset = contentY - originY;
+        const cut = offset % cellHeight;
+        if (cut > 0.5) {
+            const snapped = Math.min(offset - cut + cellHeight, Math.max(0, contentHeight - height));
+            const rowTop = Math.floor(selectedIndex / columns) * cellHeight;
+            if (rowTop >= snapped && rowTop + cellHeight <= snapped + height)
+                contentY = originY + snapped;
+        }
     }
 
     /// Is cell `index` wholly inside the view?
