@@ -81,7 +81,7 @@ Tested on minimal installs of Debian 13, Arch and Fedora 45, and on Ubuntu 26.10
 3. **Get Revenant and run the installer:**
 
    ```sh
-   git clone @REPO_URL@ ~/Projects/revenant
+   git clone https://github.com/CodyWan1990/Revenant.git ~/Projects/revenant
    cd ~/Projects/revenant
    ./install.sh --dry-run    # optional: see what it would do, changing nothing
    ./install.sh
@@ -179,7 +179,7 @@ Then choose one:
 #### With the installer
 
 ```sh
-git clone @REPO_URL@ ~/Projects/revenant
+git clone https://github.com/CodyWan1990/Revenant.git ~/Projects/revenant
 cd ~/Projects/revenant
 ./install.sh --no-packages --dry-run   # see what it would change
 ./install.sh --no-packages             # install the packages yourself (below)
@@ -208,7 +208,7 @@ Then log out and back in. Or, to stay logged in: restart i3 in place
 #### By hand
 
 ```sh
-git clone @REPO_URL@ ~/.config/quickshell/revenant
+git clone https://github.com/CodyWan1990/Revenant.git ~/.config/quickshell/revenant
 ```
 
 The directory name matters: panel window titles, runtime files and the config
