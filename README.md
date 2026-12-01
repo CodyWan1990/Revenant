@@ -85,6 +85,12 @@ up packages, i3 and login defaults. Add `--no-packages` to **both** installer
 commands if you manage [dependencies](#packages) yourself: it skips package
 transactions, optional downloads/builds and all installer `sudo` calls.
 
+On Debian 13 (`trixie`), fresh package setup can offer to add the official
+Backports source if needed for Quickshell 0.3+. The preview shows the permanent
+APT source before any change. Adding it requires typing exact uppercase `YES`
+in a terminal, even with `--yes`. See [Debian 13 Backports](docs/installer.md#debian-13-backports)
+for how the installer handles existing sources, packages and removal.
+
 Review the [installer guide](docs/installer.md) for approvals, backup paths
 and recovery. The installer doesn't restart i3 or Quickshell, set up services
 itself, or apply a theme. Finish any manual login/service setup, then log
@@ -146,7 +152,7 @@ and more (sound, fonts, icons, kitty, qt5ct/qt6ct, xsettingsd).
 
 | | Packages |
 |---|---|
-| Debian / Ubuntu | `quickshell` (Debian 13: from `trixie-backports`), `i3 xclip xdotool maim imagemagick xwallpaper jq x11-xserver-utils libnotify-bin xdg-utils network-manager pipewire-pulse python3-xlib python3-gi fonts-noto-color-emoji qml6-module-qt-labs-folderlistmodel qml6-module-qtquick-effects` |
+| Debian / Ubuntu | `quickshell` (Debian 13: [`quickshell/trixie-backports` if needed](docs/installer.md#debian-13-backports)), `i3 xclip xdotool maim imagemagick xwallpaper jq x11-xserver-utils libnotify-bin xdg-utils network-manager pipewire-pulse python3-xlib python3-gi fonts-noto-color-emoji qml6-module-qt-labs-folderlistmodel qml6-module-qtquick-effects` |
 | Arch | `quickshell i3-wm xclip xdotool maim imagemagick xwallpaper jq xorg-xset xorg-xrandr libnotify xdg-utils networkmanager pipewire-pulse python-xlib python-gobject noto-fonts-emoji` |
 | Fedora | `quickshell` (if your Fedora package is below 0.3, see [repository options](docs/installer.md#packages-and-system-changes)), `i3 xclip xdotool maim ImageMagick jq xset xrandr libnotify xdg-utils NetworkManager pipewire-pulseaudio python3-xlib python3-gobject google-noto-color-emoji-fonts`; xwallpaper isn't packaged, so build it from its [release](https://github.com/stoeckmann/xwallpaper/releases) |
 

@@ -1,5 +1,6 @@
 import errno
 import fcntl
+import hashlib
 import importlib.util
 import json
 import os
@@ -110,6 +111,295 @@ esac''')
         return {'REVENANT_OS_RELEASE': str(release), 'REVENANT_SYSTEM_ROOT': str(sysroot),
                 'TMPDIR': str(self.root)}
 
+    def backports_env(self):
+        env = self.package_env('debian')
+        apt = self.root / 'apt'
+        parts = apt / 'sources.list.d'
+        parts.mkdir(parents=True)
+        lists = self.root / 'apt-lists'
+        lists.mkdir()
+        self.fake('apt-config', '''[ "$*" = 'shell parts Dir::Etc::sourceparts/d' ] || exit 91
+printf "parts='/etc/apt/sources.list.d/'\\n"''')
+        real_apt = shutil.which('apt-get', path='/usr/bin:/bin')
+        if real_apt is None:
+            self.skipTest('APT required for source lookup fixture')
+        self.fake('apt-get', f'''[ "$1" = indextargets ] || exit 91
+exec {real_apt} -o "Dir::Etc=$APT_FIXTURE" -o "Dir::State::lists=$APT_LISTS" \\
+    -o "Dir::Cache::pkgcache=$APT_FIXTURE/pkgcache.bin" \\
+    -o "Dir::Cache::srcpkgcache=$APT_FIXTURE/srcpkgcache.bin" "$@"''')
+        self.fake('apt-cache', '''for p do :; done
+case "$p" in
+quickshell) echo '  Candidate: (none)';;
+*) echo '  Candidate: 1.0';;
+esac''')
+        self.fake('dpkg', '''case "$1" in
+--compare-versions|--print-architecture) exec /usr/bin/dpkg "$@";;
+*) exit 1;;
+esac''')
+        self.fake('qs', '''case "$1" in
+--version) if [ -f "$QS_INSTALLED" ]; then echo 'Quickshell 0.3.0'; else echo 'Quickshell 0.2.1'; fi;;
+list) echo '[]';;
+*) exit 91;;
+esac''')
+        self.fake('sudo', '''printf 'sudo %s %s\\n' "$1" "$2" >> "$LOG"
+case "$1 $2" in
+'/bin/sh -c')
+    [ "$5" = /etc/apt/sources.list.d/revenant-trixie-backports.sources ] || exit 91
+    if [ "${RACE_SOURCE:-0}" = 1 ]; then ln -s "$RACE_TARGET" "$APT_FIXTURE/sources.list.d/${5##*/}"; fi
+    /bin/sh -c "$3" "$4" "$APT_FIXTURE/sources.list.d/${5##*/}" "$6";;
+'apt-get update')
+    [ "$*" = 'apt-get update -q -o APT::Update::Error-Mode=any' ] || exit 91
+    [ "${FAIL_REFRESH:-0}" != 1 ] && touch "$REFRESHED";;
+'apt-get install')
+    shift 2
+    printf 'install %s\\n' "$*" >> "$LOG"
+    case "$*" in
+       *' quickshell/trixie-backports')
+           [ "${FAIL_INSTALL:-0}" != 1 ] && [ -f "$REFRESHED" ] && touch "$QS_INSTALLED";;
+       *) :;;
+    esac;;
+*) exit 91;;
+esac''')
+        env |= {'APT_FIXTURE': str(apt), 'APT_LISTS': str(lists),
+                'REFRESHED': str(self.root / 'refreshed'), 'QS_INSTALLED': str(self.root / 'qs-installed')}
+        return env, parts / 'revenant-trixie-backports.sources'
+
+    def test_debian_backports_literal_yes_installs_separately(self):
+        env, source = self.backports_env()
+        code, out = self.terminal('--fresh', '--yes', env=env, reply=['YES', 'n'])
+        self.assertEqual(code, 0, out)
+        prompt = out.index('Type YES to enable Debian Backports: ')
+        for detail in ('Quickshell 0.3 or later', 'permanent APT source', 'https://deb.debian.org/debian',
+                       '/etc/apt/sources.list.d/revenant-trixie-backports.sources', 'apt-get update',
+                       'apt-get install -y -q --no-remove quickshell/trixie-backports'):
+            self.assertIn(detail, out[:prompt])
+        self.assertEqual(source.read_text(), 'Types: deb\nURIs: https://deb.debian.org/debian\n'
+                         'Suites: trixie-backports\nComponents: main\n'
+                         'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg\n')
+        self.assertEqual(source.stat().st_mode & 0o777, 0o644)
+        calls = self.log.read_text().splitlines()
+        targeted, ordinary = [line for line in calls if line.startswith('install ')]
+        self.assertEqual(targeted, 'install -y -q --no-remove quickshell/trixie-backports')
+        for call in calls:
+            self.assertNotRegex(call, r' -t |--target-release|Default-Release|apt-get (dist-)?upgrade')
+        self.assertIn(' i3 ', ordinary)
+        self.assertNotIn('trixie-backports', ordinary)
+        self.assertNotIn('quickshell', ordinary)
+        self.assertIn('Quickshell 0.3.0 is installed.', out)
+
+    def test_debian_backports_yes_does_not_approve_general_packages(self):
+        env, _ = self.backports_env()
+        code, out = self.terminal('--fresh', env=env, reply=['y', 'YES', 'n', 'n', 'n', 'n'])
+        self.assertEqual(code, 0, out)
+        self.assertIn('skip: package transaction not approved', out)
+        installs = [line for line in self.log.read_text().splitlines() if line.startswith('install ')]
+        self.assertEqual(installs, ['install -y -q --no-remove quickshell/trixie-backports'])
+
+    def test_debian_backports_rejects_nonliteral_yes_even_with_yes_flag(self):
+        env, source = self.backports_env()
+        for reply in ('yes', 'YeS', 'y', '', ' YES', 'YES ', 'YES please', 'Y\0ES'):
+            with self.subTest(reply=reply):
+                code, out = self.terminal('--fresh', '--yes', env=env, reply=[reply, 'n'])
+                self.assertEqual(code, 1, out)
+                self.assertIn('Debian Backports was not confirmed', out)
+                self.assertIn('not ready to run', out)
+                self.assertFalse(source.exists(), out)
+                self.assertFalse(Path(env['REFRESHED']).exists(), out)
+                self.assertFalse(Path(env['QS_INSTALLED']).exists(), out)
+        calls = self.log.read_text().splitlines()
+        self.assertFalse(any('trixie-backports' in call or call == 'sudo /bin/sh -c' for call in calls), calls)
+
+    def test_debian_backports_requires_tty_even_with_yes_flag(self):
+        env, source = self.backports_env()
+        code, out = self.install('--fresh', '--yes', env=env)
+        self.assertEqual(code, 1, out)
+        self.assertIn('requires an interactive terminal and literal YES', out)
+        self.assertNotIn('Type YES to enable', out)
+        self.assertIn('not ready to run', out)
+        self.assertFalse(source.exists(), out)
+        self.assertFalse(Path(env['REFRESHED']).exists(), out)
+
+    def test_debian_backports_preview_describes_but_never_prompts_or_writes(self):
+        env, source = self.backports_env()
+        code, out = self.terminal('--fresh', '--yes', '--dry-run', env=env)
+        self.assertEqual(code, 0, out)
+        self.assertIn(str(source.name), out)
+        self.assertIn('creating the source requires typing YES', out)
+        self.assertNotIn('Type YES to enable', out)
+        self.assertFalse(list(source.parent.iterdir()), out)
+        self.assertFalse(list(source.parent.parent.glob('*pkgcache.bin')), out)
+        self.assertFalse(self.log.exists(), out)
+
+    def test_debian_backports_package_stage_is_not_used_in_default_or_no_packages_modes(self):
+        env, source = self.backports_env()
+        for args in (('--yes',), ('--fresh', '--no-packages', '--yes')):
+            with self.subTest(args=args):
+                _, out = self.install(*args, env=env)
+                self.assertNotIn('Packages\n', out)
+                self.assertNotIn(source.name, out)
+        self.assertFalse(list(source.parent.iterdir()))
+        self.assertFalse(any(line.startswith('sudo ') for line in self.log.read_text().splitlines()))
+
+    def test_debian_backports_existing_unfetched_sources_are_kept(self):
+        env, source = self.backports_env()
+        apt = source.parent.parent
+        deb822 = ('Types: deb\nURIs: https://example.invalid/debian\n'
+                  'Suites: trixie\n trixie-backports\nComponents: main\n')
+        legacy = 'deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://example.invalid/debian trixie-backports main\n'
+        for config, text in ((source.parent / 'mirror.sources', deb822), (apt / 'sources.list', legacy)):
+            with self.subTest(config=config):
+                config.write_text(text)
+                code, out = self.terminal('--fresh', '--yes', env=env, reply='n')
+                self.assertEqual(code, 0, out)
+                self.assertNotIn('Type YES to enable', out)
+                self.assertIn('keep: existing Debian Backports source', out)
+                self.assertTrue(Path(env['REFRESHED']).exists(), out)
+                self.assertIn('Quickshell 0.3.0 is installed.', out)
+                self.assertEqual(config.read_text(), text)
+                self.assertFalse(source.exists(), out)
+                config.unlink()
+                Path(env['QS_INSTALLED']).unlink()
+                Path(env['REFRESHED']).unlink()
+
+    def cache_backports_alias(self, env, codename):
+        arch = subprocess.check_output(['/usr/bin/dpkg', '--print-architecture'], text=True).strip()
+        lists = Path(env['APT_LISTS'])
+        prefix = 'example.invalid_debian_dists_oldstable-backports'
+        packages = f'Package: fixture-package\nVersion: 1\nArchitecture: {arch}\n\n'.encode()
+        (lists / f'{prefix}_main_binary-{arch}_Packages').write_bytes(packages)
+        (lists / f'{prefix}_Release').write_text(
+            f'Origin: Debian\nLabel: Debian Backports\nSuite: oldstable-backports\nCodename: {codename}\n'
+            f'Architectures: {arch}\nComponents: main\nSHA256:\n'
+            f' {hashlib.sha256(packages).hexdigest()} {len(packages)} main/binary-{arch}/Packages\n')
+        # Verify that real APT reads this alias and its codename from our cache.
+        result = subprocess.check_output(['apt-get', 'indextargets', '-o', 'Dir::Cache::pkgcache=',
+                                          '-o', 'Dir::Cache::srcpkgcache=', '--format', '$(RELEASE) $(CODENAME)',
+                                          'Created-By: Packages'], env=self.env | env, text=True)
+        self.assertIn(f'oldstable-backports {codename}', result.splitlines())
+
+    def check_backports_alias_needs_consent(self, codename):
+        env, source = self.backports_env()
+        alias = source.with_name('alias.list')
+        text = 'deb https://example.invalid/debian oldstable-backports main\n'
+        alias.write_text(text)
+        if codename:
+            self.cache_backports_alias(env, codename)
+        code, out = self.terminal('--fresh', '--yes', env=env, reply=['no', 'n'])
+        self.assertIn('Type YES to enable Debian Backports', out)
+        self.assertEqual(code, 1, out)
+        self.assertIn('Debian Backports was not confirmed', out)
+        self.assertNotIn('keep: existing Debian Backports source', out)
+        self.assertFalse(source.exists(), out)
+        self.assertFalse(Path(env['REFRESHED']).exists(), out)
+        self.assertFalse(Path(env['QS_INSTALLED']).exists(), out)
+        self.assertFalse(list(source.parent.parent.glob('*pkgcache.bin')), out)
+        self.assertEqual(alias.read_text(), text)
+        code, out = self.terminal('--fresh', '--yes', env=env, reply=['YES', 'n'])
+        self.assertEqual(code, 0, out)
+        self.assertIn('Suites: trixie-backports\n', source.read_text())
+        self.assertEqual(alias.read_text(), text)
+        self.assertIn('install -y -q --no-remove quickshell/trixie-backports', self.log.read_text().splitlines())
+
+    def test_debian_backports_unverified_alias_requires_literal_yes(self):
+        self.check_backports_alias_needs_consent(None)
+
+    def test_debian_backports_bookworm_alias_requires_literal_yes(self):
+        self.check_backports_alias_needs_consent('bookworm-backports')
+
+    def test_debian_backports_alias_with_cached_trixie_codename_is_reused(self):
+        env, source = self.backports_env()
+        alias = source.with_name('alias.list')
+        text = 'deb https://example.invalid/debian oldstable-backports main\n'
+        alias.write_text(text)
+        self.cache_backports_alias(env, 'trixie-backports')
+        code, out = self.terminal('--fresh', '--yes', env=env, reply='n')
+        self.assertEqual(code, 0, out)
+        self.assertIn('keep: existing Debian Backports source', out)
+        self.assertNotIn('Type YES to enable', out)
+        self.assertFalse(source.exists(), out)
+        self.assertEqual(alias.read_text(), text)
+        self.assertIn('install -y -q --no-remove quickshell/trixie-backports', self.log.read_text().splitlines())
+
+    def test_debian_backports_does_not_treat_inactive_references_as_enabled(self):
+        env, source = self.backports_env()
+        apt = source.parent.parent
+        entries = {
+            apt / 'sources.list': '# deb https://deb.debian.org/debian trixie-backports main\n',
+            source.parent / 'ignored.sources.bak': ('Types: deb\nURIs: https://deb.debian.org/debian\n'
+                                                    'Suites: trixie-backports\nComponents: main\n'),
+        }
+        entries[source.parent / 'disabled.sources'] = entries[source.parent / 'ignored.sources.bak'] + 'Enabled: no\n'
+        for path, text in entries.items():
+            path.write_text(text)
+        code, out = self.terminal('--fresh', '--yes', env=env, reply=['YES', 'n'])
+        self.assertEqual(code, 0, out)
+        self.assertIn('Type YES to enable Debian Backports', out)
+        self.assertTrue(source.is_file(), out)
+        for path, text in entries.items():
+            self.assertEqual(path.read_text(), text)
+
+    def test_debian_backports_refresh_failure_stops_install_and_reports_retained_source(self):
+        env, source = self.backports_env()
+        code, out = self.terminal('--fresh', '--yes', env=env | {'FAIL_REFRESH': '1'}, reply='YES')
+        self.assertEqual(code, 1, out)
+        self.assertIn('APT index refresh failed; package installation was not attempted', out)
+        self.assertIn('The new source remains', out)
+        self.assertIn('not ready to run', out)
+        self.assertTrue(source.is_file(), out)
+        self.assertIn('sudo apt-get update', self.log.read_text())
+        self.assertNotIn('sudo apt-get install', self.log.read_text())
+        self.assertFalse(Path(env['QS_INSTALLED']).exists(), out)
+
+    def test_debian_backports_contrib_mirror_still_requires_literal_yes(self):
+        env, source = self.backports_env()
+        text = 'deb https://example.invalid/debian trixie-backports contrib\n'
+        existing = source.parent.parent / 'sources.list'
+        existing.write_text(text)
+        code, out = self.terminal('--fresh', '--yes', env=env, reply=['YES', 'n'])
+        self.assertIn('Type YES to enable Debian Backports', out)
+        self.assertEqual(code, 0, out)
+        self.assertIn('Components: main\n', source.read_text())
+        self.assertEqual(existing.read_text(), text)
+        self.assertIn('install -y -q --no-remove quickshell/trixie-backports', self.log.read_text().splitlines())
+
+    def test_debian_backports_does_not_add_a_potentially_conflicting_binary_source(self):
+        env, source = self.backports_env()
+        native = subprocess.check_output(['/usr/bin/dpkg', '--print-architecture'], text=True).strip()
+        foreign = 'arm64' if native != 'arm64' else 'amd64'
+        uri = 'https://deb.debian.org/debian/'
+        suite = 'trixie-backports'
+        key = 'signed-by=/usr/share/keyrings/custom.gpg'
+        for text in (f'deb-src [{key}] {uri} {suite} main\n',
+                     f'deb [{key}] {uri} {suite} contrib\n',
+                     f'deb [arch={foreign}] {uri} {suite} main\n',
+                     f'deb [{key}] {uri} stable-backports main\n'):
+            with self.subTest(entry=text):
+                existing = source.with_name('existing.list')
+                existing.write_text(text)
+                code, out = self.terminal('--fresh', '--yes', env=env, reply='n')
+                self.assertIn(f'no verified trixie-backports main binary Packages index for {native}', out)
+                self.assertEqual(code, 1, out)
+                self.assertIn('configure Backports manually', out)
+                self.assertNotIn('Type YES to enable', out)
+                self.assertEqual(existing.read_text(), text)
+                self.assertFalse(source.exists(), out)
+                self.assertFalse(Path(env['REFRESHED']).exists(), out)
+                self.assertNotIn('sudo apt-get ', self.log.read_text())
+                self.assertIn('not ready to run', out)
+
+    def test_debian_backports_never_follows_or_overwrites_a_competing_source_path(self):
+        env, source = self.backports_env()
+        target = self.root / 'absent'
+        code, out = self.terminal('--fresh', '--yes', env=env | {'RACE_SOURCE': '1', 'RACE_TARGET': str(target)},
+                                  reply='YES')
+        self.assertEqual(code, 1, out)
+        self.assertIn('Could not create', out)
+        self.assertEqual(source.readlink(), target)
+        self.assertFalse(target.exists(), out)
+        self.assertEqual(list(source.parent.iterdir()), [source])
+        self.assertNotIn('sudo apt-get update', self.log.read_text())
+        self.assertNotIn('sudo apt-get install', self.log.read_text())
+
     def test_fresh_debian_preview_shows_commands_without_mutation(self):
         env = self.package_env('debian')
         code, out = self.install('--fresh', '-n', '-y', env=env)
@@ -117,12 +407,13 @@ esac''')
         self.assertIn('would run: sudo apt-get install', out)
         self.assertIn('would run: git clone', out)
         self.assertNotIn('would run: sudo apt-get update', out)
+        self.assertNotIn('trixie-backports', out)
         self.assertNotIn('lightdm-gtk-greeter', out)
         self.assertFalse(self.config.exists())
         self.assertFalse(self.log.exists(), out)
 
     def test_fresh_with_unavailable_quickshell_is_not_ready(self):
-        env = self.package_env('debian')
+        env = self.package_env('ubuntu')
         self.fake('apt-cache', "echo '  Candidate: (none)'")
         self.fake('qs', '[ "$1" != --version ] && [ "$1" = list ] && echo "[]"')
         for case, package_flags in (('no candidates', ()), ('manual', ('--no-packages',)), ('declined', ())):
@@ -774,7 +1065,8 @@ while [ ! -e "$RELEASE" ]; do sleep 0.02; done''')
                         if e.errno != errno.EIO:
                             raise
                         break
-                    if data.endswith(b'[y/N] ') or data.endswith(b'to replace the entire i3 directory: '):
+                    if data.endswith((b'[y/N] ', b'to replace the entire i3 directory: ',
+                                      b'Type YES to enable Debian Backports: ')):
                         answer = next(replies, None)
                         if answer is not None:
                             os.write(master, answer.encode() + b'\n')

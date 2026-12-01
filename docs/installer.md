@@ -8,7 +8,7 @@ Examples assume the default XDG paths. The installer targets `${XDG_CONFIG_HOME:
 
 - `--dry-run` (`-n`) never writes or prompts, even with `--yes`. It does not stage changes, run i3 validation, refresh repositories or download anything. Some offers depend on what is installed at apply time.
 - Prompts default to **no**. Without `--yes` (`-y`), eligible writes need approval with both stdin and stdout attached to a terminal. In a pipeline or redirected run without that, unapproved work is skipped; a successful exit can mean nothing changed.
-- `--yes` approves eligible changes, including the package transaction in `--fresh` mode. It does **not** approve an APT index refresh, LightDM inclusion, source builds, or appends to existing i3 or login files; each needs its own interactive `[y/N]`. Replacing a nonempty i3 tree needs the exact phrase `replace i3` in a terminal. Protected offers are skipped without a terminal, except explicit i3 replacement, which blocks.
+- `--yes` approves eligible changes, including the package transaction in `--fresh` mode. It does **not** approve adding the Debian Backports source, a standalone APT index refresh, LightDM inclusion, source builds, or appends to existing i3 or login files. Adding the source requires literal `YES`; the other offers need their own interactive `[y/N]`. Replacing a nonempty i3 tree needs the exact phrase `replace i3` in a terminal. Protected offers are skipped without a terminal, except explicit i3 replacement, which blocks.
 
 ## Exit statuses
 
@@ -24,11 +24,25 @@ A `0` does not mean every optional step ran. Some safety checks on optional inte
 ## Packages and system changes
 
 - Only `--fresh` enters the package stage. `--fresh --no-packages` skips the entire stage, not just the package-manager command. Apt and pacman filter against local metadata; DNF skips unavailable packages. If APT metadata is missing candidates, the installer can offer to refresh the configured indexes and recompute the list.
-- No repository is enabled by the installer. If Quickshell 0.3+ is unavailable, review [Debian backports](https://backports.debian.org/Instructions/) (trixie uses `trixie-backports`), the optional [Fedora COPR](https://copr.fedorainfracloud.org/coprs/errornointernet/quickshell/), or [Quickshell's manual installation options](https://quickshell.org). Repository opt-in, changes to repository priority and removal are yours to manage.
+- The only repository the installer can add is [Debian Backports on trixie](#debian-13-backports). Fedora COPR remains manual: if Quickshell 0.3+ is unavailable, review the optional [Fedora COPR](https://copr.fedorainfracloud.org/coprs/errornointernet/quickshell/) or [Quickshell's manual installation options](https://quickshell.org).
 - An Arch package transaction uses `pacman -Syu`, a repository sync and **full system upgrade**, not just a Revenant dependency install. If that's not what you want, decline or use `--no-packages` and provide the dependencies yourself.
 - When no display manager is detected, the installer can offer LightDM and a greeter separately. Package scripts can enable or start services even though the installer doesn't explicitly do so. If you intend to use LightDM, check the current display manager and boot target before configuring them. Enable Bluetooth or NetworkManager manually only if wanted; don't enable a second network manager.
 - The optional source builds use private scratch directories and execute upstream install rules with `sudo` under `/usr/local`. Clipmenu 7 (text history) needs Git, make and a working C toolchain with X11 build dependencies. If `xwallpaper` is still absent, its build needs network access, curl, jq, tar with xz support, a compiler, make and the upstream build libraries. Review what each build installs before approving it. Neither these installs nor system package changes are rolled back by restoring a Revenant backup; use the package manager's transaction history or the upstream installed-file list to undo them separately.
 - If the distro has no suitable `adw-gtk3` package, follow [upstream's manual instructions](https://github.com/lassekongo83/adw-gtk3). The installer doesn't unpack a theme archive into your home or run theme hooks. Apply the theme from Settings after login; see [what the hooks write](../README.md#theming).
+
+### Debian 13 Backports
+
+This best-effort option runs only in the `--fresh` package stage on Debian 13 (`trixie`). `--fresh --no-packages` and normal updates leave APT sources and packages alone. If `qs` is already 0.3 or later, the installer skips this step.
+
+The installer reuses an existing source only if it provides a `main` binary package index for the system's native architecture from `trixie-backports`. A moving alias such as `stable-backports` or `oldstable-backports` qualifies only if the installer can verify that it resolves to `trixie-backports`. Reuse leaves the source unchanged; `--yes` can approve the refresh and install. If no source qualifies but the current APT candidate is already 0.3 or later, the installer uses the normal package plan instead.
+
+A partial source (for example, `contrib` only) or an alias that can't be verified to resolve to `trixie-backports` does not qualify for reuse. On a different mirror, such an entry can still leave the installer needing to offer a new source, which requires literal `YES`. If adding the source could conflict with a detected entry at `deb.debian.org`, the installer directs you to configure Backports manually and leaves the existing source unchanged.
+
+If a new source is needed, the installer previews the permanent file `/etc/apt/sources.list.d/revenant-trixie-backports.sources` and its contents: official Debian `trixie-backports`, component `main`, signed with the Debian archive keyring. Creating it requires typing exactly uppercase `YES` and pressing Enter in an interactive terminal, even with `--yes`. A dry run only shows the plan; it does not prompt, write, refresh indexes or install packages. The installer won't overwrite an occupied source path or add the file under a custom APT source directory.
+
+After approval, the installer refreshes APT indexes (not a system upgrade) and explicitly requests only `quickshell/trixie-backports`. APT may also select necessary backported dependencies. For example, an isolated Debian 13 `amd64` APT index simulation selected backported `libcpptrace1` and kept `pipewire-pulse` on stable. The remaining package bundle uses normal APT policy and its usual approval; approving the new source does not approve that bundle.
+
+A source created by the installer stays enabled even if the refresh or install fails. To undo the opt-in, remove only that installer-created source with administrator privileges and refresh the configured APT indexes. This does not uninstall or downgrade anything; review APT's transaction history before undoing package changes separately. Restoring a Revenant backup does neither. See [Debian Backports instructions](https://backports.debian.org/Instructions/) for manual source management.
 
 ## i3 and login integration
 

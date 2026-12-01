@@ -160,6 +160,135 @@ if [[ $shell_kind == change ]] && (( ! dry )); then
     elif [[ ! -f $dest/shell.qml ]]; then summary 0; fi
 fi
 
+supported_quickshell() {
+    qs_version=$(qs --version 2>/dev/null | sed -nE '1s/^[Qq]uickshell v?([0-9]+(\.[0-9]+)+).*/\1/p') &&
+        [[ -n $qs_version && $(sort -V <<<"0.3"$'\n'"$qs_version" | sed -n 1p) == 0.3 ]]
+}
+
+backports_targets() {
+    # Unlike the default output, this includes configured but unfetched indexes.
+    # shellcheck disable=SC2016
+    LC_ALL=C apt-get indextargets --no-release-info -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= \
+        --format '$(RELEASE) $(IDENTIFIER) $(TARGET_OF) $(COMPONENT) $(ARCHITECTURE) $(REPO_URI)'
+}
+
+setup_trixie_quickshell() {
+    local targets cached_targets rechecked arch parts candidate file=/etc/apt/sources.list.d/revenant-trixie-backports.sources
+    local alias_suite='(stable|oldstable)-backports'
+    local suite='(trixie|stable|oldstable)-backports'
+    local source='Types: deb
+URIs: https://deb.debian.org/debian
+Suites: trixie-backports
+Components: main
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg'
+    local refresh=(sudo apt-get update -q -o APT::Update::Error-Mode=any)
+    local install_qs=("${mgr[@]}" quickshell/trixie-backports)
+    local create=0 reuse=0
+
+    if supported_quickshell; then
+        skip_apt_quickshell=1
+        return 0
+    fi
+    skip_apt_quickshell=1
+    if [[ -n ${APT_CONFIG:-} ]] || ! arch=$(dpkg --print-architecture) ||
+        [[ ! $arch =~ ^[a-z0-9][a-z0-9-]*$ ]] || ! targets=$(backports_targets); then
+        fail 'Cannot verify APT sources for Debian Backports; no repository or package changes were attempted'
+        return 1
+    fi
+    if grep -qE "^trixie-backports Packages deb main $arch " <<<"$targets"; then
+        reuse=1
+    elif grep -qE "^$alias_suite Packages deb main $arch " <<<"$targets"; then
+        # A configured suite alias is not evidence of the codename it serves.
+        # shellcheck disable=SC2016
+        if ! cached_targets=$(LC_ALL=C apt-get indextargets --release-info \
+            -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= \
+            --format '$(RELEASE) $(CODENAME)' \
+            'Identifier: Packages' 'Target-Of: deb' 'Component: main' "Architecture: $arch"); then
+            fail 'Cannot read cached APT release metadata for Debian Backports; no repository changes were attempted'
+            return 1
+        fi
+        if grep -qxE "$alias_suite trixie-backports" <<<"$cached_targets"; then
+            reuse=1
+        fi
+    fi
+    if (( reuse )); then
+        say 'keep: existing Debian Backports source for trixie-backports'
+    else
+        if ! candidate=$(LC_ALL=C apt-cache -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= policy quickshell |
+            sed -nE 's/^[[:space:]]*Candidate: ([^[:space:](]+)$/\1/p'); then
+            fail 'Cannot read APT package policy for Quickshell; no repository changes were attempted'
+            return 1
+        fi
+        if [[ -n $candidate ]] && dpkg --compare-versions "$candidate" ge 0.3; then
+            skip_apt_quickshell=0
+            say 'keep: configured APT sources already offer Quickshell 0.3 or later'
+            return 0
+        fi
+        # A second stanza for this mirror may conflict on Signed-By or duplicate targets.
+        if grep -qE "^$suite .* https?://deb\.debian\.org/debian/$" <<<"$targets"; then
+            fail "Existing Debian Backports at deb.debian.org has no verified trixie-backports main binary Packages index for $arch; configure Backports manually to avoid conflicting sources"
+            return 1
+        fi
+        if ! parts=$(apt-config shell parts Dir::Etc::sourceparts/d) ||
+            [[ $parts != "parts='/etc/apt/sources.list.d/'" || -e $file || -L $file ]]; then
+            fail "Cannot safely create $file (custom APT source directory or existing path); configure Backports manually"
+            return 1
+        fi
+        create=1
+        say 'warning: Debian 13 (trixie) detected. Revenant needs Quickshell 0.3 or later.'
+        say "This adds a permanent APT source at $file; Debian Backports is supported on a best-effort basis."
+        quote <<<"$source"
+    fi
+    say "plan: ${refresh[*]} (refresh indexes; does not upgrade installed packages)"
+    say "plan: ${install_qs[*]} (only Quickshell is explicitly requested from Backports; APT may need backported dependencies)"
+    if (( dry )); then
+        if (( create )); then say 'protected: creating the source requires typing YES in an interactive terminal'; fi
+        return 0
+    fi
+    if (( create )); then
+        if [[ ! -t 0 || ! -t 1 ]]; then
+            say 'skip: enabling Debian Backports requires an interactive terminal and literal YES (even with --yes)'
+            return 0
+        fi
+        printf '  Type YES to enable Debian Backports: '
+        # Read the exact terminal line; Bash read discards NUL bytes.
+        if ! python3 -I -c 'import os, sys; sys.exit(os.read(0, 4096) != b"YES\n")'; then
+            say 'skip: Debian Backports was not confirmed'
+            return 0
+        fi
+        if ! rechecked=$(backports_targets) || [[ $rechecked != "$targets" ]]; then
+            fail 'APT index targets changed or could not be rechecked after approval; retry fresh setup'
+            return 1
+        fi
+        # Publish a complete file atomically; ln -T never follows or replaces an existing target.
+        if ! run sudo /bin/sh -c '
+            set -eu
+            stage=$(mktemp -- "${1%/*}/.revenant-backports.XXXXXXXX")
+            trap '\''rm -f -- "$stage"'\'' EXIT
+            printf "%s\n" "$2" > "$stage"
+            chmod 0644 "$stage"
+            ln -T -- "$stage" "$1"
+        ' revenant-backports "$file" "$source"; then
+            fail "Could not create $file; APT refresh and Quickshell install were not attempted"
+            return 1
+        fi
+        say "applied: created $file"
+    elif ! ask 'Refresh APT indexes and install Quickshell from the configured Backports source?'; then
+        say 'skip: Backports Quickshell transaction not approved'
+        return 0
+    fi
+    if ! run "${refresh[@]}"; then
+        fail 'APT index refresh failed; package installation was not attempted'
+        if (( create )); then say "The new source remains at $file for inspection or retry."; fi
+        return 1
+    fi
+    apt_refreshed=1
+    if ! run "${install_qs[@]}"; then
+        fail 'Backports Quickshell install failed; check the APT output and your configured sources'
+        return 1
+    fi
+}
+
 # The package implementation is deliberately reachable only from --fresh.
 setup_packages=0
 quickshell_hint='See https://quickshell.org for manual installation.'
@@ -227,7 +356,7 @@ if (( setup_packages )); then
             xorg_pkgs=(xserver-xorg xinit) dm_pkgs=(lightdm lightdm-gtk-greeter)
             quickshell_hint="If your release has no Quickshell 0.3, see https://quickshell.org for manual installation."
             if [[ $ID == debian && $VERSION_CODENAME == trixie ]]; then
-                quickshell_hint='Debian trixie ships Quickshell 0.3 in backports. See https://backports.debian.org/Instructions/; after opting in, run sudo apt-get update and sudo apt-get install -t trixie-backports quickshell.'
+                quickshell_hint='Debian trixie ships Quickshell 0.3 in Backports. See https://backports.debian.org/Instructions/; after opting in, run sudo apt-get update and sudo apt-get install quickshell/trixie-backports.'
             fi ;;
         *" arch "*)
             fam=pacman
@@ -296,6 +425,7 @@ if (( setup_packages )); then
         pending=() missing=()
         local p candidate status
         for p in "${pkgs[@]}"; do
+            if (( skip_apt_quickshell )) && [[ $p == quickshell ]]; then continue; fi
             case $fam in
                 apt)
                     status=$(dpkg-query -W -f='${db:Status-Status}' "$p" 2>/dev/null) || status=''
@@ -312,15 +442,19 @@ if (( setup_packages )); then
             pending+=("$p")
         done
     }
-    tx_failed=0 tx_done=0
+    tx_failed=0 tx_done=0 skip_apt_quickshell=0 apt_refreshed=0
     if [[ -z $fam ]]; then
         warn "Unsupported distro ($ID): install dependencies manually (see README)."
     else
-        say 'keep: repository configuration; no backports or COPR is enabled by this installer'
+        if [[ $fam == apt && $ID == debian && $VERSION_CODENAME == trixie ]]; then
+            setup_trixie_quickshell || tx_failed=1
+        else
+            say 'keep: repository configuration; no repositories are enabled by this installer on this release'
+        fi
         package_plan
-        if (( ${#missing[@]} )); then
+        if (( ! tx_failed && ${#missing[@]} )); then
             say "not in local package metadata: ${missing[*]}"
-            if [[ $fam == apt ]]; then
+            if [[ $fam == apt && $apt_refreshed == 0 ]]; then
                 say 'optional: refresh the configured APT indexes, then recompute the install list'
                 if (( dry )); then
                     say 'protected: refresh needs separate approval; install preview below uses current indexes'
@@ -479,8 +613,7 @@ if (( fresh )); then
     if (( dry )); then
         say 'deferred: check qs --version when applying fresh setup (requires 0.3 or later)'
     else
-        if qs_version=$(qs --version 2>/dev/null | sed -nE '1s/^[Qq]uickshell v?([0-9]+(\.[0-9]+)+).*/\1/p') &&
-           [[ -n $qs_version && $(sort -V <<<"0.3"$'\n'"$qs_version" | sed -n 1p) == 0.3 ]]; then
+        if supported_quickshell; then
             ok "Quickshell $qs_version is installed."
         else
             quickshell_unverified=1
