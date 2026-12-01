@@ -132,8 +132,16 @@ fi
 # gsd-xsettings instead): seed it with the icons/cursor/font GNOME had, so
 # GTK apps outside GNOME keep them. Desktop Appearance manages icon and cursor choices.
 if [[ ! -f $XS ]] && command -v xsettingsd >/dev/null 2>&1; then
-    gs() { gsettings get org.gnome.desktop.interface "$1" 2>/dev/null | tr -d "'"; }
-    icons=$(gs icon-theme) cursor=$(gs cursor-theme) csize=$(gs cursor-size) font=$(gs font-name)
+    gs() {
+        local value
+        # A missing GSettings schema or key leaves the built-in default in use.
+        value=$(gsettings get org.gnome.desktop.interface "$1" 2>/dev/null) || return 0
+        printf '%s' "$value" | tr -d "'"
+    }
+    icons=$(gs icon-theme)
+    cursor=$(gs cursor-theme)
+    csize=$(gs cursor-size)
+    font=$(gs font-name)
     mkdir -p "${XS%/*}"
     cat > "$XS" <<EOF
 Net/ThemeName "$gtk_theme"

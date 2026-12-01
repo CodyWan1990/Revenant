@@ -9,8 +9,8 @@ usage() {
         '' \
         'Default: preview an update for a managed copy of this checkout.' \
         '--fresh       Guide first-time setup without resetting existing files.' \
-        '--i3-starter  Set up i3 only (or choose the starter during --fresh).' \
-        '--no-packages Skip system packages and downloads during --fresh.' \
+        '--i3-starter  Set up the i3 starter and offer Kitty if needed (also works with --fresh).' \
+        '--no-packages Skip system packages and downloads.' \
         '-n, --dry-run Plan only; never write or prompt.' \
         '-y, --yes     Approve eligible actions; protected edits still ask.' \
         '' \
@@ -42,17 +42,39 @@ mode=update title=Update scope='shell files only; no system or session changes'
 if (( fresh )); then
     mode=fresh title='Fresh setup' scope='guided setup; no i3 or Quickshell restart'
 elif (( i3starter )); then
-    mode=i3 title='i3 starter' scope='i3 config only; no reload'
+    mode=i3 title='i3 starter' scope='i3 config and optional Kitty; no reload'
 fi
 if (( dry )); then title+=' (dry run)'; fi
 bold='' off=''
 if [[ -t 1 && -z ${NO_COLOR:-} && -n ${TERM:-} && $TERM != dumb ]]; then
     bold=$'\e[1m' off=$'\e[0m'
 fi
-printf '%sRevenant installer%s\nMode: %s\nSource: %q\nTarget: %q\nScope: %s\n\n%sPlan%s\n' \
-    "$bold" "$off" "$title" "$src" "$dest" "$scope" "$bold" "$off"
+ID='' ID_LIKE='' VERSION_ID='' VERSION_CODENAME=''
+os_release=${REVENANT_OS_RELEASE:-/etc/os-release}
+if [[ -f $os_release && -r $os_release ]]; then
+    while IFS='=' read -r key value; do
+        value=${value#\"}; value=${value%\"}
+        if [[ $value =~ ^[a-zA-Z0-9._\ -]*$ ]]; then
+            case $key in ID|ID_LIKE|VERSION_ID|VERSION_CODENAME) printf -v "$key" '%s' "$value" ;; esac
+        fi
+    done < "$os_release"
+fi
+ids=" $ID $ID_LIKE "
+system_root=${REVENANT_SYSTEM_ROOT:-}
+i3_existing='no user i3 config detected'
+for path in "$config/i3" "$HOME/.i3"; do
+    if [[ -e $path || -L $path ]]; then
+        printf -v i3_existing 'existing user path %q (not necessarily the active config)' "$path"
+        break
+    fi
+done
+printf '%sRevenant installer%s\nDistro: %s %s%s\nMode: %s\nSource: %q\nTarget: %q\nScope: %s\ni3: %s\n\n%sPlan%s\n' \
+    "$bold" "$off" "${ID:-unknown}" "$VERSION_ID" "${VERSION_CODENAME:+ ($VERSION_CODENAME)}" \
+    "$title" "$src" "$dest" "$scope" "$i3_existing" "$bold" "$off"
 
 partial=0 changes=0 backups=() next='' quickshell_unverified=0
+i3_result='' i3_next='' terminal_result='' terminal_next='' gtk_result='' gtk_next=''
+optional_results=()
 summary() {
     local code=$1 message=${2:-} kept
     if [[ -z $message ]]; then
@@ -65,6 +87,9 @@ summary() {
     fi
     printf '\n%sSummary:%s %s\n' "$bold" "$off" "$message"
     for kept in "${backups[@]}"; do printf 'Retained %s\n' "$kept"; done
+    for kept in "$i3_result" "$i3_next" "$terminal_result" "$terminal_next" "$gtk_result" "$gtk_next" "${optional_results[@]}"; do
+        if [[ -n $kept ]]; then printf '%s\n' "$kept"; fi
+    done
     if (( quickshell_unverified )); then
         printf 'Readiness: Revenant is not ready to run.\n'
         next='Install Quickshell 0.3 or later and confirm with qs --version before starting Revenant.'
@@ -127,10 +152,10 @@ apply_output() {
     changes=1
 }
 
-if [[ $mode != fresh ]]; then
+if [[ $mode == update ]]; then
     say 'skip: packages (not part of this mode)'
 elif (( EUID == 0 )); then
-    say 'blocked: run fresh setup as your regular user'
+    say 'blocked: run setup as your regular user'
     summary 3
 fi
 if [[ ! -f $src/shell.qml || ! -f $src/scripts/install/shell-copy.py ]]; then
@@ -310,21 +335,7 @@ if (( setup_packages )); then
     else
         summary "$?"
     fi
-    # Read known os-release fields, never execute a fixture or login file.
-    ID='' ID_LIKE='' VERSION_CODENAME=''
-    os_release=${REVENANT_OS_RELEASE:-/etc/os-release}
-    if [[ ! -f $os_release || ! -r $os_release ]]; then
-        fail "Cannot read OS release data: $os_release"
-        summary 1
-    fi
-    while IFS='=' read -r key value; do
-        value=${value#\"}; value=${value%\"}
-        if [[ $value =~ ^[a-zA-Z0-9._\ -]*$ ]]; then
-            case $key in ID|ID_LIKE|VERSION_CODENAME) printf -v "$key" '%s' "$value" ;; esac
-        fi
-    done < "$os_release"
     step 'Packages'
-    ids=" $ID $ID_LIKE "
     # Per distro: the install command, package list and bare-system options.
     # Package names a release lacks are filtered against local
     # metadata (apt, pacman) or reported by the transaction (dnf).
@@ -347,7 +358,7 @@ if (( setup_packages )); then
                 # fonts and icons: Cascadia Code NF is the bar's default font
                 fonts-cascadia-code fonts-noto-color-emoji papirus-icon-theme fontconfig
                 # what the theme hooks recolour, and the tools they use
-                kitty qt5ct qt6ct xsettingsd libglib2.0-bin libgtk-3-bin
+                qt5ct qt6ct xsettingsd libglib2.0-bin libgtk-3-bin
                 # for the optional clipmenu source build
                 git build-essential libx11-dev libxfixes-dev xz-utils
             )
@@ -368,7 +379,7 @@ if (( setup_packages )); then
                 networkmanager pipewire pipewire-pulse wireplumber libpulse bluez bluez-utils upower
                 brightnessctl lm_sensors cava dex
                 ttf-cascadia-code-nerd noto-fonts-emoji papirus-icon-theme fontconfig
-                kitty qt5ct qt6ct xsettingsd glib2 gtk3 adw-gtk-theme
+                qt5ct qt6ct xsettingsd glib2 gtk3 adw-gtk-theme
                 # Arch's clipmenu is 6.x; version 7 is built below
                 git base-devel libx11 libxfixes xz
             )
@@ -385,7 +396,7 @@ if (( setup_packages )); then
                 NetworkManager pipewire pipewire-pulseaudio wireplumber pulseaudio-utils bluez upower
                 brightnessctl lm_sensors cava dex-autostart
                 cascadia-code-nf-fonts google-noto-color-emoji-fonts papirus-icon-theme fontconfig
-                kitty qt5ct qt6ct xsettingsd glib2 gtk3 adw-gtk3-theme
+                qt5ct qt6ct xsettingsd glib2 gtk3 adw-gtk3-theme
                 # to build clipmenu and xwallpaper (below): Fedora packages neither
                 git gcc make xz libX11-devel libXfixes-devel pixman-devel libxcb-devel xcb-util-devel
                 xcb-util-image-devel libpng-devel libjpeg-turbo-devel libXpm-devel
@@ -398,7 +409,6 @@ if (( setup_packages )); then
     esac
 
     # These are read-only probes. Never write via the fixture root.
-    system_root=${REVENANT_SYSTEM_ROOT:-}
     add_dm=0
     if [[ -n $fam ]]; then
         [[ -x $system_root/usr/lib/xorg/Xorg || -x $system_root/usr/bin/Xorg || -x $system_root/usr/libexec/Xorg ]] || pkgs+=("${xorg_pkgs[@]}")
@@ -591,8 +601,6 @@ if (( setup_packages )); then
         fi
     fi
 
-    # Never unpack a standalone archive into a personal themes directory.
-    say 'skip: standalone adw-gtk3 downloads; if the distro package is unavailable, see https://github.com/lassekongo83/adw-gtk3'
 
     # Captured, not piped into grep -q: grep quitting early kills fc-list, and
     # pipefail would read that as "no match". "NF" is how Cascadia names its
@@ -607,6 +615,118 @@ if (( setup_packages )); then
         warn "No Nerd Font found: the bar's icons need one (e.g. Cascadia Code NF, or one from https://www.nerdfonts.com)."
     fi
 fi
+
+check_optional_features() {
+    local clip wallpaper_next scope=''
+    if (( ! packages )); then
+        scope='; package installs and downloads disabled (--no-packages)'
+        optional_results+=('Other optional session dependencies were not installed or audited; see the Packages section of README.md for your distro before enabling the corresponding features.')
+    elif (( ! setup_packages )); then
+        scope='; general package setup skipped'
+    elif (( tx_failed )); then
+        scope='; package stage failed'
+    fi
+    clip=$(command -v clipmenud || true)
+    if [[ -z $clip || $(head -c2 "$clip" 2>/dev/null) == '#!' ]]; then
+        optional_results+=("Clipboard text history: clipmenu 7 not detected$scope. Follow https://github.com/cdown/clipmenu to build and install v7, then start its clipmenud at the next X11 login.")
+    fi
+    if ! command -v xwallpaper >/dev/null; then
+        case $ids in
+            *' debian '*|*' ubuntu '*) wallpaper_next='sudo apt install xwallpaper' ;;
+            *' arch '*) wallpaper_next='sudo pacman -Syu xwallpaper' ;;
+            *) wallpaper_next='Build and install from https://github.com/stoeckmann/xwallpaper/releases' ;;
+        esac
+        optional_results+=("Wallpaper: setting and restoring wallpapers needs xwallpaper$scope. $wallpaper_next")
+    fi
+}
+
+theme_url=https://github.com/lassekongo83/adw-gtk3
+# Invoked only after separate approval and inside the private build directory.
+# shellcheck disable=SC2329
+build_adw_gtk3() {
+    run git clone -q --depth 1 "$theme_url" adw-gtk3 &&
+    run meson setup build adw-gtk3 --prefix=/usr --datadir=share --wrap-mode=nodownload &&
+    run meson install -C build --destdir "$PWD/stage" &&
+    helper theme "$PWD/stage/usr/share/themes/adw-gtk3-dark"
+}
+
+check_gtk3() {
+    local themes="${XDG_DATA_HOME:-$HOME/.local/share}/themes" theme system base pkg policy tool
+    local reason='' next_theme="Install adw-gtk3-dark from your distro or follow $theme_url; then re-apply your theme in Settings → Themes & wallpapers → Colours."
+    theme=$themes/adw-gtk3-dark
+    system=$system_root/usr/share/themes/adw-gtk3-dark
+    base=$system
+    # Match the hook's user-before-system lookup, but verify both CSS inputs.
+    if [[ -d $theme/gtk-3.0 ]]; then base=$theme; fi
+    if [[ -s $base/gtk-3.0/gtk.css && -s $base/gtk-3.0/gtk-dark.css ]]; then
+        gtk_result="GTK3 palette switching: found and kept the dark base theme at $base."
+    elif (( dry )); then
+        gtk_result='GTK3 palette switching: dark base theme not detected; readiness deferred.'
+        if (( setup_packages )) && [[ $fam == apt ]]; then
+            say "would check configured APT repositories first, then offer $theme_url if no candidate exists (separate approval; staged user-only install)"
+        fi
+    elif (( ! packages )); then reason='packages and downloads disabled (--no-packages)'
+    elif (( ! fresh )); then reason='theme installation is not part of i3-only setup'
+    elif [[ -e $theme || -L $theme ]]; then
+        reason="preserved existing path $theme; its GTK3 CSS is incomplete or missing"
+        next_theme="Inspect $theme and move it aside only if you want to replace it; then rerun fresh setup or install the base theme manually."
+    elif (( ! setup_packages )); then reason='package setup not approved'
+    elif [[ $fam != apt ]]; then reason='dark base theme not detected after package setup'
+    elif (( tx_failed )); then reason='package stage failed; theme setup skipped'
+    else
+        for pkg in adw-gtk3 adw-gtk3-theme; do
+            if ! policy=$(LC_ALL=C apt-cache -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= policy "$pkg"); then
+                reason='could not read APT candidate metadata; source setup skipped'
+                break
+            fi
+            if grep -Eq '^[[:space:]]*Candidate: [^[:space:](]' <<<"$policy"; then
+                say "GTK3 palette base: $pkg from configured APT repositories."
+                next_theme="Run sudo apt install $pkg, then re-apply your Revenant theme in Settings."
+                if ask "Install $pkg for GTK3 palette switching?" protected; then
+                    if run "${mgr[@]}" "$pkg"; then
+                        if [[ -s $system/gtk-3.0/gtk.css && -s $system/gtk-3.0/gtk-dark.css ]]; then
+                            gtk_result="GTK3 palette switching: installed $pkg; dark base found at $system."
+                        else
+                            reason="$pkg transaction completed but the system dark base CSS was not found"
+                            next_theme="Check dpkg -L $pkg for adw-gtk3-dark/gtk-3.0; if missing, install the dark base theme manually from $theme_url."
+                        fi
+                    else reason="$pkg installation failed"; fi
+                else reason="$pkg installation not approved"; fi
+                break
+            fi
+        done
+        if [[ -z $reason && -z $gtk_result ]]; then
+            say "APT has no candidate for the dark base; source: $theme_url"
+            say "Build in private scratch and install only adw-gtk3-dark to $themes (no sudo or new repository)."
+            if ask 'Build and install the user base theme for GTK3 palette switching?' protected; then
+                for tool in git meson ninja sass; do
+                    command -v "$tool" >/dev/null || reason="build prerequisite missing: $tool"
+                done
+                if [[ -n $reason ]]; then
+                    next_theme='Install git, Meson 1.3.2+ and Ninja (Debian/Ubuntu: sudo apt install git meson ninja-build), put Dart Sass on PATH as sass (https://sass-lang.com/install/), then rerun ./install.sh --fresh.'
+                elif build_private build_adw_gtk3; then
+                    changes=1
+                    gtk_result="GTK3 palette switching: installed the user dark base theme at $theme."
+                else
+                    fail 'Building or publishing the dark base theme failed; see the build output.'
+                    reason='source install failed'
+                fi
+            else reason='upstream build not approved'; fi
+        fi
+    fi
+    if [[ -n $reason ]]; then
+        gtk_result="GTK3 palette switching: dark base theme needed ($reason)."
+        gtk_next="GTK3 next: $next_theme"
+    fi
+    if (( ! dry )) && ! command -v xsettingsd >/dev/null; then
+        gtk_result+=' xsettingsd not detected; live X11 theme updates are not verified.'
+        case $ids in
+            *' debian '*|*' ubuntu '*) gtk_next+=" Install the X11 settings daemon with: sudo apt install xsettingsd." ;;
+            *' arch '*) gtk_next+=" Install the X11 settings daemon with: sudo pacman -Syu xsettingsd." ;;
+            *' fedora '*) gtk_next+=" Install the X11 settings daemon with: sudo dnf install xsettingsd." ;;
+        esac
+    fi
+}
 
 if (( fresh )); then
     step 'Runtime prerequisite'
@@ -659,7 +779,12 @@ setup_integration() {
         return 0
     fi
     case $kind in
-        keep) return 0 ;;
+        keep)
+            if [[ $area == i3 && ( $output == *'keep: i3 starter unchanged'* ||
+                                  $output == *'keep: existing i3 starter and bindings'* ) ]]; then
+                i3_result='i3: existing starter preserved'
+            fi
+            return 0 ;;
         phrase)
             if [[ ! -t 0 || ! -t 1 ]]; then
                 say 'blocked: replacing an existing i3 config requires an interactive terminal'
@@ -676,7 +801,9 @@ setup_integration() {
     esac
     if output=$(helper integration "$area" "$option" apply "$token"); then
         apply_output "$output"
-        if [[ $area == i3 ]]; then next='Use the new i3 config at your next login; no reload was run.'
+        if [[ $area == i3 ]]; then
+            i3_result='i3: config installed and validated with i3 -C; not activated'
+            next='Use the new i3 config at your next login; no reload was run.'
         elif [[ -z $next ]]; then next='Login defaults take effect at your next login.'; fi
     else
         rc=$?
@@ -688,9 +815,105 @@ setup_integration() {
     fi
 }
 
+check_terminal() {
+    local status reason manual binding_absent=0 installed_kitty=0
+    local manager=()
+    case $ids in
+        *' debian '*|*' ubuntu '*) manual='sudo apt install kitty'; manager=(sudo apt-get install -y -q --no-remove kitty) ;;
+        *' arch '*) manual='sudo pacman -Syu kitty'; manager=(sudo pacman -Syu --needed --noconfirm kitty) ;;
+        *' fedora '*) manual='sudo dnf install kitty'; manager=(sudo dnf install -y kitty) ;;
+        *) manual='Install Kitty using your distro package manager' ;;
+    esac
+    if (( dry )); then
+        terminal_result='Open terminal: will check the resulting i3 binding on apply.'
+        if (( packages && ${#manager[@]} )); then
+            say "would offer Kitty from configured repositories if needed ($manual; separate approval)"
+        fi
+        return
+    fi
+    status=$(helper terminal 2>/dev/null) || status=unknown
+    case $status in
+        'resolves '*) terminal_result="Open terminal: resolves to ${status#resolves } in the installer environment; binding preserved."; return ;;
+        'missing binding') binding_absent=1 ;;
+        'missing '*) ;;
+        *)
+            terminal_result='Open terminal: binding could not be determined; no changes made to select a terminal.'
+            terminal_next='Before login, check the effective i3 config and select a terminal for its Open terminal binding.'
+            return ;;
+    esac
+    reason='not approved'
+    if (( ! packages )); then reason='packages disabled (--no-packages)'
+    elif (( ! ${#manager[@]} )); then reason='no supported package manager'
+    elif command -v kitty >/dev/null; then reason='Kitty is already installed but the current binding does not resolve to it'
+    else
+        say "Optional Kitty from configured distro repositories: $manual"
+        if [[ $manual == 'sudo pacman -Syu kitty' ]]; then
+            say 'scope: Arch synchronizes repositories and upgrades the entire system in this transaction'
+        fi
+        if (( binding_absent )); then
+            say 'No global Open terminal binding was found; add a binding before login.'
+        elif [[ $status == 'missing wrapper-with-kitty' ]]; then
+            say 'No terminal emulator was found by i3-sensible-terminal.'
+        else
+            say 'The current shortcut does not resolve; selecting Kitty will also require editing the binding.'
+        fi
+        if ask 'Install Kitty for the i3 Open terminal shortcut?' protected; then
+            if run "${manager[@]}"; then
+                installed_kitty=1
+                status=$(helper terminal 2>/dev/null) || status=unknown
+                if [[ $status == 'resolves '* ]]; then
+                    terminal_result="Open terminal: resolves to ${status#resolves } in the installer environment; Kitty installed, binding preserved."
+                    return
+                fi
+                if [[ $status == unknown || ( $binding_absent == 1 && $status != 'missing binding' ) ]]; then
+                    terminal_result='Open terminal: Kitty package transaction completed, but the binding could not be confirmed on recheck.'
+                    terminal_next='Before login, check the effective i3 config and select a terminal for its Open terminal binding.'
+                    return
+                fi
+                reason='package transaction completed but the binding still does not resolve'
+            else
+                reason='Kitty installation failed'
+            fi
+        fi
+    fi
+    terminal_result="Open terminal: not verified ($reason)."
+    if (( binding_absent )); then
+        terminal_result='Open terminal: no global Open terminal binding found.'
+        if (( installed_kitty )); then terminal_result+=' Kitty package transaction completed.'
+        else terminal_result+=" Kitty: $reason."; fi
+        terminal_next="Before login: $manual if needed. Add 'bindsym Mod4+Return exec --no-startup-id kitty' outside any mode block in $config/i3/config (use your modifier and installed terminal if different), then validate with: i3 -C -c $(printf '%q' "$config/i3/config")"
+    else
+        terminal_next="Before login: $manual if needed, then use 'exec --no-startup-id kitty' in your existing terminal binding, or substitute your installed terminal. In the starter, edit modules/keys/10-apps.config under the i3 config directory."
+    fi
+}
+
 step 'i3 configuration'
 if (( i3starter )); then i3_choice=starter; else i3_choice=guided; fi
-setup_integration i3 "$i3_choice" 'Apply this i3 configuration change?' || summary "$?"
+setup_integration i3 "$i3_choice" 'Set up the shown i3 config for the next login?' || summary "$?"
+check_terminal
+if (( dry )); then
+    i3_result='i3 first login: readiness checks deferred until apply.'
+elif [[ -z $i3_result ]]; then
+    i3_result='i3 first login: existing configuration left untouched or setup declined; follow the i3 diagnostic above or docs/installer.md for manual integration.'
+elif ! command -v i3 >/dev/null || ! supported_quickshell; then
+    i3_result+='; first login needs i3 and Quickshell 0.3+ on PATH (see docs/installer.md).'
+elif [[ ! -x $system_root/usr/lib/xorg/Xorg && ! -x $system_root/usr/bin/Xorg && ! -x $system_root/usr/libexec/Xorg ]]; then
+    i3_result+='; Xorg not detected.'
+    case $ids in
+        *' debian '*|*' ubuntu '*) i3_next='Before login: sudo apt install xserver-xorg xinit' ;;
+        *' arch '*) i3_next='Before login: sudo pacman -Syu xorg-server xorg-xinit' ;;
+        *' fedora '*) i3_next='Before login: sudo dnf install xorg-x11-server-Xorg xorg-x11-xinit' ;;
+        *) i3_next='Before login: install Xorg and set up an X11 session (see docs/installer.md).' ;;
+    esac
+else
+    i3_result+='; i3, Xorg and Quickshell detected (login was not tested).'
+    if [[ -e $system_root/etc/systemd/system/display-manager.service ||
+          -s $system_root/etc/X11/default-display-manager ]]; then
+        i3_next='At your next X11 login, select i3 if offered by your login manager.'
+    else
+        i3_next='No configured login manager detected. For a TTY X11 login, configure ~/.xinitrc to run exec i3 and use startx, or set up your preferred login manager.'
+    fi
+fi
 if (( fresh )); then
     step 'Login environment'
     session_scripts=(/etc/lightdm/Xsession /usr/bin/lightdm-session /usr/sbin/lightdm-session
@@ -705,10 +928,10 @@ if (( fresh )); then
         login=.xprofile
     fi
     setup_integration login "$login" 'Append the missing login defaults?' || summary "$?"
-    step 'Theme'
-    # The existing runner can reload programs and start xsettingsd. It is not
-    # an offline initializer; leave personal themes and the session untouched.
-    say 'skip: theme hooks can affect running apps; apply a theme from Settings after login'
 fi
+step 'GTK3 base theme'
+check_gtk3
+if (( fresh && ! dry )); then check_optional_features; fi
+say 'skip: theme hooks can affect running apps; apply a theme from Settings after login'
 if (( dry )) && [[ -z $next ]]; then next='Rerun without --dry-run to review and apply eligible actions.'; fi
 summary "$partial"

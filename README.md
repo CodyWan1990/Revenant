@@ -84,6 +84,12 @@ command offers to copy the shell to `~/.config/quickshell/revenant` and set
 up packages, i3 and login defaults. Add `--no-packages` to **both** installer
 commands if you manage [dependencies](#packages) yourself: it skips package
 transactions, optional downloads/builds and all installer `sudo` calls.
+Provide Quickshell 0.3+ and the dependencies for the features you want
+yourself. Kitty is a separate opt-in if the installer confirms the i3
+terminal binding is missing or doesn't resolve; it is not part of the package
+bundle. See [terminal checks and first-login recovery](docs/installer.md#terminal-and-first-login-readiness).
+The GTK3 dark base
+also has a [separate approval and prerequisites](docs/installer.md#gtk3-palette-switching).
 
 On Debian 13 (`trixie`), fresh package setup can offer to add the official
 Backports source if needed for Quickshell 0.3+. The preview shows the permanent
@@ -92,7 +98,8 @@ in a terminal, even with `--yes`. See [Debian 13 Backports](docs/installer.md#de
 for how the installer handles existing sources, packages and removal.
 
 Review the [installer guide](docs/installer.md) for approvals, backup paths
-and recovery. The installer doesn't restart i3 or Quickshell, set up services
+and recovery. Read the summary before logging in: config validation and
+dependency detection aren't a login test. The installer doesn't restart i3 or Quickshell, set up services
 itself, or apply a theme. Finish any manual login/service setup, then log
 into i3 when ready. With the starter config, Super+S opens Settings, Super+D
 opens the launcher and Super+/ lists shortcuts. Apply your theme from
@@ -108,6 +115,10 @@ steps](docs/installer.md#manual-integration). The installer doesn't remove
 other bars, notification daemons or keybindings for you. Don't use
 `--i3-starter` to add a few bindings: it explicitly offers to replace the
 entire i3 directory if it has files.
+
+If **Open an app** is disabled in an older starter, [add only the missing
+Custom Apps module](docs/installer.md#add-custom-apps-to-an-existing-starter)
+and keep your bindings. Do not rerun starter setup for this migration.
 
 ### Update or uninstall
 
@@ -127,8 +138,9 @@ and [safe uninstall](docs/installer.md#uninstall).
 
 ### Packages
 
-What the shell needs, for installing by hand. The installer installs these
-and more (sound, fonts, icons, kitty, qt5ct/qt6ct, xsettingsd).
+What the shell needs, for installing by hand. The fresh installer can offer
+these and more (sound, fonts, icons, qt5ct/qt6ct, xsettingsd), subject to
+package availability and separate approvals for optional steps.
 
 - **Quickshell ≥ 0.3** (with X11 support), Python 3
 - **i3 ≥ 4.20**: the default and recommended window manager, but optional.

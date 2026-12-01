@@ -2,13 +2,19 @@
 
 The installer manages a **copy of the shell**, not your desktop session. Use the [README quick start](../README.md#fresh-install) for a new copy. Check the `Source`, `Target`, `Plan` and `Summary` from [`install.sh`](../install.sh) before proceeding. The [filesystem helper](../scripts/install/shell-copy.py) checks ownership and validates changes; don't run it directly.
 
-## Paths and approvals
+## Modes, paths and approvals
+
+| Mode | What it can change |
+|---|---|
+| Default (no mode flag) | Verified managed shell copy from this checkout only. |
+| `--fresh` | Shell copy, distro dependencies and optional builds, guided i3 integration, and login defaults. |
+| `--i3-starter` | Starter config and optional Kitty; requires a usable existing shell. No general package bundle, shell update, login-file edits or GTK3 install. Combine with `--fresh` to request the starter as part of fresh setup. |
 
 Examples assume the default XDG paths. The installer targets `${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/revenant` for code and `${XDG_CONFIG_HOME:-$HOME/.config}/i3` for i3. It uses the invoked script's checkout, not the current directory, as the copy source. If you set custom XDG roots, use absolute paths, use the same config root in your actual X11 login, and confirm Quickshell and i3 use those locations. The installer renders absolute i3 includes for its target; it does not discover all possible custom i3 launch arguments. Linked or mounted write paths, unsafe entries, and overlapping shell, settings and state paths can block setup. Keep `${XDG_CONFIG_HOME:-$HOME/.config}/revenant` (personal settings) and `${XDG_STATE_HOME:-$HOME/.local/state}/revenant` (state) separate from the shell copy.
 
 - `--dry-run` (`-n`) never writes or prompts, even with `--yes`. It does not stage changes, run i3 validation, refresh repositories or download anything. Some offers depend on what is installed at apply time.
 - Prompts default to **no**. Without `--yes` (`-y`), eligible writes need approval with both stdin and stdout attached to a terminal. In a pipeline or redirected run without that, unapproved work is skipped; a successful exit can mean nothing changed.
-- `--yes` approves eligible changes, including the package transaction in `--fresh` mode. It does **not** approve adding the Debian Backports source, a standalone APT index refresh, LightDM inclusion, source builds, or appends to existing i3 or login files. Adding the source requires literal `YES`; the other offers need their own interactive `[y/N]`. Replacing a nonempty i3 tree needs the exact phrase `replace i3` in a terminal. Protected offers are skipped without a terminal, except explicit i3 replacement, which blocks.
+- `--yes` approves eligible changes, including the main package transaction in `--fresh` mode. It does **not** approve adding the Debian Backports source, a standalone APT index refresh, LightDM inclusion, Kitty, the separate GTK3 APT package offer, source builds, or appends to existing i3 or login files. Adding the source requires literal `YES`; the other offers need their own interactive `[y/N]`. Replacing a nonempty, different i3 tree needs the exact phrase `replace i3` in a terminal. Protected offers are skipped without a terminal, except explicit i3 replacement, which blocks.
 
 ## Exit statuses
 
@@ -23,12 +29,19 @@ A `0` does not mean every optional step ran. Some safety checks on optional inte
 
 ## Packages and system changes
 
-- Only `--fresh` enters the package stage. `--fresh --no-packages` skips the entire stage, not just the package-manager command. Apt and pacman filter against local metadata; DNF skips unavailable packages. If APT metadata is missing candidates, the installer can offer to refresh the configured indexes and recompute the list.
+- Only `--fresh` enters the general package stage. `--no-packages` disables all package transactions (including Kitty in `--i3-starter` mode) and optional downloads/builds, but not eligible config writes or apply-time prerequisite checks. Supply the relevant [dependencies](../README.md#packages) yourself. Apt and pacman filter against local metadata; DNF skips unavailable packages. If APT metadata is missing candidates, the installer can offer to refresh the configured indexes and recompute the list.
 - The only repository the installer can add is [Debian Backports on trixie](#debian-13-backports). Fedora COPR remains manual: if Quickshell 0.3+ is unavailable, review the optional [Fedora COPR](https://copr.fedorainfracloud.org/coprs/errornointernet/quickshell/) or [Quickshell's manual installation options](https://quickshell.org).
 - An Arch package transaction uses `pacman -Syu`, a repository sync and **full system upgrade**, not just a Revenant dependency install. If that's not what you want, decline or use `--no-packages` and provide the dependencies yourself.
 - When no display manager is detected, the installer can offer LightDM and a greeter separately. Package scripts can enable or start services even though the installer doesn't explicitly do so. If you intend to use LightDM, check the current display manager and boot target before configuring them. Enable Bluetooth or NetworkManager manually only if wanted; don't enable a second network manager.
-- The optional source builds use private scratch directories and execute upstream install rules with `sudo` under `/usr/local`. Clipmenu 7 (text history) needs Git, make and a working C toolchain with X11 build dependencies. If `xwallpaper` is still absent, its build needs network access, curl, jq, tar with xz support, a compiler, make and the upstream build libraries. Review what each build installs before approving it. Neither these installs nor system package changes are rolled back by restoring a Revenant backup; use the package manager's transaction history or the upstream installed-file list to undo them separately.
-- If the distro has no suitable `adw-gtk3` package, follow [upstream's manual instructions](https://github.com/lassekongo83/adw-gtk3). The installer doesn't unpack a theme archive into your home or run theme hooks. Apply the theme from Settings after login; see [what the hooks write](../README.md#theming).
+- The optional clipmenu and xwallpaper builds use private scratch directories and execute upstream install rules with `sudo` under `/usr/local`. Clipmenu 7 (text history) needs Git, make and a working C toolchain with X11 build dependencies. If `xwallpaper` is still absent, its build needs network access, curl, jq, tar with xz support, a compiler, make and the upstream build libraries. Review what each build installs before approving it. Neither these installs nor system package changes are rolled back by restoring a Revenant backup; use the package manager's transaction history or the upstream installed-file list to undo them separately.
+
+### GTK3 palette switching
+
+The installer checks for both GTK3 CSS files in `adw-gtk3-dark`, looking at the user theme before the system theme when the user theme has a `gtk-3.0` directory. It keeps an existing usable base and doesn't overwrite an incomplete or linked user theme. The Arch and Fedora fresh bundles can supply `adw-gtk-theme` and `adw-gtk3-theme`, respectively. In Debian/Ubuntu fresh setup, if the base is still missing, the installer checks configured APT repositories for `adw-gtk3` then `adw-gtk3-theme`. Installing the first candidate requires separate approval. Declining it, or failing to install it, does not switch to a source build.
+
+If neither APT candidate exists, the installer names [upstream adw-gtk3](https://github.com/lassekongo83/adw-gtk3) and asks separately before cloning or building it. Have network access, Git, Meson 1.3.2 or later, Ninja and Dart Sass (available as `sass` on `PATH`) ready; the installer does not provision this toolchain for you. The build uses private scratch space and publishes only `adw-gtk3-dark` under `${XDG_DATA_HOME:-$HOME/.local/share}/themes`, with no `sudo` or repository change. To undo, move aside just the theme directory created by this step; if you installed the package instead, undo it through APT separately.
+
+If you skip the offer, the build fails, or downloads are disabled, install the missing base yourself before expecting custom GTK3 colours. GTK3 can fall back to stock `Adwaita-dark` even if GTK4 colours change. Live X11 updates also need `xsettingsd` configured and running; detecting the executable is not a live recolour test. The installer does not run theme hooks. After login, apply or re-apply your theme from **Settings → Themes & wallpapers → Colours**; see [what the hooks write](../README.md#theming).
 
 ### Debian 13 Backports
 
@@ -48,9 +61,49 @@ A source created by the installer stays enabled even if the refresh or install f
 
 With `--fresh`, a missing or empty i3 directory can get the [starter](../i3/starter/config). A simple existing config may instead get an append: window rules, default keys, the theme colour include and autostart entries for Revenant, clipmenud and xsettingsd (the latter only when configured). Configs with existing includes, detected integration or the i3 wizard marker aren't automatically appended to. Legacy `~/.i3`, links and unsupported layouts need manual integration. Conflicting keys can fail validation; don't replace the entire tree just to fix a binding.
 
-`./install.sh --i3-starter --dry-run` previews **i3 only**; `./install.sh --i3-starter` applies that plan with approval. Use the same source checkout and XDG paths, with a usable installed shell and `i3` available for validation. An existing nonempty i3 tree is replaced only with the typed confirmation; the whole previous tree is retained. With `--fresh --i3-starter`, that choice applies within the larger fresh workflow. The installer checks the staged config with `i3 -C` before publication and doesn't reload i3; use the next login. Restore the backup below to undo.
+`./install.sh --i3-starter --dry-run` previews the starter and possible Kitty offer; `./install.sh --i3-starter` applies approved changes. Use the same source checkout and XDG paths, with a usable installed shell and `i3` available for validation. An existing nonempty, different i3 tree is replaced only with the typed confirmation; the whole previous tree is retained. With `--fresh --i3-starter`, that choice applies within the larger fresh workflow. The installer checks the staged config with `i3 -C` before publication and doesn't reload i3; use the next login. Restore the [retained backup](#updates-and-rollback) to undo.
 
 Fresh setup can add only the missing `QS_ICON_THEME` and `QT_QPA_PLATFORMTHEME` defaults to a login file chosen by probing local session scripts (`~/.xsessionrc`, `~/.xprofile` or `~/.profile`). It checks all three for existing assignments, does not source them, and syntax-checks the staged result. Changes take effect at the next login if the session sources that file. Undo by removing just the marked block or restoring the backup if there are no later edits to keep.
+
+### Terminal and first-login readiness
+
+When an explicit starter replacement examines an existing `config`, the plan shows any recognized, working **Open terminal** action it will carry over. It copies the command and arguments into the staged starter's `$mod+Return` binding, not the old key or modifier. If no binding is found or its command doesn't resolve, the replacement keeps the starter's `i3-sensible-terminal` default. If the binding is ambiguous (for example, multiple candidates, an unrecognized include or a shell wrapper), replacement is blocked before approval; keep the existing config and integrate manually.
+
+Fresh and starter-only setup check the resulting binding without launching it. A recognized, working binding needs no Kitty offer. If the check is inconclusive, setup reports that and asks you to inspect the effective config; it does not offer Kitty or guess a binding. If the command doesn't resolve **or** the check confirms there is no global terminal binding, setup can offer Kitty if it's missing, packages are enabled and the distro is supported. This requires separate approval even with `--yes`, plus `sudo` and access to configured repositories. On Arch the transaction syncs repositories and upgrades the full system. Undo package changes through the package manager, not by restoring i3 config.
+
+The Kitty step never edits bindings. If no binding was found, the summary prints distro-specific install advice if needed and tells you to add `bindsym Mod4+Return exec --no-startup-id kitty` outside any mode block in the printed i3 `config`, using your modifier and installed terminal if different. If an existing binding still doesn't resolve, change only its command (in the starter, see [`modules/keys/10-apps.config`](../i3/starter/modules/keys/10-apps.config)). Back up the file first. With `i3` installed, validate the config without reloading before logging in; the summary prints the exact path for a missing binding. For the installer's default target, use:
+
+```sh
+i3 -C -c "${XDG_CONFIG_HOME:-$HOME/.config}/i3/config"
+```
+
+Validation makes no config changes. To undo your edit, remove the new line or restore the original binding from your backup.
+
+Read the summary for i3, terminal and GTK3 results and next steps. It also flags missing optional tools:
+
+- **Clipboard text history:** If `clipmenud` is missing or the one on `PATH` is a script, follow the [clipmenu v7 build instructions](https://github.com/cdown/clipmenu) and make sure its `clipmenud` starts at the next X11 login. The starter and guided append include an autostart entry; check your own config if neither was installed.
+- **Wallpaper:** If `xwallpaper` is missing, setting and restoring wallpaper needs it. Use the printed distro package advice or the [upstream releases](https://github.com/stoeckmann/xwallpaper/releases); see [build prerequisites and rollback](#packages-and-system-changes).
+
+Fresh apply checks `qs --version` for 0.3 or later; it can still publish the shell copy if that check fails, but reports it as not ready to run. Validation checks the i3 config, not whether Xorg or a login manager can start it, whether the login environment resolves the same terminal, or whether themes apply. Preview defers validation; apply does not log in, reload i3, or run theme hooks.
+
+### Add Custom Apps to an existing starter
+
+New starters include an empty [Custom Apps module](../i3/starter/modules/keys/11-custom-apps.config). On an older starter, use this one-file migration only if the active config already includes `modules/keys/*.config` (directly or through `modules/keys.config`) and none of the included files already has a **Custom Apps** section. Do not use `--i3-starter` for this migration.
+
+Use Bash and have `i3` installed. Confirm the default path below is the directory of your active `config`; if i3 uses a legacy or custom path, set `i3_dir` to the actual absolute directory instead. For Stow, symlinked directories or config aliases, inspect the real source and add the module through its owner, ensuring the new file is included at the deployed path. Don't run the write through an unverified link. If the filename already exists, even as a dangling link, leave it in place and inspect the existing module instead of overwriting it or adding a duplicate section.
+
+```bash
+i3_dir="${XDG_CONFIG_HOME:-$HOME/.config}/i3"
+module="$i3_dir/modules/keys/11-custom-apps.config"
+if [[ -f "$i3_dir/config" && -d "$i3_dir/modules/keys" && ! -e "$module" && ! -L "$module" ]]; then
+    (set -C; printf '%s\n' '## ───── Custom Apps ─────' > "$module") &&
+        i3 -C -c "$i3_dir/config"
+else
+    printf '%s\n' 'Check the i3 config path and existing module; no file written.' >&2
+fi
+```
+
+This creates only the comment-only module, without clobbering an existing file. If validation fails, inspect the error and remove only the file you just created to undo. After validation passes, in **Settings → Keybinds**, click **Reload from the i3 config**, then check **+ New shortcut → Open an app**. This reads the config back into the editor; it does not reload the running i3 session. To undo before adding shortcuts, remove only the new empty module and refresh the editor again. If you've added shortcuts, save them before removing the module.
 
 ## Updates and rollback
 

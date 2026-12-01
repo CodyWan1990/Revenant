@@ -767,6 +767,205 @@ def starter_payload(source, shell, config):
     return rows, contents
 
 
+def publish_dark_theme(src, shell, home, config, staged):
+    theme = absolute(os.environ.get('XDG_DATA_HOME') or str(home / '.local/share')) / 'themes/adw-gtk3-dark'
+    for other in (src, shell, config / 'i3', config / 'revenant', state_path(home)):
+        if overlaps(theme.resolve(), other.resolve()):
+            raise Blocked(f'theme path overlaps Revenant source or configuration: {display(theme)}')
+    rows, files, issues = tree(staged, owned=True)
+    required = ('index.theme', 'gtk-3.0/gtk.css', 'gtk-3.0/gtk-dark.css')
+    if issues or not all(files.get(name) for name in required):
+        raise Blocked('staged adw-gtk3-dark is incomplete or contains unsafe entries')
+
+    def recheck(_skip):
+        if lexical(theme)[0] != 'missing':
+            raise Blocked(f'not replacing existing theme path: {display(theme)}')
+
+    recheck(None)
+    publish(theme, None, (rows, files), None, recheck)
+    print(f'applied: {display(theme)}')
+
+
+def terminal_binding(src, shell, config, files):
+    """Return a simple exec action, '' for no binding, or None if ambiguous."""
+    if 'config' not in files:
+        return None
+    external = {
+        include_path(shell / 'i3' / name): shell / 'i3' / name
+        for name in ('revenant.config', 'revenant-keys.config')
+    }
+    colors = config / 'revenant/i3-colors.config'
+    external[include_path(colors)] = colors
+    seen = set()
+    globals_ = []
+    labelled = []
+
+    def scan(name, data):
+        if name in seen or b'\0' in data or re.search(rb'\\\s*\n', data):
+            raise ValueError('duplicate include or continued line')
+        seen.add(name)
+        depth = 0
+        lines = [raw.strip() for raw in data.decode().splitlines()]
+        for index, line in enumerate(lines):
+            if not depth and line == '# Action: Open terminal':
+                binding = lines[index + 1] if index + 1 < len(lines) else ''
+                if not binding.startswith('# Disabled shortcut: '):
+                    labelled.append(binding)
+            if not line or line.startswith('#'):
+                continue
+            if line == '}' and depth:
+                depth -= 1
+                continue
+            if re.fullmatch(r'(?:mode\s+(?:--pango_markup\s+)?(?:"[^"\\]+"|[\w-]+)|bar|colors)\s*\{', line, re.I):
+                depth += 1
+                continue
+            directive, *args = line.split(None, 1)
+            directive = directive.lower()
+            if directive == 'include':
+                if depth or not args:
+                    raise ValueError('unsupported include')
+                path = args[0]
+                if name == 'config' and path in ('modules/keys.config', 'modules/window-options.config',
+                                                  'modules/appearance.config'):
+                    scan(path, files.get(path, b''))
+                elif name == 'modules/keys.config' and path == 'keys/*.config':
+                    for key in sorted(files):
+                        if re.fullmatch(r'modules/keys/[^/]+\.config', key) and not Path(key).name.startswith('.'):
+                            scan(key, files[key])
+                elif name == 'config' and path in external:
+                    target = external[path]
+                    if target != colors and shell.is_symlink():
+                        if shell.resolve() != src:
+                            raise ValueError('unknown shell include')
+                        target = src / 'i3' / target.name
+                    row, _, content = read_entry(target, 'f')
+                    if row is None and target != colors:
+                        raise ValueError('shell include missing')
+                    scan(path, content)
+                else:
+                    raise ValueError('unrecognized include')
+            elif directive in {'mode', 'bar', 'colors', '}'} and (directive != 'mode' or depth == 0):
+                raise ValueError('unsupported block')
+            elif not depth:
+                globals_.append(line)
+        if depth:
+            raise ValueError('unclosed block')
+
+    try:
+        scan('config', files['config'])
+    except (OSError, ValueError):
+        return None
+    def parse_bind(line):
+        bind = re.fullmatch(r'bindsym\s+(?:--release\s+)?(\S+)\s+(.+)', line, re.I)
+        if bind and not bind[1].startswith('--') and all('$' not in part or part == '$mod'
+                                                         for part in bind[1].split('+')):
+            return bind.groups()
+        return None
+
+    if labelled:
+        # The editor retains the action comment when changing its shortcut.
+        bind = parse_bind(labelled[0]) if len(labelled) == 1 else None
+        if bind is None:
+            return None
+        key, action = bind
+    else:
+        binds = []
+        for line in globals_:
+            if re.match(r'bind(?:code)?\b', line, re.I):
+                return None  # Mapping a keycode needs the user's X keyboard map.
+            if not re.match(r'bindsym\b', line, re.I):
+                continue
+            bind = parse_bind(line)
+            if bind is None:
+                return None
+            if re.fullmatch(r'(?:\$mod|Mod[1-5])\+(?:Return|Enter)', bind[0], re.I):
+                binds.append(bind)
+            elif re.search(r'(?:^|\+)(?:Return|Enter|KP_Enter)$', bind[0], re.I):
+                return None  # A customized Return shortcut isn't confirmed absent.
+        if not binds:
+            return ''
+        if len(binds) != 1:
+            return None
+        key, action = binds[0]
+    if key.lower().startswith('$mod+'):
+        values = [line for line in globals_ if re.match(r'set(?:_from_resource)?\s+\$mod\s', line, re.I)]
+        if len(values) != 1 or not re.fullmatch(r'set\s+\$mod\s+Mod[1-5]', values[0], re.I):
+            return None
+    command = terminal_command(action)
+    return action if command else None
+
+
+def terminal_command(action):
+    arg = re.fullmatch(r'exec\s+(?:--no-startup-id\s+)?([\w./+-]+)(?:\s+[-\w./ ]+)?', action)
+    if not arg or (not arg[1].startswith('/') and '/' in arg[1]):
+        return None
+    return arg[1]
+
+
+def terminal_status(src, shell, home, config):
+    """Check recognized terminal actions without ever launching a binding."""
+    folder = config / 'i3'
+    if lexical(home / '.i3')[0] != 'missing' or lexical(folder)[0] != 'present':
+        return 'unknown'
+    _, files, issues = tree(folder, owned=True)
+    return 'unknown' if issues else terminal_resolution(terminal_binding(src, shell, config, files))
+
+
+def terminal_resolution(action):
+    unknown = 'unknown'
+    if action is None:
+        return unknown
+    if not action:
+        return 'missing binding'
+    command = terminal_command(action)
+    if command is None:
+        return unknown
+    name = Path(command).name
+    if name not in {'i3-sensible-terminal', 'x-terminal-emulator',
+                    'alacritty', 'aterm', 'Eterm', 'ghostty', 'gnome-terminal', 'guake', 'hyper',
+                    'kitty', 'konsole', 'lilyterm', 'lxterminal', 'mate-terminal', 'qterminal', 'rio',
+                    'roxterm', 'rxvt', 'st', 'terminator', 'terminology', 'terminix', 'termit',
+                    'termite', 'tilda', 'tilix', 'urxvt', 'uxterm', 'wezterm', 'xfce4-terminal', 'xterm'}:
+        return unknown  # A key and an executable name alone don't identify a terminal.
+    found = shutil.which(command)
+    if name != 'i3-sensible-terminal':
+        return f'resolves {command}' if found else f'missing {command}'
+    if not found:
+        return 'missing i3-sensible-terminal'
+    # i3 4.24 (including Debian) uses a literal loop, with $TERMINAL as
+    # one executable name, then x-terminal-emulator and named fallbacks.
+    # Read the installed list rather than guessing which emulators its version accepts.
+    try:
+        with os.fdopen(os.open(found, os.O_RDONLY | os.O_NONBLOCK), 'rb') as wrapper:
+            if not stat.S_ISREG(os.fstat(wrapper.fileno()).st_mode):
+                return unknown
+            text = wrapper.read(32768).decode('utf-8', errors='replace')
+    except OSError:
+        return unknown
+    loop = re.search(r'(?m)^for terminal in "\$TERMINAL" ([\w. +\-]+); do\s*'
+                     r'if command -v "\$terminal" >\s*/dev/null 2>&1; then\s*'
+                     r'exec "\$terminal" "\$@"\s*fi\s*done\b', text)
+    if not loop:
+        return unknown
+    fallbacks = loop[1].split()
+    preferred = os.environ.get('TERMINAL', '')
+    if preferred:
+        if preferred.startswith('-') or ('/' in preferred and not preferred.startswith('/')):
+            return unknown  # Can't model shell options or i3's working directory here.
+        selected = shutil.which(preferred)
+        if selected:
+            try:
+                if os.path.samefile(selected, found):
+                    return unknown  # The override would re-enter this resolver.
+            except OSError:
+                return unknown
+            return f'resolves {display(preferred)}'
+    for candidate in fallbacks:
+        if shutil.which(candidate):
+            return f'resolves {candidate}'
+    return 'missing wrapper-with-kitty' if 'kitty' in fallbacks else 'missing wrapper'
+
+
 def validate_i3(shell, main, cwd):
     # Only the validation seam: no i3 IPC, discovery or reload.
     sys.path.insert(0, str(shell / 'scripts/i3'))
@@ -889,9 +1088,19 @@ def i3_plan(src, shell, home, config, explicit, preview, skip=None):
             (not stat.S_ISREG(color_info.st_mode) or color_info.st_nlink != 1)):
         raise Blocked('i3 colors path is linked or unsafe; integrate manually')
     payload = starter_payload(installed, shell, config)
+    resolution = None
     if actual == payload[0]:
         return 'keep', ['keep: i3 starter unchanged'], None
     if actual and not explicit:
+        custom = 'modules/keys/11-custom-apps.config'
+        if (custom in payload[1] and custom not in actual and
+                original.get('config') == payload[1]['config'] and
+                original.get('modules/keys.config') == payload[1].get('modules/keys.config') and
+                not any(b'Custom Apps' in data for name, data in original.items()
+                        if name.startswith('modules/keys/'))):
+            return 'keep', ['keep: existing i3 starter and bindings',
+                            '  Enable Open an app by adding only the empty Custom Apps module '
+                            '(see docs/installer.md); do not replace the starter.'], None
         text = original.get('config', b'').decode('utf-8')
         if not text or re.search(r'(?im)^\s*(?:include\b|#.*(?:revenant|i3-config-wizard))|\\\s*\n', text):
             return 'keep', ['skip: existing i3 setup or unresolved includes; integrate manually'], None
@@ -931,11 +1140,27 @@ def i3_plan(src, shell, home, config, explicit, preview, skip=None):
     else:
         target, kind = folder, 'phrase' if actual else 'change'
         lines = [f'{"replace" if actual else "add"}: {display(shell / "i3/starter")} -> {display(folder)}']
+        if 'config' in original:
+            action = terminal_binding(src, shell, config, original)
+            resolution = terminal_resolution(action)
+            if resolution == 'unknown':
+                raise Blocked('cannot safely determine the current Open terminal binding; '
+                              'keep the existing config and integrate manually')
+            if action and resolution.startswith('resolves '):
+                rows, files = payload
+                name = 'modules/keys/10-apps.config'
+                data, count = re.subn(rb'(?m)^(bindsym \$mod\+Return )exec[^\r\n]*$',
+                                      lambda match: match[1] + action.encode(), files.get(name, b''))
+                if count != 1:
+                    raise Blocked('cannot safely carry the terminal selection into the starter')
+                files[name] = data
+                rows[name][2] = digest(data)
+                lines.append(f'  preserve Open terminal: {action} ({resolution} here)')
     backup = bak(target) if root else None
     if backup:
         lines.append(f'  backup: {display(target.with_name(backup))} (retained)')
     lines.append('  validation: i3 -C against a private staged config; no reload')
-    signature = [actual, snapshot, backup, digest(payload) if isinstance(payload, bytes) else payload[0]]
+    signature = [actual, snapshot, backup, digest(payload) if isinstance(payload, bytes) else payload[0], resolution]
     return kind, lines, (signature, target, root, payload, backup)
 
 
@@ -1034,6 +1259,10 @@ def main():
         print('applied: shell copy')
         if backup:
             print(f'backup: {display(backup)}')
+    elif command == 'terminal':
+        print(terminal_status(src, target, home, config))
+    elif command == 'theme':
+        publish_dark_theme(src, target, home, config, absolute(args[0]))
     else:
         integration(src, target, home, config, args)
 

@@ -100,6 +100,10 @@ esac''')
         xorg.chmod(0o755)
         (sysroot / 'etc/X11').mkdir(parents=True)
         (sysroot / 'etc/X11/default-display-manager').write_text('existing\n')
+        gtk = sysroot / 'usr/share/themes/adw-gtk3-dark/gtk-3.0'
+        gtk.mkdir(parents=True)
+        for css in ('gtk.css', 'gtk-dark.css'):
+            (gtk / css).write_text('installed fixture\n')
         self.fake('apt-cache', 'echo "  Candidate: 1.0"')
         self.fake('pacman', '[ "$1" = -Si ]')
         self.fake('rpm', 'exit 1')
@@ -399,6 +403,84 @@ esac''')
         self.assertEqual(list(source.parent.iterdir()), [source])
         self.assertNotIn('sudo apt-get update', self.log.read_text())
         self.assertNotIn('sudo apt-get install', self.log.read_text())
+
+    def theme_fixture(self):
+        env = self.package_env('ubuntu')
+        shutil.rmtree(self.root / 'system/usr/share/themes')
+        self.fake('dpkg-query', "printf installed")
+        self.fake('apt-cache', "echo '  Candidate: (none)'")
+        self.fake('git', '''if [ "$1" = clone ]; then
+    [ "$*" = 'clone -q --depth 1 https://github.com/lassekongo83/adw-gtk3 adw-gtk3' ] || exit 91
+    echo 'theme clone' >> "$LOG"; mkdir adw-gtk3
+else exec /usr/bin/git "$@"; fi''')
+        self.fake('sass', 'echo "unexpected sass invocation" >> "$LOG"; exit 91')
+        self.fake('ninja', 'echo "unexpected ninja invocation" >> "$LOG"; exit 91')
+        self.fake('meson', '''echo "meson $*" >> "$LOG"
+case "$*" in
+  'setup build adw-gtk3 --prefix=/usr --datadir=share --wrap-mode=nodownload') [ -d adw-gtk3 ];;
+  'install -C build --destdir '*'/stage')
+    theme="$5/usr/share/themes/adw-gtk3-dark"
+    if [ "${THEME_RACE:-0}" = 1 ]; then
+        existing="$XDG_DATA_HOME/themes/adw-gtk3-dark"
+        mkdir -p "$existing"; echo custom > "$existing/sentinel"
+    fi
+    mkdir -p "$theme/gtk-3.0"
+    echo index > "$theme/index.theme"
+    echo dark > "$theme/gtk-3.0/gtk.css"
+    echo dark > "$theme/gtk-3.0/gtk-dark.css";;
+  *) echo 'unexpected meson invocation' >> "$LOG"; exit 91;;
+esac''')
+        return env
+
+    def test_fresh_apt_theme_source_build_stages_and_publishes_dark_variant(self):
+        env = self.theme_fixture()
+        code, out = self.terminal('--fresh', '--yes', env=env, reply=['n', 'y', 'n'])
+        self.assertEqual(code, 0, out)
+        self.assertIn('https://github.com/lassekongo83/adw-gtk3', out)
+        self.assertIn('GTK3 palette switching: installed the user dark base theme', out)
+        base = self.root / 'data/themes/adw-gtk3-dark'
+        self.assertEqual((base / 'gtk-3.0/gtk-dark.css').read_text(), 'dark\n')
+        self.assertFalse(list(self.root.glob('revenant-build.*')))
+        effects = self.log.read_text()
+        self.assertIn('theme clone', effects)
+        self.assertNotIn('unexpected', effects)
+        self.assertNotIn('sudo', effects)
+
+    def test_fresh_apt_theme_candidate_is_preferred_to_source(self):
+        env = self.theme_fixture()
+        self.fake('apt-cache', "echo '  Candidate: 6.0-1'")
+        self.fake('sudo', '''[ "$*" = 'apt-get install -y -q --no-remove adw-gtk3' ] || exit 91
+echo 'install theme package' >> "$LOG"
+theme="$REVENANT_SYSTEM_ROOT/usr/share/themes/adw-gtk3-dark/gtk-3.0"
+mkdir -p "$theme"
+for css in gtk.css gtk-dark.css; do echo packaged > "$theme/$css"; done''')
+        code, out = self.terminal('--fresh', '--yes', env=env, reply=['n', 'y'])
+        self.assertEqual(code, 0, out)
+        self.assertIn('GTK3 palette switching: installed adw-gtk3', out)
+        self.assertIn('install theme package', self.log.read_text())
+        self.assertNotIn('theme clone', self.log.read_text())
+
+    def test_fresh_apt_theme_source_does_not_replace_competing_path(self):
+        env = self.theme_fixture() | {'THEME_RACE': '1'}
+        code, out = self.terminal('--fresh', '--yes', env=env, reply=['n', 'y'])
+        self.assertEqual(code, 1, out)
+        self.assertIn('dark base theme needed (source install failed)', out)
+        theme = self.root / 'data/themes/adw-gtk3-dark'
+        self.assertEqual([p.name for p in theme.iterdir()], ['sentinel'])
+        self.assertEqual((theme / 'sentinel').read_text(), 'custom\n')
+        self.assertNotIn('sudo', self.log.read_text())
+        self.assertFalse(list(self.root.glob('revenant-build.*')))
+
+    def test_fresh_apt_theme_disabled_and_declined_do_not_download(self):
+        env = self.theme_fixture()
+        code, out = self.install('--fresh', '--yes', '--no-packages', env=env)
+        self.assertEqual(code, 0, out)
+        self.assertIn('dark base theme needed (packages and downloads disabled', out)
+        code, out = self.terminal('--fresh', '--yes', env=env, reply=['n', 'n'])
+        self.assertEqual(code, 0, out)
+        self.assertIn('dark base theme needed (upstream build not approved)', out)
+        self.assertFalse((self.root / 'data/themes').exists())
+        self.assertNotRegex(self.log.read_text(), r'theme clone|meson|sudo|unexpected')
 
     def test_fresh_debian_preview_shows_commands_without_mutation(self):
         env = self.package_env('debian')
@@ -710,6 +792,315 @@ esac''')
         self.assertEqual(code, 0, out)
         self.assertFalse(marker.exists())
         self.assertTrue((self.target / '.installed-from.json').exists())
+
+    def test_starter_custom_apps_module(self):
+        starter = ROOT / 'i3/starter'
+        code = '''import json, runpy, sys
+from pathlib import Path
+main = Path(sys.argv[1])
+keys = main.parent / 'modules/keys.config'
+editor = runpy.run_path(sys.argv[2])
+print(json.dumps(editor['read_bindings'](main, keys, editor['read_modules'](keys))))'''
+        out = subprocess.check_output(['python3', '-B', '-c', code, str(starter / 'config'),
+                                       str(ROOT / 'scripts/i3/i3-key-editor.py')],
+                                      env=self.env | {'PYTHONPATH': str(ROOT / 'scripts/i3')})
+        state = json.loads(out)
+        self.assertIn('Custom Apps', state['sections'])
+        self.assertFalse(any(b['section'] == 'Custom Apps' for b in state['bindings']))
+
+    def terminal_fixture(self):
+        env = self.package_env('debian')
+        shutil.copytree(ROOT / 'i3/starter', self.src / 'i3/starter', dirs_exist_ok=True)
+        # Use a restricted PATH so a host terminal or alternatives link cannot satisfy the probe.
+        for name in ('bash', 'dirname', 'readlink', 'python3', 'sed', 'sort', 'grep', 'head'):
+            path = shutil.which(name)
+            assert path is not None
+            (self.bin / name).symlink_to(path)
+        # Debian i3-wm 4.24-1's search loop; the fixture must never be executed.
+        self.fake('i3-sensible-terminal', '''for terminal in "$TERMINAL" x-terminal-emulator mate-terminal gnome-terminal terminator xfce4-terminal urxvt rxvt termit Eterm aterm uxterm xterm roxterm termite lxterminal terminology st qterminal lilyterm tilix terminix konsole kitty guake tilda alacritty hyper wezterm rio; do
+    if command -v "$terminal" > /dev/null 2>&1; then
+        exec "$terminal" "$@"
+    fi
+done
+echo 'unexpected wrapper invocation' >> "$LOG"; exit 91''')
+        self.fake('sudo', '''[ "$*" = 'apt-get install -y -q --no-remove kitty' ] || {
+    echo "unexpected sudo $*" >> "$LOG"; exit 91;
+}
+echo 'install kitty' >> "$LOG"
+/bin/cp "$KITTY_FIXTURE" "${0%/*}/kitty"''')
+        kitty = self.root / 'kitty'
+        kitty.write_text('#!/bin/sh\necho "unexpected terminal invocation" >> "$LOG"\nexit 91\n')
+        kitty.chmod(0o755)
+        return env | {'PATH': str(self.bin), 'KITTY_FIXTURE': str(kitty)}
+
+    def prepare_starter_terminal(self):
+        env = self.terminal_fixture()
+        code, out = self.install('--fresh', '--no-packages', '-y')
+        self.assertEqual(code, 0, out)
+        shutil.rmtree(self.config / 'i3')  # Exercise creation, not replacement.
+        self.log.unlink()
+        return env
+
+    def use_real_i3_validation(self):
+        real = shutil.which('i3')
+        if real:
+            self.fake('i3', f'[ "$1" = -C ] && exec {real} "$@"')
+
+    def test_commented_starter_still_resolves_terminal(self):
+        env = self.prepare_starter_terminal()
+        self.use_real_i3_validation()
+        (self.bin / 'x-terminal-emulator').symlink_to(env['KITTY_FIXTURE'])
+        code, out = self.install('--i3-starter', '--no-packages', '-y', env=env)
+        self.assertEqual(code, 0, out)
+        main = self.config / 'i3/config'
+        main.write_text('# personal comment\n' + main.read_text())
+        checked = subprocess.run([str(self.bin / 'i3'), '-C', '-c', str(main)], cwd=main.parent,
+                                 env=self.env | env, capture_output=True, text=True)
+        self.assertEqual(checked.returncode, 0, checked.stderr)
+        code, out = self.install('--fresh', '--no-packages', '-y', env=env)
+        self.assertEqual(code, 0, out)
+        self.assertIn('Open terminal: resolves to x-terminal-emulator', out)
+
+    def test_guided_append_checks_global_terminal_outside_resize_mode(self):
+        env = self.prepare_starter_terminal()
+        self.use_real_i3_validation()
+        self.fake('xterm', 'echo unexpected >> "$LOG"; exit 91')
+        main = self.config / 'i3/config'
+        main.parent.mkdir()
+        main.write_text('set $mod Mod4\nbindsym $mod+Return exec xterm\n'
+                        'mode "resize" {\n bindsym $mod+Return mode "default"\n}\n')
+        code, out = self.terminal('--fresh', '--no-packages', '-y', env=env, reply=['y', 'n'])
+        self.assertEqual(code, 0, out)
+        self.assertIn('Open terminal: resolves to xterm', out)
+        if self.log.exists():
+            self.assertNotIn('unexpected', self.log.read_text())
+
+    def test_starter_replacement_carries_working_terminal_into_stage(self):
+        env = self.prepare_starter_terminal()
+        self.use_real_i3_validation()
+        self.fake('alacritty', 'echo unexpected >> "$LOG"; exit 91')
+        action = f'exec {self.bin / "alacritty"} --hold'
+        main = self.config / 'i3/config'
+        main.parent.mkdir()
+        original = f'set $mod Mod4\nbindsym $mod+Return {action}\n# keep in backup\n'
+        main.write_text(original)
+        code, out = self.terminal('--i3-starter', '-y', env=env, width=160, reply=['replace i3', 'n'])
+        self.assertEqual(code, 0, out)
+        self.assertIn(f'preserve Open terminal: {action}', out)
+        self.assertIn(f'Open terminal: resolves to {self.bin / "alacritty"}', out)
+        self.assertNotIn('Install Kitty for', out)
+        self.assertIn(f'bindsym $mod+Return {action}', (main.parent / 'modules/keys/10-apps.config').read_text())
+        self.assertEqual((self.config / 'i3.bak/config').read_text(), original)
+        if self.log.exists():
+            self.assertNotIn('unexpected', self.log.read_text())
+
+    def test_starter_resolves_rebound_labelled_terminal_and_carries_selection(self):
+        env = self.prepare_starter_terminal()
+        self.use_real_i3_validation()
+        self.fake('ghostty', 'echo unexpected >> "$LOG"; exit 91')
+        code, out = self.install('--i3-starter', '--no-packages', '-y', env=env)
+        self.assertEqual(code, 0, out)
+        main = self.config / 'i3/config'
+        apps = main.parent / 'modules/keys/10-apps.config'
+        original = apps.read_text().replace(
+            'bindsym $mod+Return exec --no-startup-id i3-sensible-terminal',
+            'bindsym $mod+F12 exec --no-startup-id ghostty')
+        apps.write_text(original)
+        checked = subprocess.run([str(self.bin / 'i3'), '-C', '-c', str(main)], cwd=main.parent,
+                                 env=self.env | env, capture_output=True, text=True)
+        self.assertEqual(checked.returncode, 0, checked.stderr)
+        code, out = self.install('--fresh', '--no-packages', '-y', env=env)
+        self.assertEqual(code, 0, out)
+        self.assertIn('Open terminal: resolves to ghostty', out)
+        self.assertEqual(apps.read_text(), original)
+        code, out = self.terminal('--i3-starter', '-y', env=env, reply=['replace i3', 'n'])
+        self.assertEqual(code, 0, out)
+        self.assertIn('preserve Open terminal: exec --no-startup-id ghostty', out)
+        self.assertIn('Open terminal: resolves to ghostty', out)
+        self.assertNotIn('Install Kitty for', out)
+        self.assertIn('bindsym $mod+Return exec --no-startup-id ghostty', apps.read_text())
+        self.assertEqual((self.config / 'i3.bak/modules/keys/10-apps.config').read_text(), original)
+        self.assertNotIn('unexpected', self.log.read_text() if self.log.exists() else '')
+
+    def test_duplicate_labelled_terminals_are_unverified(self):
+        env = self.prepare_starter_terminal()
+        main = self.config / 'i3/config'
+        main.parent.mkdir()
+        original = ('set $mod Mod4\n# Action: Open terminal\nbindsym $mod+F11 exec kitty\n'
+                    '# Action: Open terminal\nbindsym $mod+F12 exec ghostty\n')
+        main.write_text(original)
+        code, out = self.terminal('--i3-starter', '--no-packages', '-y', env=env, reply=['replace i3'])
+        self.assertEqual(code, 3, out)
+        self.assertIn('cannot safely determine the current Open terminal binding', out)
+        self.assertEqual(main.read_text(), original)
+
+    def test_terminal_check_does_not_treat_rofi_binding_as_terminal(self):
+        env = self.prepare_starter_terminal()
+        self.use_real_i3_validation()
+        self.fake('rofi', 'echo unexpected >> "$LOG"; exit 91')
+        main = self.config / 'i3/config'
+        main.parent.mkdir()
+        original = 'set $mod Mod4\nbindsym $mod+Return exec rofi -show drun\n# Keep my launcher\n'
+        main.write_text(original)
+        checked = subprocess.run([str(self.bin / 'i3'), '-C', '-c', str(main)], cwd=main.parent,
+                                 env=self.env | env, capture_output=True, text=True)
+        self.assertEqual(checked.returncode, 0, checked.stderr)
+        for args, reply, expected_code in ((('--fresh',), ['n', 'n'], 0),
+                                           (('--i3-starter',), ['replace i3', 'n'], 3)):
+            with self.subTest(args=args):
+                code, out = self.terminal(*args, '--no-packages', '-y', env=env, reply=reply)
+                self.assertEqual(code, expected_code, out)
+                self.assertIn('binding could not be determined' if expected_code == 0 else
+                              'cannot safely determine the current Open terminal binding', out)
+                self.assertNotIn('Open terminal: resolves', out)
+                self.assertNotIn('preserve Open terminal:', out)
+                self.assertNotIn('Install Kitty for', out)
+                self.assertEqual(main.read_text(), original)
+                self.assertFalse(main.parent.with_name('i3.bak').exists())
+                self.assertFalse((main.parent / 'modules').exists())
+                if self.log.exists():
+                    self.assertNotIn('unexpected', self.log.read_text())
+
+    def test_starter_replacement_rejects_uninterpreted_terminal_customizations(self):
+        env = self.prepare_starter_terminal()
+        main = self.config / 'i3/config'
+        main.parent.mkdir()
+        for customized in ('bindsym Mod4+Return exec sh -c "exec user-terminal"\n',
+                           'include custom/*.config\n',
+                           'bindsym Mod4+Return exec foo\nbindsym Mod1+Return exec bar\n'):
+            with self.subTest(customized=customized):
+                main.write_text(customized)
+                code, out = self.terminal('--i3-starter', '-y', env=env, reply=['replace i3', 'n'])
+                self.assertEqual(code, 3, out)
+                self.assertIn('cannot safely determine the current Open terminal binding', out)
+                self.assertNotIn('Install Kitty for', out)
+                self.assertEqual(main.read_text(), customized)
+                self.assertFalse(main.parent.with_name('i3.bak').exists())
+
+    def test_guided_append_with_no_binding_offers_kitty_and_addition_instructions(self):
+        env = self.prepare_starter_terminal()
+        self.use_real_i3_validation()
+        main = self.config / 'i3/config'
+        main.parent.mkdir()
+        original = 'set $mod Mod4\n# personal config\n'
+        main.write_text(original)
+        self.fake('sudo', '''if [ "$*" = 'apt-get install -y -q --no-remove kitty' ]; then
+    echo 'install kitty' >> "$LOG"
+    /bin/cp "$KITTY_FIXTURE" "${0%/*}/kitty"
+else
+    [ "$1" = apt-get ] && [ "$2" = install ]
+fi''')
+        code, out = self.terminal('--fresh', '-y', env=env, width=160, reply=['n', 'y', 'y', 'n'])
+        self.assertEqual(code, 0, out)
+        self.assertIn('Install Kitty for', out)
+        self.assertIn('bindsym Mod4+Return exec --no-startup-id kitty', out)
+        self.assertTrue(main.read_text().startswith(original))
+        self.assertTrue(main.with_name('config.bak').exists(), out)
+        self.assertNotIn('exec --no-startup-id kitty', main.read_text())
+        self.assertIn('install kitty', self.log.read_text())
+
+    def test_no_packages_summary_reports_missing_optional_features(self):
+        env = self.terminal_fixture()
+        (self.bin / 'clipmenud').unlink()
+        (self.bin / 'xwallpaper').unlink()
+        code, out = self.install('--fresh', '--no-packages', '-y', env=env)
+        self.assertEqual(code, 0, out)
+        summary = out.rsplit('Summary', 1)[-1]
+        self.assertIn('Clipboard text history:', summary)
+        self.assertIn('clipmenu 7', summary)
+        self.assertIn('Wallpaper:', summary)
+        self.assertIn('sudo apt install xwallpaper', summary)
+        self.assertNotRegex(self.log.read_text(), r'(?m)^(sudo|curl|clone) ')
+
+    def test_starter_missing_terminal_offers_separate_kitty_install(self):
+        env = self.prepare_starter_terminal()
+        code, out = self.terminal('--i3-starter', '-y', env=env, reply='y')
+        self.assertEqual(code, 0, out)
+        self.assertIn('Install Kitty', out)
+        self.assertIn('Open terminal: resolves to kitty', out)
+        self.assertEqual(self.log.read_text().count('install kitty'), 1)
+        self.assertNotIn('unexpected', self.log.read_text())
+
+    def test_starter_no_packages_and_declined_kitty_leave_shortcut_and_give_next_step(self):
+        env = self.prepare_starter_terminal()
+        for args, reply, reason in ((('--no-packages',), None, 'packages disabled'),
+                                    ((), 'n', 'not approved')):
+            with self.subTest(args=args):
+                code, out = self.terminal('--i3-starter', '-y', *args, env=env, reply=reply)
+                self.assertEqual(code, 0, out)
+                self.assertIn(reason, out)
+                self.assertIn('sudo apt install kitty', out)
+                self.assertEqual('Install Kitty for' in out, not args)
+        self.assertNotIn('install kitty', self.log.read_text())
+        self.assertNotIn('unexpected', self.log.read_text())
+        binding = self.config / 'i3/modules/keys/10-apps.config'
+        self.assertEqual(binding.read_bytes(), (ROOT / 'i3/starter/modules/keys/10-apps.config').read_bytes())
+
+    def test_starter_alternatives_preserve_working_terminal_without_launch(self):
+        env = self.prepare_starter_terminal()
+        (self.bin / 'x-terminal-emulator').symlink_to(env['KITTY_FIXTURE'])
+        code, out = self.terminal('--i3-starter', '-y', env=env)
+        self.assertEqual(code, 0, out)
+        self.assertIn('Open terminal: resolves to x-terminal-emulator', out)
+        self.assertNotIn('Install Kitty for', out)
+        self.assertNotIn('unexpected', self.log.read_text())
+
+    def test_starter_terminal_override_is_one_executable(self):
+        env = self.prepare_starter_terminal()
+        selected = self.root / 'user terminal'
+        selected.symlink_to(env['KITTY_FIXTURE'])
+        (self.bin / 'x-terminal-emulator').symlink_to(env['KITTY_FIXTURE'])
+        for override, expected in ((str(selected), f'resolves to {ascii(str(selected))}'),
+                                   (f'{selected} --hold', 'resolves to x-terminal-emulator')):
+            with self.subTest(override=override):
+                code, out = self.install('--i3-starter', '--no-packages', '-y',
+                                         env=env | {'TERMINAL': override})
+                self.assertEqual(code, 0, out)
+                self.assertIn(f'Open terminal: {expected}', out)
+        self.assertNotIn('unexpected', self.log.read_text())
+
+    def test_starter_does_not_verify_recursive_terminal_override(self):
+        env = self.prepare_starter_terminal()
+        alias = self.bin / 'wrapper-alias'
+        alias.symlink_to('i3-sensible-terminal')
+        (self.bin / 'x-terminal-emulator').symlink_to(env['KITTY_FIXTURE'])
+        code, out = self.install('--i3-starter', '--no-packages', '-y', env=env | {'TERMINAL': str(alias)})
+        self.assertEqual(code, 0, out)
+        self.assertIn('Open terminal: binding could not be determined', out)
+        self.assertNotIn('unexpected', self.log.read_text())
+
+    def test_older_starter_reports_manual_custom_apps_migration_without_replacing_bindings(self):
+        env = self.prepare_starter_terminal()
+        (self.bin / 'x-terminal-emulator').symlink_to(env['KITTY_FIXTURE'])
+        code, out = self.install('--i3-starter', '--no-packages', '-y', env=env)
+        self.assertEqual(code, 0, out)
+        keys = self.config / 'i3/modules/keys'
+        (keys / '11-custom-apps.config').unlink()
+        binding = keys / '10-apps.config'
+        customized = binding.read_text().replace('$mod+e', '$mod+Shift+e')
+        binding.write_text(customized)
+        code, out = self.install('--fresh', '--no-packages', '-y', env=env)
+        self.assertEqual(code, 0, out)
+        self.assertIn('adding only the empty Custom Apps module', out)
+        self.assertEqual(binding.read_text(), customized)
+        self.assertFalse((keys / '11-custom-apps.config').exists())
+        self.assertFalse((self.config / 'i3.bak').exists())
+
+    def test_guided_fresh_preserves_known_terminal_and_reports_unknown_complex_binding(self):
+        env = self.prepare_starter_terminal()
+        self.fake('xterm', 'echo unexpected >> "$LOG"; exit 91')
+        main = self.config / 'i3/config'
+        main.parent.mkdir()
+        for binding, expected in (('xterm -hold', 'resolves to xterm'),
+                                  ('sh -c "exec xterm"', 'could not be determined')):
+            with self.subTest(binding=binding):
+                text = f'set $mod Mod4\nbindsym $mod+Return exec {binding}\n'
+                main.write_text(text)
+                code, out = self.terminal('--fresh', '--no-packages', '-y', env=env, reply='n')
+                self.assertEqual(code, 0, out)
+                self.assertIn(expected, out)
+                self.assertEqual(main.read_text(), text)
+                self.assertNotIn('unexpected', self.log.read_text())
 
     def test_i3_rejected_never_publishes_and_existing_requires_phrase(self):
         self.fresh()
