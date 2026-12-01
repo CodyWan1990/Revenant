@@ -85,9 +85,9 @@ up packages, i3 and login defaults. Add `--no-packages` to **both** installer
 commands if you manage [dependencies](#packages) yourself: it skips package
 transactions, optional downloads/builds and all installer `sudo` calls.
 Provide Quickshell 0.3+ and the dependencies for the features you want
-yourself. Kitty is a separate opt-in if the installer confirms the i3
-terminal binding is missing or doesn't resolve; it is not part of the package
-bundle. See [terminal checks and first-login recovery](docs/installer.md#terminal-and-first-login-readiness).
+yourself. Kitty is included in the fresh-install package bundle on every
+supported distro. Installing it does not switch an existing working i3
+terminal shortcut. See [terminal checks and first-login recovery](docs/installer.md#terminal-and-first-login-readiness).
 The GTK3 dark base
 also has a [separate approval and prerequisites](docs/installer.md#gtk3-palette-switching).
 

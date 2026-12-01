@@ -358,7 +358,7 @@ if (( setup_packages )); then
                 # fonts and icons: Cascadia Code NF is the bar's default font
                 fonts-cascadia-code fonts-noto-color-emoji papirus-icon-theme fontconfig
                 # what the theme hooks recolour, and the tools they use
-                qt5ct qt6ct xsettingsd libglib2.0-bin libgtk-3-bin
+                kitty qt5ct qt6ct xsettingsd libglib2.0-bin libgtk-3-bin
                 # for the optional clipmenu source build
                 git build-essential libx11-dev libxfixes-dev xz-utils
             )
@@ -379,7 +379,7 @@ if (( setup_packages )); then
                 networkmanager pipewire pipewire-pulse wireplumber libpulse bluez bluez-utils upower
                 brightnessctl lm_sensors cava dex
                 ttf-cascadia-code-nerd noto-fonts-emoji papirus-icon-theme fontconfig
-                qt5ct qt6ct xsettingsd glib2 gtk3 adw-gtk-theme
+                kitty qt5ct qt6ct xsettingsd glib2 gtk3 adw-gtk-theme
                 # Arch's clipmenu is 6.x; version 7 is built below
                 git base-devel libx11 libxfixes xz
             )
@@ -396,7 +396,7 @@ if (( setup_packages )); then
                 NetworkManager pipewire pipewire-pulseaudio wireplumber pulseaudio-utils bluez upower
                 brightnessctl lm_sensors cava dex-autostart
                 cascadia-code-nf-fonts google-noto-color-emoji-fonts papirus-icon-theme fontconfig
-                qt5ct qt6ct xsettingsd glib2 gtk3 adw-gtk3-theme
+                kitty qt5ct qt6ct xsettingsd glib2 gtk3 adw-gtk3-theme
                 # to build clipmenu and xwallpaper (below): Fedora packages neither
                 git gcc make xz libX11-devel libXfixes-devel pixman-devel libxcb-devel xcb-util-devel
                 xcb-util-image-devel libpng-devel libjpeg-turbo-devel libXpm-devel

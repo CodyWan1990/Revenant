@@ -535,6 +535,17 @@ echo 'install ninja-build' >> "$LOG"
         self.assertFalse((self.root / 'data/themes').exists())
         self.assertNotRegex(self.log.read_text(), r'theme clone|meson|sudo|unexpected')
 
+    def test_fresh_package_plans_include_kitty(self):
+        for distro, command in (('debian', 'apt-get install'), ('ubuntu', 'apt-get install'),
+                                ('arch', 'pacman -Syu'), ('fedora', 'dnf install')):
+            with self.subTest(distro=distro):
+                shutil.rmtree(self.root / 'system', ignore_errors=True)
+                env = self.package_env(distro)
+                code, out = self.install('--fresh', '--dry-run', env=env)
+                self.assertEqual(code, 0, out)
+                self.assertRegex(out, rf'(?m)^  would run: sudo {command} .*\bkitty\b')
+                self.assertFalse(self.log.exists(), out)
+
     def test_fresh_debian_preview_shows_commands_without_mutation(self):
         env = self.package_env('debian')
         code, out = self.install('--fresh', '-n', '-y', env=env)
@@ -1030,27 +1041,27 @@ echo 'install kitty' >> "$LOG"
                 self.assertEqual(main.read_text(), customized)
                 self.assertFalse(main.parent.with_name('i3.bak').exists())
 
-    def test_guided_append_with_no_binding_offers_kitty_and_addition_instructions(self):
+    def test_guided_append_with_no_binding_installs_bundled_kitty_and_shows_binding(self):
         env = self.prepare_starter_terminal()
         self.use_real_i3_validation()
         main = self.config / 'i3/config'
         main.parent.mkdir()
         original = 'set $mod Mod4\n# personal config\n'
         main.write_text(original)
-        self.fake('sudo', '''if [ "$*" = 'apt-get install -y -q --no-remove kitty' ]; then
-    echo 'install kitty' >> "$LOG"
-    /bin/cp "$KITTY_FIXTURE" "${0%/*}/kitty"
-else
-    [ "$1" = apt-get ] && [ "$2" = install ]
-fi''')
-        code, out = self.terminal('--fresh', '-y', env=env, width=160, reply=['n', 'y', 'y', 'n'])
+        self.fake('sudo', '''case " $* " in
+  ' apt-get install -y -q --no-remove '*" kitty "*)
+    echo 'install bundled kitty' >> "$LOG"
+    /bin/cp "$KITTY_FIXTURE" "${0%/*}/kitty";;
+  *) echo "unexpected sudo $*" >> "$LOG"; exit 91;;
+esac''')
+        code, out = self.terminal('--fresh', '-y', env=env, width=160, reply=['n', 'y', 'n'])
         self.assertEqual(code, 0, out)
-        self.assertIn('Install Kitty for', out)
+        self.assertNotIn('Install Kitty for', out)
         self.assertIn('bindsym Mod4+Return exec --no-startup-id kitty', out)
         self.assertTrue(main.read_text().startswith(original))
         self.assertTrue(main.with_name('config.bak').exists(), out)
         self.assertNotIn('exec --no-startup-id kitty', main.read_text())
-        self.assertIn('install kitty', self.log.read_text())
+        self.assertIn('install bundled kitty', self.log.read_text())
 
     def test_no_packages_summary_reports_missing_optional_features(self):
         env = self.terminal_fixture()
