@@ -4,6 +4,13 @@ set -eu
 [ "${I3SHELL_TEST:-}" = 1 ]
 state="$HOME/power-profile"
 case "${1:-}" in
+    list)
+        if [ -f "$HOME/power-profile-limited" ]; then
+            printf "* balanced:\n    PlatformDriver:\tplaceholder\n"
+        else
+            printf "  performance:\n    CpuDriver:\ttest\n* balanced:\n    PlatformDriver:\tplaceholder\n  power-saver:\n"
+        fi
+        ;;
     get)
         if [ -f "$state" ]; then actual=$(cat "$state"); else actual=balanced; fi
         # Hold each post-write read until the test has inspected the UI.
@@ -17,6 +24,14 @@ case "${1:-}" in
         printf '%s\n' "$actual"
         ;;
     set)
+        if [ -f "$HOME/power-profile-mismatch" ]; then
+            case "$2" in
+                performance|power-saver)
+                    printf '%s\n' "$2" >> "$HOME/power-profile-writes"
+                    if [ "$2" = performance ]; then sleep 0.5; exit 1; fi
+                    exit 0 ;;  # success without applying the request
+            esac
+        fi
         case "$2" in
             performance) sleep 0.5 ;;
             balanced) ;;

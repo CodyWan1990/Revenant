@@ -218,6 +218,12 @@ QtObject {
     property bool osdMic: true
     property int osdTimeoutMs: 1500
 
+    // System sleep, independent of the X11 monitor settings in session.env.
+    // Keep raw JSON values so the policy can reject invalid types without coercion.
+    property var idleAcMinutes: -1
+    property var idleBatteryMinutes: -1
+    property var lidAction: "default"
+
     // ─── Updates (services/Updates.qml) ───
     property int updatesIntervalHours: 12
     property bool updatesFlatpak: true
@@ -344,6 +350,9 @@ QtObject {
         osdEnabled: "osd.enabled",
         osdMic: "osd.mic",
         osdTimeoutMs: "osd.timeoutMs",
+        idleAcMinutes: "power.idleAcMinutes",
+        idleBatteryMinutes: "power.idleBatteryMinutes",
+        lidAction: "power.lidAction",
         updatesIntervalHours: "updates.intervalHours",
         updatesFlatpak: "updates.flatpak",
         updatesSnap: "updates.snap",

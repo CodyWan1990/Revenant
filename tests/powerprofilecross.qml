@@ -61,7 +61,7 @@ ShellRoot {
             check(labels(a, b) === "Balanced / Balanced", "both bars read the initial Balanced profile");
             check(read(reads) === "get", "the two bars share one initial poll");
             wheel(a, 120);
-            check(labels(a, b) === "Performance / Performance", "wheel on A updates both labels (" + labels(a, b) + ")");
+            check(a.profile === "balanced" && b.profile === "balanced", "both confirmed labels stay Balanced during the delayed write");
             check(sample.text === "Balanced", "preview keeps its sample label while live bars change");
         } else if (step === 3) {
             if (ticks < 2) return;
@@ -85,11 +85,18 @@ ShellRoot {
                 "cross-bar wheel reversal also settles on Balanced");
             first.active = second.active = false;
         } else if (step === 6) {
+            releaseReads.run(["touch", home + "/power-profile-limited"]);
+        } else if (step === 7) {
             first.active = true;
         } else {
             const count = read(reads).split("\n").length;
             if (count < 4 && ticks < 40) return;
             check(count === 4, "after removing both bars, adding a live bar starts polling again with one fresh read");
+            check(a.profiles.map(p => p.id).join() === "balanced", "a missing daemon profile is not selectable");
+            a.set("performance");
+            wheel(a, 120);
+            check(a.profile === "balanced" && a.profiles.length === 1 && read(writes).split("\n").length === 4,
+                "direct and wheel requests cannot select an unsupported profile");
             finish();
             return;
         }

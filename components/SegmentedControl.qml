@@ -15,6 +15,8 @@ Item {
     property string label: ""
     property var model: []
     property string currentValue: ""
+    /// Optional keyboard origin for a pending choice; does not move the indicator.
+    property string stepFromValue: ""
     property string valueRole: ""
     property string textRole: ""
     /// Width of the label column; widen it for long setting names.
@@ -24,9 +26,11 @@ Item {
 
     readonly property int count: (model ?? []).length
     /// Index of currentValue in the model, -1 when it isn't one of them.
-    readonly property int activeIndex: {
+    readonly property int activeIndex: indexOfValue(currentValue)
+
+    function indexOfValue(value) {
         for (let i = 0; i < count; i++)
-            if (valueAt(i) === currentValue)
+            if (valueAt(i) === value)
                 return i;
         return -1;
     }
@@ -51,7 +55,10 @@ Item {
         return s.charAt(0).toUpperCase() + s.slice(1);
     }
 
-    function currentIndex() { return Math.max(0, activeIndex); }
+    function currentIndex() {
+        const origin = stepFromValue ? indexOfValue(stepFromValue) : -1;
+        return origin >= 0 ? origin : Math.max(0, activeIndex);
+    }
 
     function keyAdjust(delta) {
         if (!enabled || count === 0)

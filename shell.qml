@@ -7,10 +7,14 @@ import Quickshell
 import Quickshell.Io
 import "panels" as Panels
 import "services" as Services
+import "services/power" as Power
 
 /// Entry point — spawns a TopBar on every connected screen,
 /// plus single-instance overlay panels (launcher, etc.).
 ShellRoot {
+    // Instantiate once at login so saved opt-in policy is not tied to Settings.
+    Component.onCompleted: Power.SleepPolicy.setPageShown(false)
+
     PersistentProperties {
         id: startup
         property bool monitorsRestored: false

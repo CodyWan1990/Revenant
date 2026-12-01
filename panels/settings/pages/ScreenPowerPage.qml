@@ -1,12 +1,11 @@
 import QtQuick
+import Quickshell.Services.UPower
 import "../../../services" as Services
+import "../../../services/power" as Power
 import "../../../components" as Components
 import "../../../components/settings" as SettingsUi
 
-/// Settings → Screen & power: X screen blanking (xset s) and monitor power
-/// saving (DPMS), via Services.Session — saved per machine and re-applied at
-/// every X login. Fullscreen video and the bar's keep-awake toggle can still
-/// hold the screen on.
+/// Settings → Screen & power: machine profiles, system suspend, and X11 displays.
 SettingsUi.SettingsPage {
     id: root
     anchors.fill: parent
@@ -15,7 +14,37 @@ SettingsUi.SettingsPage {
     readonly property var v: Services.Session.values
     readonly property bool dpms: v.DPMS === "on"
 
-    /// Usual idle times in minutes; 0 = Never.
+    property bool loaded: false
+    readonly property bool watching: loaded && pageShown
+    onWatchingChanged: {
+        Services.PowerProfile.watch(watching);
+        Power.SleepPolicy.setPageShown(watching);
+    }
+    Component.onCompleted: loaded = true
+    Component.onDestruction: {
+        if (watching) {
+            Services.PowerProfile.watch(false);
+            Power.SleepPolicy.setPageShown(false);
+        }
+    }
+
+    readonly property var battery: Power.SleepPolicy.battery
+    readonly property var policyStatus: Power.SleepPolicy.status
+    readonly property var sleepChoices: [
+        { id: "default", name: "System default" }, { id: "never", name: "Never" }
+    ]
+
+    function sleepStatusText(): string {
+        if (Power.SleepPolicy.error) return Power.SleepPolicy.error;
+        if (!policyStatus) return "Checking sleep controls…";
+        if (!policyStatus.active) return "Sleep policy is unavailable outside an active local X11 session.";
+        if (!policyStatus.sourceVerified) return "Could not verify the power source; no idle policy is applied.";
+        if (!Power.SleepPolicy.inhibitIdle) return "System default: Revenant leaves idle sleep to logind on this power source.";
+        return policyStatus.idleHeld ? "Logind’s automatic idle action is inhibited."
+            : policyStatus.idleError || "Logind’s automatic idle action could not be inhibited.";
+    }
+
+    /// Usual display idle times in minutes; 0 = Never.
     readonly property var minuteChoices: [
         { value: 0, label: "Never" }, { value: 1, label: "1 min" }, { value: 5, label: "5 min" },
         { value: 10, label: "10 min" }, { value: 15, label: "15 min" }, { value: 30, label: "30 min" },
@@ -67,9 +96,99 @@ SettingsUi.SettingsPage {
     Components.Card {
         x: root.horizontalPadding
         width: root.rowWidth
-        title: "When you're away"
-        description: "What the screen does when you haven't touched the mouse or keyboard for a while. "
-            + "Full-screen videos, and the coffee-cup widget on the bar, keep it on."
+        title: "Machine power profile"
+        description: "Sets the system-wide power profile. The bar’s Power profile widget uses the same setting."
+
+        Components.StatusLine {
+            kind: "info"
+            text: Services.PowerProfile.profile === "unavailable" ? "No confirmed machine power profile."
+                : !Services.PowerProfile.profile ? "Checking available power profiles…"
+                : "Current profile: " + Services.PowerProfile.nameOf(Services.PowerProfile.profile)
+        }
+        Components.SegmentedControl {
+            objectName: "powerProfileChoice"
+            visible: count > 0
+            model: Services.PowerProfile.availableProfiles
+            valueRole: "id"; textRole: "name"
+            currentValue: Services.PowerProfile.profile
+            stepFromValue: Services.PowerProfile.requested
+            onSelected: id => Services.PowerProfile.set(id)
+        }
+        Components.StatusLine { kind: "info"; text: Services.PowerProfile.pendingText }
+        Components.StatusLine { kind: "error"; text: Services.PowerProfile.error }
+    }
+
+    Components.Card {
+        x: root.horizontalPadding
+        width: root.rowWidth
+        title: "System sleep"
+        description: "Controls system sleep, not just the monitors. Never blocks logind’s automatic idle action only; "
+            + "it does not block manual, lid-triggered or critical-battery sleep."
+
+        Components.StatusLine {
+            kind: "info"
+            text: Power.SleepPolicy.source === "unknown" ? "Power source unknown"
+                : Power.SleepPolicy.source === "battery" ? "On battery power" : "On AC power"
+        }
+        Components.StatusLine {
+            kind: "info"
+            text: root.battery ? Math.round(root.battery.percentage * 100) + "% · "
+                + UPowerDeviceState.toString(root.battery.state) : ""
+        }
+        SettingsUi.OptionRow {
+            title: "On AC power"
+            enabled: Services.Settings.ready
+            Components.SegmentedControl {
+                objectName: "acSleepChoice"
+                model: root.sleepChoices
+                valueRole: "id"; textRole: "name"
+                currentValue: Power.SleepPolicy.neverOnAc ? "never" : "default"
+                onSelected: value => Services.Settings.idleAcMinutes = value === "never" ? 0 : -1
+            }
+        }
+        SettingsUi.OptionRow {
+            visible: Power.SleepPolicy.hasBattery
+            title: "On battery power"
+            enabled: Services.Settings.ready
+            Components.SegmentedControl {
+                objectName: "batterySleepChoice"
+                model: root.sleepChoices
+                valueRole: "id"; textRole: "name"
+                currentValue: Power.SleepPolicy.neverOnBattery ? "never" : "default"
+                onSelected: value => Services.Settings.idleBatteryMinutes = value === "never" ? 0 : -1
+            }
+        }
+        Components.StatusLine {
+            kind: Power.SleepPolicy.error || root.policyStatus?.idleError ? "error" : "info"
+            text: root.sleepStatusText()
+        }
+        SettingsUi.OptionRow {
+            objectName: "lidChoice"
+            visible: Power.SleepPolicy.lidPresent
+            title: "When the lid closes"
+            description: "Do nothing inhibits logind’s lid switch action while Revenant is running in this session."
+            enabled: Services.Settings.ready
+            Components.SegmentedControl {
+                model: [{ id: "default", name: "System default" }, { id: "ignore", name: "Do nothing" }]
+                valueRole: "id"; textRole: "name"
+                currentValue: Power.SleepPolicy.lidAction
+                onSelected: value => Services.Settings.lidAction = value
+            }
+        }
+        Components.StatusLine {
+            kind: root.policyStatus?.lidError ? "error" : "info"
+            text: Power.SleepPolicy.lidAction !== "ignore" || !root.policyStatus ? ""
+                : root.policyStatus.lidHeld ? "Logind’s lid switch action is inhibited."
+                : root.policyStatus.lidError || "The lid switch action is not inhibited."
+        }
+    }
+
+    Components.Card {
+        x: root.horizontalPadding
+        width: root.rowWidth
+        title: "Display idle"
+        description: "Controls screen blanking and monitor power saving (DPMS), not computer suspend. "
+            + "Full-screen videos and the coffee-cup widget on the bar can keep the display on."
         enabled: Services.Session.ready
 
         Components.StatusLine {

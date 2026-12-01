@@ -4,6 +4,7 @@ import Quickshell.Io
 import "components/bar" as BarUi
 import "lib" as Lib
 import "widgets" as Widgets
+import "services" as Services
 
 /// The slow Performance write must not overtake a later Balanced request.
 /// tests/bin/powerprofilesctl keeps independent fake daemon state in $HOME.
@@ -36,6 +37,8 @@ ShellRoot {
         if (step === 0) {
             if (widget.profile !== "balanced" && ticks < 40) return;
             check(widget.text === "Balanced", "initial daemon profile is Balanced");
+            check(Services.PowerProfile.availableProfiles?.map(p => p.id).join() === "performance,balanced,power-saver",
+                "only profile headings from list become choices");
             const actions = widget.children.find(item => item instanceof BarUi.WidgetActions);
             actions.wheelDelta(120, 0);
             actions.wheelDelta(-120, 10);
@@ -53,11 +56,12 @@ ShellRoot {
         } else if (step === 2) {
             const count = read(reads).split("\n").length;
             if (count < 3 && ticks < 40) return;
-            check(count === 3 && widget.text === "Power saver",
-                "a get started before the new set cannot overwrite its optimistic selection (" + widget.text + ")");
+            check(count === 3 && widget.profile === "balanced" && Services.PowerProfile.requested === "power-saver",
+                "an unconfirmed request is separate from the actual profile (" + widget.text + ")");
             release("rollback");
         } else {
-            if (widget.text !== "Balanced" && ticks < 40) return;
+            if ((widget.text !== "Balanced" || Services.PowerProfile.requested) && ticks < 40) return;
+            check((Services.PowerProfile.error ?? "").includes("Power saver"), "the rejected profile is reported");
             check(widget.text === "Balanced" && read(state) === "balanced",
                 "a rejected set rolls the UI back to the daemon's Balanced (" + widget.text + ")");
             timer.stop();

@@ -19,7 +19,7 @@ BarUi.BarWidget {
     Component.onDestruction: if (watching) Services.PowerProfile.watch(false)
 
     readonly property string profile: preview ? "balanced" : Services.PowerProfile.profile
-    readonly property var profiles: Services.PowerProfile.profiles
+    readonly property var profiles: preview ? Services.PowerProfile.profiles : Services.PowerProfile.availableProfiles
     readonly property var current: profiles.find(p => p.id === profile) ?? null
 
     function set(id) {
@@ -31,10 +31,12 @@ BarUi.BarWidget {
 
     text: (instance.showName ?? false) && current ? current.name : ""
     // Hidden without power-profiles-daemon (the poll then says "unavailable").
-    visible: profile !== "unavailable"
+    visible: profile !== "unavailable" || Services.PowerProfile.error !== ""
 
     function cycle(direction) {
-        const index = profiles.indexOf(current);   // Includes requests from other bars not yet confirmed.
+        if (preview || !profiles.length) return;
+        const start = Services.PowerProfile.requested || profile;
+        const index = profiles.findIndex(p => p.id === start);
         if (direction === "" || index < 0) set(profiles[(index + 1) % profiles.length].id);
         else {
             const next = profiles[index + (direction === "up" ? -1 : 1)];
@@ -62,6 +64,14 @@ BarUi.BarWidget {
             spacing: 6
 
             Components.PopupHeader { width: parent.width; text: "Power profile"; separatorOpacity: 0.3 }
+            Components.StatusLine {
+                kind: "info"
+                text: root.preview ? "" : Services.PowerProfile.pendingText
+            }
+            Components.StatusLine {
+                kind: "error"
+                text: root.preview ? "" : Services.PowerProfile.error
+            }
 
             Repeater {
                 model: root.profiles

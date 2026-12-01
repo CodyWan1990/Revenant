@@ -184,7 +184,8 @@ agent), kitty (themed whenever it is installed).
 | Default apps | your XDG MIME associations | `scripts/system/default-apps.py` |
 | Network → Saved networks & VPNs | NetworkManager profiles (connect, auto-connect, delete; may ask via polkit) | `scripts/system/network.py` (nmcli) |
 | Autostart | `~/.config/autostart/*.desktop` (run at login by `dex --autostart`); `exec` lines in the i3 config (checked with `i3 -C`, no reload); `systemctl --user` enable/disable/start/stop | `scripts/system/autostart.py` |
-| Keyboard, Screen & power, Autostart ▸ At login | `session.env` in the config dir, applied now with `xset`, and by the shell at every start (`session.py start`; the login volume once per session) |
+| Keyboard, Screen & power ▸ Display idle, Autostart ▸ At login | live X11 keyboard/display settings and login volume; preferences in `session.env` | `scripts/system/session.py` (`xset` for keyboard and display; login volume once per session) |
+| [Screen & power](docs/screen-power.md) ▸ Machine power profile / System sleep | daemon-owned machine profile; temporary sleep overrides, with sleep choices in `settings.json` | `powerprofilesctl` for profiles; logind for sleep overrides in an active local X11 session |
 
 Settings → Password prompts makes the shell the session's polkit agent
 (`services/Polkit.qml` + `panels/PolkitPanel.qml`). `scripts/system/polkit-agent.sh`
