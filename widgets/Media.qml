@@ -4,7 +4,9 @@ import "../services" as Services
 import "../components" as Components
 import "../components/bar" as BarUi
 
-/// MPRIS media player widget — track info + prev/play/next controls; click track info to open player popup.
+/// MPRIS media player widget — track info + prev/play/next controls. Clicks
+/// and scroll on the track info follow its Click & scroll options (left
+/// click: the player popup).
 /// The audio visualiser is built in (Dux Shell's media widget, MIT): small bars
 /// beside the track on the bar and/or a wide strip in the popup
 /// (`visualizer`: both | bar | popup | off), fed by the shared cava.
@@ -15,13 +17,34 @@ Item {
     property var instance: ({})
     Layout.fillHeight: true
     // Zero width (not just invisible) with no player, so the bar leaves no gap.
-    implicitWidth: activePlayer !== null ? playerRow.implicitWidth + 10 : 0
-    visible: activePlayer !== null
+    implicitWidth: shown ? playerRow.implicitWidth + 10 : 0
+    visible: shown
+    /// A player to show (and, with Hide when paused, it is playing).
+    readonly property bool shown: activePlayer !== null && (playing || !opts.hideWhenPaused)
+    readonly property string previewNote: activePlayer !== null && !shown ? "nothing is playing." : ""
 
-    property var activePlayer: Services.Media.playingPlayer
-    readonly property string viz: instance.visualizer ?? "both"
+    /// The options (WidgetCatalog), fallbacks filled in.
+    readonly property var opts: Services.WidgetCatalog.values("media", instance)
+
+    /// The options editor's preview: the playing player, else a sample one
+    /// (read only; nothing in a preview can call it).
+    readonly property bool preview: bar?.preview === true
+    property var activePlayer: Services.Media.pick(opts.preferredPlayer) ?? (preview ? samplePlayer : null)
+    readonly property var samplePlayer: ({ isPlaying: true, trackTitle: Services.WidgetCatalog.sample("media") ?? "Song title",
+                                           trackArtist: "Artist", trackAlbum: "Album", identity: "" })
+    readonly property string viz: opts.visualizer
     readonly property bool playing: activePlayer?.isPlaying ?? false
     readonly property color accent: Services.Colors.byKey(instance.color, Services.Colors.mprisUnderline)
+
+    /// The track info's built-in click / scroll actions (WidgetActions).
+    readonly property var clickActions: ({
+        popup: () => mprisPopup.isOpen ? mprisPopup.close() : mprisPopup.open(),
+        playPause: () => { if (root.activePlayer?.canTogglePlaying) root.activePlayer.togglePlaying(); },
+        next: () => { if (root.activePlayer?.canGoNext) root.activePlayer.next(); },
+        previous: () => { if (root.activePlayer?.canGoPrevious) root.activePlayer.previous(); },
+        skip: dir => root.clickActions[dir === "down" ? "next" : "previous"](),
+        seek: dir => { if (root.activePlayer?.canSeek) root.activePlayer.seek(dir === "up" ? 5 : -5); }
+    })
 
     BarUi.BarItem {
         style: root.instance.style ?? "underline"
@@ -33,7 +56,7 @@ Item {
             spacing: 6
 
             Components.MediaTransportControls {
-                visible: root.instance.showControls ?? true
+                visible: root.opts.showControls
                 player: root.activePlayer
                 spacing: 8
                 sideSize: root.bar?.fontSize ?? 14
@@ -44,9 +67,11 @@ Item {
 
             // Visualiser beside the track (only while playing).
             BarUi.CavaBars {
-                visible: (root.viz === "both" || root.viz === "bar") && root.playing && Services.Cava.available
+                visible: (root.viz === "both" || root.viz === "bar") && root.playing
+                    && (Services.Cava.available || root.preview)
                 active: visible
-                bars: root.instance.vizBars ?? 8
+                still: root.preview
+                bars: root.opts.vizBars
                 barWidth: 3
                 maxHeight: (root.bar ? root.bar.implicitHeight : 30) - 12
                 color: root.accent
@@ -61,7 +86,7 @@ Item {
                 elide: Text.ElideRight
                 maximumLineCount: 1
                 Layout.alignment: Qt.AlignVCenter
-                Layout.maximumWidth: root.instance.maxWidth ?? 250
+                Layout.maximumWidth: root.opts.maxWidth
                 textFormat: Text.RichText
 
                 text: {
@@ -74,21 +99,23 @@ Item {
                     let artist = root.activePlayer.trackArtist || "";
                     // Placeholders expand to "" when the player reports nothing, so
                     // collapse the separators an empty field leaves behind.
-                    let display = Services.Fmt.fill(root.instance.format ?? "{artist} - {title}", {
+                    let display = Services.Fmt.fill(root.opts.format, {
                         artist: artist,
                         title: title,
                         album: root.activePlayer.trackAlbum || "",
                         player: root.activePlayer.identity || ""
                     }).replace(/^[\s\-—:]+|[\s\-—:]+$/g, "");
-                    let max = root.instance.maxChars ?? 35;
+                    let max = root.opts.maxChars;
                     if (display.length > max) display = display.substring(0, Math.max(1, max - 3)) + "...";
                     return (icon === "" ? "" : icon + " ") + Services.Icons.esc(display);
                 }
 
-                MouseArea {
+                BarUi.WidgetActions {
                     anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: mprisPopup.isOpen ? mprisPopup.close() : mprisPopup.open()
+                    bar: root.bar
+                    instance: root.instance
+                    rows: Services.WidgetCatalog.actionsFor("media")
+                    builtins: root.clickActions
                 }
             }
         }

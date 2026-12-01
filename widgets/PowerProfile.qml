@@ -1,10 +1,8 @@
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
 import "../services" as Services
 import "../components" as Components
 import "../components/bar" as BarUi
-import "../lib" as Lib
 
 /// Power profile (power-profiles-daemon via powerprofilesctl), modelled on
 /// Dux Shell's power-profile picker (MIT). Click: choose Performance /
@@ -12,32 +10,44 @@ import "../lib" as Lib
 BarUi.BarWidget {
     id: root
 
-    property string profile: ""
-    readonly property var profiles: [
-        { id: "performance", name: "Performance", hint: "Highest clocks, most power" },
-        { id: "balanced", name: "Balanced", hint: "The default" },
-        { id: "power-saver", name: "Power saver", hint: "Lower clocks, quieter fans" }
-    ]
+    /// The options editor's preview: no polling, a sample profile.
+    readonly property bool preview: bar?.preview === true
+    property bool ready: false
+    readonly property bool watching: ready && !preview
+    onWatchingChanged: Services.PowerProfile.watch(watching)
+    Component.onCompleted: ready = true
+    Component.onDestruction: if (watching) Services.PowerProfile.watch(false)
+
+    readonly property string profile: preview ? "balanced" : Services.PowerProfile.profile
+    readonly property var profiles: Services.PowerProfile.profiles
     readonly property var current: profiles.find(p => p.id === profile) ?? null
 
     function set(id) {
-        Quickshell.execDetached(["powerprofilesctl", "set", id]);
-        root.profile = id;               // optimistic; the next poll confirms
+        if (!preview) Services.PowerProfile.set(id);
     }
 
     icon: "profile-" + (profile || "balanced")
     defaultAccent: Services.Colors.color5
-    clickable: true
-    onClicked: popup.isOpen ? popup.close() : popup.open()
+
     text: (instance.showName ?? false) && current ? current.name : ""
     // Hidden without power-profiles-daemon (the poll then says "unavailable").
     visible: profile !== "unavailable"
 
-    Lib.PolledProcess {
-        id: poll
-        command: ["sh", "-c", "command -v powerprofilesctl >/dev/null && powerprofilesctl get || echo unavailable"]
-        interval: 15000
-        onOutput: text => root.profile = text.trim()
+    function cycle(direction) {
+        const index = profiles.indexOf(current);   // Includes requests from other bars not yet confirmed.
+        if (direction === "" || index < 0) set(profiles[(index + 1) % profiles.length].id);
+        else {
+            const next = profiles[index + (direction === "up" ? -1 : 1)];
+            if (next) set(next.id);
+        }
+    }
+
+    BarUi.WidgetActions {
+        anchors.fill: parent
+        bar: root.bar
+        instance: root.instance
+        rows: Services.WidgetCatalog.actionsFor("powerProfile")
+        builtins: ({ popup: () => popup.isOpen ? popup.close() : popup.open(), cycle: dir => root.cycle(dir) })
     }
 
     Components.WidgetPopup {
@@ -61,7 +71,7 @@ BarUi.BarWidget {
                     readonly property bool selected: modelData.id === root.profile
                     width: parent.width
                     height: 46
-                    radius: 12
+                    radius: Services.Ui.radiusMd
                     color: selected ? Services.Colors.primaryContainer
                         : hover.containsMouse ? Services.Colors.surfaceContainer : "transparent"
 

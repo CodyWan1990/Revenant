@@ -1,11 +1,10 @@
 import QtQuick
-import QtQuick.Layouts
 import Quickshell
 import "../../../services" as Services
 import "../../../components" as Components
-import "../../../lib/BarStyle.js" as BarStyle
 import "../../../components/settings" as SettingsUi
 import "../../../components/settings/BarLayout.js" as BarLayout
+import "../../../components/widgeteditor" as WidgetEditorUi
 
 /// Bar widget placement and per-widget settings.
 Flickable {
@@ -25,8 +24,13 @@ Flickable {
     function activate() { activeNav.activate(); }
     function adjust(delta) { activeNav.adjust(delta); }
     function clearCursor() { activeNav.clearCursor(); }
+    /// Other keys (Delete, vim x) go to the open editor's row under the cursor.
+    function keyPress(key, text, modifiers) { return editor.item?.keyPress?.(key, text, modifiers) ?? false; }
 
     function closeDetail() {
+        // The editor's own Esc steps first (WidgetEditor: disarm Reset all…).
+        if (editingId !== "" && (editor.item?.closeDetail?.() ?? false))
+            return true;
         if (editingId === "" && movingId !== "") {
             moveFromStrip(movingId, "done");
             return true;
@@ -419,201 +423,20 @@ Flickable {
         anchors.fill: parent
         z: 1
         active: root.editedWidget !== null
+        sourceComponent: optionsEditor
+    }
 
-        sourceComponent: SettingsUi.SettingsPage {
-            id: ed
-            horizontalPadding: 24
-            verticalPadding: 16
-            contentSpacing: 14
-
-            readonly property var loc: root.editedWidget
-            property bool applyToAllSpacers: false
-            readonly property string optionType: widget?.type === "spacer" ? "separator" : widget?.type ?? ""
-            readonly property bool glyphHidden: widget?.hideGlyph === true || !(widget?.glyph ?? "").trim()
-            readonly property var specs: {
-                const all = Services.WidgetCatalog.options(optionType);
-                // `showIf: "<key>"` rows only appear while that option is on
-                // (e.g. the GPU text, only while GPU is shown).
-                const options = all.filter(spec => !spec.hidden).filter(spec => !spec.showIf || keyValue(spec.showIf));
-                if (optionType !== "separator" || !glyphHidden) return options;
-                return options.filter(spec => spec.key === "width" || spec.key === "hideGlyph");
-            }
-            readonly property var widget: loc?.widget
-            readonly property string surface: widget?.surface ?? "inherit"
-            readonly property string decoration: widget?.style ?? defaultDecoration
-            readonly property string colorKey: widget?.color ?? "auto"
-            readonly property string iconSet: widget?.iconSet ?? "auto"
-            readonly property string defaultDecoration: Services.Settings.defaultStyleFor(widget?.type)
-            readonly property bool hasAppearanceOverrides: surface !== "inherit"
-                || decoration !== defaultDecoration || colorKey !== "auto" || iconSet !== "auto"
-
-            function optValue(spec) {
-                if (optionType === "separator" && spec.key === "width")
-                    return Services.Settings.separatorWidth(widget);
-                if (optionType === "separator" && spec.key === "hideGlyph")
-                    return glyphHidden;
-                return keyValue(spec.key);
-            }
-
-            /// An option's value: the saved one, else an older key it replaced
-            /// (the spec's `legacyKey`, e.g. Disks' old `format` for `custom`),
-            /// else its fallback.
-            function keyValue(key) {
-                const all = Services.WidgetCatalog.options(optionType);
-                const spec = all.find(other => other.key === key);
-                return widget?.[key] ?? (spec?.legacyKey ? widget?.[spec.legacyKey] : undefined) ?? spec?.fallback;
-            }
-
-            function setOpt(spec, value) {
-                if (optionType === "separator")
-                    root.updateSpacerOption(root.editingId, spec.key, value, applyToAllSpacers);
-                else
-                    root.updateWidget(root.editingId, { [spec.key]: value });
-            }
-
-            RowLayout {
-                x: ed.horizontalPadding
-                width: ed.rowWidth
-                spacing: 14
-
-                Components.TextButton {
-                    text: "‹ Back"
-                    onClicked: root.closeDetail()
-                }
-
-                Column {
-                    Layout.fillWidth: true
-
-                    Components.StyledText {
-                        width: parent.width
-                        text: ed.loc ? root.displayName(ed.loc.widget) : ""
-                        font.pixelSize: Services.Ui.textHeading
-                        font.bold: true
-                        elide: Text.ElideRight
-                    }
-
-                    Components.StyledText {
-                        width: parent.width
-                        visible: text !== ""
-                        text: Services.WidgetCatalog.about(ed.widget?.type === "spacer" ? "separator" : ed.widget?.type ?? "")
-                        color: Services.Colors.foreground
-                        font.pixelSize: Services.Ui.textBody
-                        wrapMode: Text.WordWrap
-                    }
-                    Components.StyledText {
-                        width: parent.width
-                        text: ed.loc ? (root.layoutTarget ? "Bar on " + root.layoutTarget : "The bar")
-                            + "  ·  " + root.sectionLabel(ed.loc.sec) + " part"
-                            + "  ·  position " + (ed.loc.index + 1) : ""
-                        color: Services.Colors.surfaceVariantText
-                        font.pixelSize: Services.Ui.textSmall
-                    }
-                }
-            }
-
-            Components.Card {
-                id: optionsCard
-                x: ed.horizontalPadding
-                width: ed.rowWidth
-                title: "Options"
-                visible: ed.specs.length > 0
-
-                Components.SettingsToggle {
-                    visible: ed.optionType === "separator"
-                    label: "Change every divider at once"
-                    description: "Changes here apply to every spacer and divider on this bar."
-                    checked: ed.applyToAllSpacers
-                    onToggled: value => {
-                        ed.applyToAllSpacers = value;
-                        if (value && ed.glyphHidden)
-                            root.updateSpacerOption(root.editingId, "hideGlyph", true, true);
-                    }
-                }
-
-                Repeater {
-                    model: ed.specs
-
-                    delegate: SettingsUi.SettingsOptionEditor {
-                        required property var modelData
-                        width: optionsCard.width - 36
-                        spec: modelData
-                        value: ed.optValue(modelData)
-                        choices: modelData.type === "palette" ? Services.Colors.paletteKeys
-                            : modelData.choicesFrom === "mounts" ? Services.Disks.choices
-                            : (modelData.choices ?? [])
-                        onValueEdited: value => ed.setOpt(modelData, value)
-                    }
-                }
-            }
-
-            Components.Card {
-                x: ed.horizontalPadding
-                width: ed.rowWidth
-                title: "Look"
-                description: "Leave these alone to match the rest of the bar (Bar → Appearance)."
-
-                // Dux widget style override for just this widget.
-                SettingsUi.ChoiceRow {
-                    title: "Background"
-                    choices: [
-                        { value: "inherit", label: "Like the bar", hint: "Follows the style chosen in Bar → Appearance." },
-                        { value: "pill", label: "Bubble", hint: "On its own rounded bubble." },
-                        { value: "plain", label: "None", hint: "Just text and icon, with room around it." },
-                        { value: "polybar", label: "Classic", hint: "Plain text, with an optional underline or box below." }
-                    ]
-                    value: ed.surface
-                    onSelected: value => root.updateWidget(root.editingId, { surface: value })
-                }
-
-                // Only drawn when the widget ends up polybar-style.
-                SettingsUi.ChoiceRow {
-                    title: "Decoration"
-                    visible: BarStyle.effectiveSurface(root.profile.widgetStyle, ed.surface) === "polybar"
-                    choices: [
-                        { value: "none", label: "None", hint: "" },
-                        { value: "underline", label: "Underline", hint: "A coloured line under the widget." },
-                        { value: "box", label: "Box", hint: "A coloured outline around the widget." },
-                        { value: "pill", label: "Bubble", hint: "A rounded coloured outline." }
-                    ]
-                    value: ed.decoration
-                    onSelected: value => root.updateWidget(root.editingId, { style: value })
-                }
-
-                SettingsUi.OptionRow {
-                    title: "Colour"
-                    description: "A colour from your theme, so it changes with it. \"auto\" picks one that suits the widget."
-                    Components.StyledDropdown {
-                        width: parent.width
-                        labelWidth: 0
-                        model: Services.Colors.paletteKeys
-                        currentValue: ed.colorKey
-                        paletteSwatches: true
-                        filterable: true
-                        onSelected: value => root.updateWidget(root.editingId, { color: value })
-                    }
-                }
-
-                SettingsUi.ChoiceRow {
-                    title: "Icon"
-                    choices: [
-                        { value: "auto", label: "Default", hint: "Uses the icon style from Appearance → Fonts & icons." },
-                        { value: "nerd", label: "Nerd Font", hint: "Simple line icon from your font." },
-                        { value: "material", label: "Material", hint: "Rounded icon that comes with the shell." },
-                        { value: "emoji", label: "Emoji", hint: "A colourful emoji." },
-                        { value: "none", label: "None", hint: "No icon, just text." }
-                    ]
-                    value: ed.iconSet
-                    onSelected: value => root.updateWidget(root.editingId, { iconSet: value })
-                }
-
-                Components.TextButton {
-                    text: "Match the bar again"
-                    visible: ed.hasAppearanceOverrides
-                    onClicked: root.updateWidget(root.editingId, {
-                        surface: "inherit", style: ed.defaultDecoration, color: "auto", iconSet: "auto"
-                    })
-                }
-            }
+    /// A widget's options (components/widgeteditor/WidgetEditor.qml).
+    Component {
+        id: optionsEditor
+        WidgetEditorUi.WidgetEditor {
+            loc: root.editedWidget
+            layoutTarget: root.layoutTarget
+            title: loc ? root.displayName(loc.widget) : ""
+            sectionLabel: loc ? root.sectionLabel(loc.sec) : ""
+            onBackRequested: root.closeDetail()
+            onWidgetPatched: patch => root.updateWidget(root.editingId, patch)
+            onSpacerOptionEdited: (key, value, applyToAll) => root.updateSpacerOption(root.editingId, key, value, applyToAll)
         }
     }
 

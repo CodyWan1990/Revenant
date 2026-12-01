@@ -1,0 +1,7 @@
+#!/bin/sh
+# Test stand-in for setxkbmap (scripts/run-qs-tests.sh puts tests/bin first
+# on PATH): logs each call, never changes the real keyboard layout. `-query`
+# reports a US layout.
+echo "$*" >> "$HOME/setxkbmap.log"
+[ "$1" = -query ] && printf 'rules:      evdev\nmodel:      pc105\nlayout:     us\n'
+exit 0

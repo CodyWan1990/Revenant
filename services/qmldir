@@ -11,6 +11,7 @@ singleton Updates Updates.qml
 singleton NotifManager NotifManager.qml
 singleton Settings Settings.qml
 singleton Audio Audio.qml
+singleton PowerProfile PowerProfile.qml
 singleton Fuzzy Fuzzy.qml
 singleton Fmt Fmt.qml
 singleton Ui Ui.qml

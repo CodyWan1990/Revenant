@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import "../services" as Services
 import "../components" as Components
 import "../components/bar" as BarUi
+import "../lib/Thresholds.js" as Thresholds
 
 /// Disks: one widget for any number of drives (Services.Disks). Each drive
 /// picked in its options is a segment on the bar; any of them opens a popup
@@ -20,12 +21,12 @@ Item {
     readonly property var targets: instance.mounts?.length !== undefined ? Array.from(instance.mounts)
         : [instance.path || "/"]
     readonly property var shown: targets.map(target => Services.Disks.byTarget(target)).filter(Boolean)
-    readonly property string labelStyle: instance.labelStyle ?? "icon"
+    readonly property var opts: Services.WidgetCatalog.values("diskUsage", instance)
+    readonly property string labelStyle: opts.labelStyle
 
     function colored(color, text) { return "<font color='" + color + "'>" + text + "</font>"; }
     function percentColor(percent) {
-        return Services.Colors.threshold(percent,
-            instance.warnPct ?? 60, instance.highPct ?? 80, instance.critPct ?? 90);
+        return Services.Colors.levelColor(Thresholds.level(percent, { warn: opts.warnPct, high: opts.highPct, crit: opts.critPct }, "up"));
     }
 
     /// A drive's bar text: its switched-on pieces, unless Custom text is set.
@@ -40,9 +41,9 @@ Item {
         const custom = (instance.custom ?? instance.format ?? "").trim();
         if (custom !== "") return Services.Fmt.fill(custom, values);
         return [
-            [instance.showPercent ?? true, values.pct],
-            [instance.showUsed ?? false, d.human(mount.used) + "/" + d.human(mount.size)],
-            [instance.showFree ?? false, d.human(mount.avail) + " free"]
+            [opts.showPercent, values.pct],
+            [opts.showUsed, d.human(mount.used) + "/" + d.human(mount.size)],
+            [opts.showFree, d.human(mount.avail) + " free"]
         ].filter(piece => piece[0]).map(piece => piece[1]).join(" ");
     }
     function prefix(mount) {

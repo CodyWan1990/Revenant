@@ -164,13 +164,17 @@ It shows up in Settings → Bar → Widgets → Add, marked "yours", as type
 - `icon` is an `Icons` key, or `""` for none.
 - Option rows are the same as the built-ins' (see `services/WidgetCatalog.qml`):
   - `bool`, `text`, `csv` (a comma list, stored as an array)
-  - `int` / `float` (`from`, `to`, `step`, `decimals`, `suffix`)
+  - `int` / `float` (`from`, `to`, `step`, `decimals`, `unit` or the older `suffix`)
   - `preset` (`choices: [{value, label}]`, `allowCustom`, `hint`)
   - `choice` / `enum` (`choices`: strings)
   - `palette` (a colour key)
+  - `multi` (a checklist stored as an array; `choices: [{value, label}]`)
   - `note` (text only, no key)
   - `{ "section": "Title" }` (a heading)
-- Each row may have a `description`.
+  - Planned, accepted already but with basic controls for now: `format`, `parts`, `threshold`, `action` (schema in the WidgetCatalog header). A widget.json using them fails on an older shell.
+- Each row may have a `description`, and `default` (or `fallback`, the same thing).
+- `showIf` shows a row only while another option is set: `"key"`, `"!key"`, `{"key": k, "is": v}`, `{"key": k, "in": [v, …]}` or `{"key": k, "not": v}`.
+- `"preview": "live"` in widget.json lets the options page load your widget for its preview; by default it only draws its icon (your QML may run anything).
 - Don't reuse the shared keys (`id`, `type`, `style`, `color`, `iconSet`, `surface`): every widget already has them, and **Colour** is already on its options page.
 
 `Widget.qml` imports the shell's own modules as `qs.<folder>`. These are the

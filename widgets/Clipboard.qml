@@ -12,13 +12,15 @@ BarUi.BarWidget {
 
     icon: "clipboard"
     defaultAccent: Services.Colors.color6
-    clickable: true
-    onClicked: Services.Actions.clipboard()
+    visible: running || !(instance.hideWhenOff ?? false)
     text: root.armed ? "clear?" : (root.running ? String(root.count) : "off")
 
     property int count: 0
     property bool running: true
     property bool armed: false
+    /// The options editor's preview: no polling, a sample count.
+    readonly property bool preview: bar?.preview === true
+    Component.onCompleted: if (preview) count = 12
 
     // clipdel's dry run prints one line per stored clip; it's a tiny C binary
     // reading the mmap'd store, so polling it is cheap.
@@ -35,7 +37,7 @@ BarUi.BarWidget {
     }
     Timer {
         interval: (root.instance.intervalSec ?? 2) * 1000
-        running: true
+        running: !root.preview
         repeat: true
         triggeredOnStart: true
         onTriggered: countProc.running = true
@@ -43,15 +45,19 @@ BarUi.BarWidget {
 
     Timer { id: disarm; interval: 3000; onTriggered: root.armed = false }
 
-    MouseArea {
+    function clearHistory() {
+        if (!armed) { armed = true; disarm.restart(); return; }
+        armed = false;
+        disarm.stop();
+        Quickshell.execDetached(["clipdel", "-d", ".*"]);
+        count = 0;
+    }
+
+    BarUi.WidgetActions {
         anchors.fill: parent
-        acceptedButtons: Qt.RightButton
-        cursorShape: Qt.PointingHandCursor
-        onClicked: {
-            if (!root.armed) { root.armed = true; disarm.restart(); return; }
-            root.armed = false;
-            Quickshell.execDetached(["clipdel", "-d", ".*"]);
-            root.count = 0;
-        }
+        bar: root.bar
+        instance: root.instance
+        rows: Services.WidgetCatalog.actionsFor("clipboard")
+        builtins: ({ open: () => Services.Actions.clipboard(), clear: () => root.clearHistory() })
     }
 }

@@ -14,9 +14,17 @@ BarUi.BarWidget {
 
     icon: awake ? "coffee" : "sleep"
     defaultAccent: Services.Colors.yellow
-    clickable: true
-    onClicked: hint.isOpen ? hint.close() : hint.open()
+
     text: (instance.showLabel ?? false) ? (awake ? "Awake" : "Idle") : ""
+
+    BarUi.WidgetActions {
+        anchors.fill: parent
+        bar: root.bar
+        instance: root.instance
+        rows: Services.WidgetCatalog.actionsFor("idleInhibitor")
+        builtins: ({ popup: () => hint.isOpen ? hint.close() : hint.open(),
+            toggle: () => Services.Session.keepAwake = !root.awake })
+    }
 
     Components.WidgetPopup {
         id: hint

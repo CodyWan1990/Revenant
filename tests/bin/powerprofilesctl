@@ -1,0 +1,30 @@
+#!/bin/sh
+# Fake daemon, writable only in the test runner's sandbox home.
+set -eu
+[ "${I3SHELL_TEST:-}" = 1 ]
+state="$HOME/power-profile"
+case "${1:-}" in
+    get)
+        if [ -f "$state" ]; then actual=$(cat "$state"); else actual=balanced; fi
+        # Hold each post-write read until the test has inspected the UI.
+        release=""
+        if [ -f "$state" ]; then
+            release="$HOME/power-profile-release-burst"
+            if [ -f "$release" ]; then release="$HOME/power-profile-release-rollback"; fi
+        fi
+        printf 'get\n' >> "$HOME/power-profile-reads"
+        while [ -n "$release" ] && [ ! -f "$release" ]; do sleep 0.05; done
+        printf '%s\n' "$actual"
+        ;;
+    set)
+        case "$2" in
+            performance) sleep 0.5 ;;
+            balanced) ;;
+            power-saver) exit 1 ;;  # rejected by the fake daemon
+            *) exit 2 ;;
+        esac
+        printf '%s\n' "$2" > "$state"
+        printf '%s\n' "$2" >> "$HOME/power-profile-writes"
+        ;;
+    *) exit 2 ;;
+esac

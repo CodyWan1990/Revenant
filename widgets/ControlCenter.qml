@@ -4,9 +4,10 @@ import "../services" as Services
 import "../components/bar" as BarUi
 
 /// Control Center bar widget: one item for network, Bluetooth, notifications
-/// and updates, each indicator switched on or off in its options. Left click
-/// toggles this bar's Control Center (panels/ControlCenter.qml) on the section
-/// in `openOn`; right click toggles Do Not Disturb.
+/// and updates, each indicator switched on or off in its options. Clicks
+/// follow its Click & scroll options: by default left click toggles this
+/// bar's Control Center (panels/ControlCenter.qml) on the section in
+/// `openOn`, right click toggles Do Not Disturb.
 Item {
     id: root
 
@@ -63,11 +64,19 @@ Item {
         bar: root.bar
         style: root.instance.style ?? "underline"
         accent: root.accent
-        clickable: true
-        acceptRight: true
-        onClicked: root.bar?.controlCenter?.toggleSection(root.instance.openOn ?? "last")
-        onRightClicked: Services.NotifManager.dndEnabled = !Services.NotifManager.dndEnabled
         // Nothing switched on still leaves something to click.
         text: root.parts.length ? root.parts.join("&nbsp;&nbsp;&nbsp;") : root.icon("settings", true)
+    }
+
+    BarUi.WidgetActions {
+        anchors.fill: parent
+        bar: root.bar
+        instance: root.instance
+        rows: Services.WidgetCatalog.actionsFor("controlCenter")
+        builtins: ({
+            open: () => root.bar?.controlCenter?.toggleSection(root.instance.openOn ?? "last"),
+            notifications: () => root.bar?.controlCenter?.toggleSection("notifications"),
+            dnd: () => Services.NotifManager.dndEnabled = !Services.NotifManager.dndEnabled
+        })
     }
 }

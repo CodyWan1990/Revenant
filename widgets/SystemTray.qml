@@ -23,6 +23,7 @@ Item {
         return n;
     }
     visible: !(instance.hideWhenEmpty ?? true) || shownCount > 0
+    readonly property string previewNote: showPassive ? "there are no tray icons." : "there are no active tray icons."
     /// SNI "Passive" = the app says nothing needs attention (GNOME/KDE hide these,
     /// e.g. Ubuntu's update-notifier). They reappear when they turn Active/NeedsAttention.
     readonly property bool showPassive: instance.showPassive ?? false
@@ -52,7 +53,7 @@ Item {
 
                 // Symbolic icons are tinted to the bar's text colour (polybar-ish
                 // contrast); full-colour app icons are drawn as they are.
-                readonly property bool symbolic: String(modelData.icon).indexOf("-symbolic") >= 0
+                readonly property bool symbolic: (root.instance.tintSymbolic ?? true) && String(modelData.icon).includes("-symbolic")
 
                 Loader {
                     id: tinted

@@ -4,7 +4,8 @@ import "../services" as Services
 import "../components" as Components
 import "../components/bar" as BarUi
 
-/// Bar weather widget — shows temp + icon. Click opens forecast popup.
+/// Bar weather widget — the temperature and sky icon, plus the town, the
+/// sky in words and "feels like" when switched on. Click opens the forecast.
 /// Replaces: waybar custom/weather module
 Item {
     id: root
@@ -12,6 +13,8 @@ Item {
     property var bar: null
     property var instance: ({})
     readonly property color accent: Services.Colors.byKey(instance.color, Services.Colors.weatherUnderline)
+    /// The options (WidgetCatalog), fallbacks filled in.
+    readonly property var opts: Services.WidgetCatalog.values("weather", instance)
     Layout.fillHeight: true
     implicitWidth: weatherItem.implicitWidth
 
@@ -26,12 +29,17 @@ Item {
         text: {
             let set = root.instance.iconSet ?? "emoji";
             if (!Services.Weather.loaded) return Services.Icons.weatherPrefix(-1, set, root.accent) + "...";
-            let unit = (root.instance.showUnit ?? true) ? Services.Weather.unitSymbol : "";
-            let city = (root.instance.showCity ?? false) && Services.Weather.cityName !== ""
+            const o = root.opts;
+            let unit = o.showUnit ? Services.Weather.unitSymbol : "";
+            let city = o.showCity && Services.Weather.cityName !== ""
                 ? Services.Icons.esc(Services.Weather.cityName) + " " : "";
+            let sky = o.showCondition && Services.Weather.description !== ""
+                ? " " + Services.Icons.esc(Services.Weather.description) : "";
+            let feels = o.showFeelsLike ? " (feels " + Services.Weather.feelsLike + (unit || "\u00b0") + ")" : "";
             return Services.Icons.weatherPrefix(Services.Weather.weatherId, set, root.accent)
                 + city
-                + "<font color='" + Services.Weather.tempColor + "'>" + Services.Weather.temp + unit + "</font>";
+                + "<font color='" + Services.Weather.tempColor + "'>" + Services.Weather.temp + unit + "</font>"
+                + sky + feels;
         }
     }
 

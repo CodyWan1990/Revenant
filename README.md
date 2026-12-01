@@ -57,223 +57,67 @@ to add a backend: [`services/wm/README.md`](services/wm/README.md).
 
 ## Install
 
-Pick the path that matches your machine:
-
-- **[Fresh install](#fresh-install)**: a new or minimal Debian, Ubuntu, Arch
-  or Fedora system. The installer sets up everything, from packages to the
-  login screen.
-- **[Existing i3 setup](#existing-i3-setup)**: you already use i3 and want to
-  keep your config. Add the shell to it, with or without the installer.
+Use `--fresh` for first-time setup. Without it, the installer only offers to
+update a verified copy from the checkout you run it from. If you already
+manage Revenant with Git or Stow at its installed location, keep using that
+workflow instead.
 
 ### Fresh install
 
-Tested on minimal installs of Debian 13, Arch and Fedora 45, and on Ubuntu 26.10.
-
-1. **Install the base system** with a network connection and a user that can
-   use `sudo`. No desktop is needed: the installer adds an X server and a
-   login screen if there's none.
-2. **Install git**, if it isn't there yet:
-
-   | Debian / Ubuntu | Arch | Fedora |
-   |---|---|---|
-   | `sudo apt install git` | `sudo pacman -S git` | `sudo dnf install git` |
-
-3. **Get Revenant and run the installer:**
-
-   ```sh
-   git clone https://github.com/CodyWan1990/Revenant.git ~/Projects/revenant
-   cd ~/Projects/revenant
-   ./install.sh --dry-run    # optional: see what it would do, changing nothing
-   ./install.sh
-   ```
-
-   It asks before each step; press Enter to say yes. It asks for your
-   password when a step needs `sudo`.
-4. **Reboot**, pick **i3** at the login screen (the session menu, usually
-   in a corner) and log in. The bar appears after a moment.
-5. **Get started:**
-
-   | Key | Does |
-   |---|---|
-   | Super + / | lists every shortcut |
-   | Super + d | app launcher |
-   | Super + Return | terminal |
-   | Super + s | Settings |
-   | Super + t | themes |
-   | Super + v | clipboard history |
-
-<details>
-<summary>What the installer does, step by step</summary>
-
-1. **Packages.** Everything a fresh system needs: the shell and its tools,
-   sound, network, Bluetooth, fonts (Cascadia Code NF, Noto Color Emoji),
-   Papirus icons, kitty, qt5ct/qt6ct, xsettingsd, and an X server and
-   LightDM if there's no login screen. It turns on Bluetooth (and
-   NetworkManager, if nothing else manages your network) where the distro
-   leaves them off, and builds what no package provides: clipmenu 7, and
-   on Fedora xwallpaper. Names your release doesn't have are left out
-   rather than failing the install.
-2. **Shell folder.** A copy of the clone in `~/.config/quickshell/revenant`,
-   where the shell runs from.
-3. **i3 config.** With no i3 config yet (or only the default one i3 writes
-   on first start, whose keys clash with the shell's), a starter config
-   with the shell's keys, gaps and colours. Settings → Keybinds and
-   i3 Options edit it. The old config, if any, is kept as
-   `~/.config/i3.before-revenant`.
-4. **Session environment.** `QS_ICON_THEME` (tray icons) and
-   `QT_QPA_PLATFORMTHEME` (Qt colours), written to the file your login
-   screen reads: `~/.xsessionrc` on Debian/Ubuntu, `~/.xprofile` on Arch,
-   `~/.profile` on Fedora.
-5. **Theme.** Applies the current theme (Dracula on a new install) to i3,
-   kitty, GTK and Qt apps, so they match the bar from the first login.
-
-Running it again is safe: what's already done is reported with a ✓ and
-left alone. At the end, anything that needs your attention is listed again.
-
-</details>
-
-#### Distro notes
-
-> [!WARNING]
-> **Debian 13 (trixie): the installer enables `trixie-backports`.**
-> Quickshell is only packaged there, so it adds
-> `/etc/apt/sources.list.d/trixie-backports.list` (after asking). Backports
-> never replace a package on their own, but the install takes the packages
-> it asks for from backports where they're newer, so PipeWire comes from
-> backports too (Quickshell needs its newer library). Answer *no* to keep
-> backports off; the shell can't be installed from packages then. To undo
-> it later, delete that file and run `sudo apt update`.
-
-- **Fedora:** Fedora's own `quickshell` is older than 0.3, so the installer
-  offers the [`errornointernet/quickshell`](https://copr.fedorainfracloud.org/coprs/errornointernet/quickshell)
-  COPR (a community repository), which has the current release.
-- **Arch:** Arch only installs from an up-to-date package database, so the
-  installer upgrades the whole system first (`pacman -Syu`). Arch's
-  Nerd Font is called *CaskaydiaCove Nerd Font*; the shell uses it on its own.
-- **Ubuntu:** everything comes from Ubuntu's own repositories, on a release
-  that packages Quickshell 0.3 (26.10 does). On older ones, build Quickshell
-  from [quickshell.org](https://quickshell.org) first.
-
-### Existing i3 setup
-
-The installer is made for fresh systems, but it can add the shell to one
-you already use without replacing your config. First:
-
-1. **Stop what the shell replaces**, or you'll get two of each. Remove their
-   `exec` lines from your i3 config:
-   - your bar: polybar, or i3bar's `bar { }` block
-   - your notification daemon: dunst or mako (the shell *is* the
-     notification server)
-   - a clipboard manager other than clipmenu, and the rofi or dmenu binds
-     you want the launcher to take over (optional)
-2. **Check for clipmenu 7.** The clipboard panel needs version 7 (a compiled
-   program; `file "$(command -v clipmenud)"` says *ELF*). Version 6 is a
-   shell script; the installer builds 7 for you.
-3. **Know what the theme hooks change.** On every theme switch the shell
-   rewrites kitty's `current-theme.conf` (and adds an include to
-   `kitty.conf`), the GTK and Qt palettes, and i3's window colours. Turn any
-   of them off in Settings → Appearance → Theme hooks.
-
-Then choose one:
-
-#### With the installer
+On Linux, install Bash, Python 3 and Git first. Python is needed even for
+the preview: without it the installer stops before any package actions.
+Run as your ordinary user, not root. The optional package stage supports
+Debian/Ubuntu, Arch and Fedora families and needs network access and `sudo`
+for system changes.
 
 ```sh
 git clone https://github.com/CodyWan1990/Revenant.git ~/Projects/revenant
 cd ~/Projects/revenant
-./install.sh --no-packages --dry-run   # see what it would change
-./install.sh --no-packages             # install the packages yourself (below)
+./install.sh --fresh --dry-run
+./install.sh --fresh
 ```
 
-`--no-packages` skips the package step, so nothing is installed or upgraded
-system-wide. Leave it off if you'd like the installer to install packages
-too. With your own i3 config, it:
+The clone creates `~/Projects/revenant`; you can move it aside if you haven't
+installed from it. After installation, keep the checkout at the same path
+for future managed updates. The preview does not write or prompt. The last
+command offers to copy the shell to `~/.config/quickshell/revenant` and set
+up packages, i3 and login defaults. Add `--no-packages` to **both** installer
+commands if you manage [dependencies](#packages) yourself: it skips package
+transactions, optional downloads/builds and all installer `sudo` calls.
 
-- appends a marked block to the end of it: the shell's window rules, its
-  default keys (`revenant-keys.config`), the theme's window colours and
-  `exec qs -c revenant`, plus clipmenud and xsettingsd. A backup is kept as
-  `config.before-revenant`, and the change is undone if `i3 -C` rejects it.
-- leaves a config it can see you set up by hand alone, and only *points
-  out* polybar, dunst or an i3bar block: removing them is up to you.
+Review the [installer guide](docs/installer.md) for approvals, backup paths
+and recovery. The installer doesn't restart i3 or Quickshell, set up services
+itself, or apply a theme. Finish any manual login/service setup, then log
+into i3 when ready. With the starter config, Super+S opens Settings, Super+D
+opens the launcher and Super+/ lists shortcuts. Apply your theme from
+**Settings → Themes & wallpapers → Colours**.
 
-If your own keys clash with the shell's defaults, `i3 -C` fails and your
-config is put back as it was. Either drop the `revenant-keys.config` line
-from the block and bind the shell's panels yourself, or run
-`./install.sh --i3-starter` to use the starter config instead (yours is
-moved to `~/.config/i3.before-revenant`).
+### Existing i3 setup
 
-Then log out and back in. Or, to stay logged in: restart i3 in place
-(`i3-msg restart`) and start the shell with `setsid -f qs -c revenant`.
+For a first install alongside your existing i3 config, use the fresh workflow
+above, usually with `--no-packages`. A safe, simple i3 config can get a marked
+append with separate consent. If you already use includes, a legacy i3 path,
+Stow links, or custom integration, follow the [manual integration
+steps](docs/installer.md#manual-integration). The installer doesn't remove
+other bars, notification daemons or keybindings for you. Don't use
+`--i3-starter` to add a few bindings: it explicitly offers to replace the
+entire i3 directory if it has files.
 
-#### By hand
+### Update or uninstall
+
+From the **same source checkout** used to install the copy, after putting the
+version you want in that checkout:
 
 ```sh
-git clone https://github.com/CodyWan1990/Revenant.git ~/.config/quickshell/revenant
+./install.sh --dry-run
+./install.sh
 ```
 
-The directory name matters: panel window titles, runtime files and the config
-directory are named after it. Install the [packages](#packages), then add to
-your i3 config:
-
-```
-# Window rules, and $rev / $rev_shot for your own binds (after your colours):
-include ~/.config/quickshell/revenant/i3/revenant.config
-# Optional default shortcuts (Super+D launcher, Super+V clipboard, Print, …):
-include ~/.config/quickshell/revenant/i3/revenant-keys.config
-# Theme colours for i3 windows, written by the theme switch:
-include ~/.config/revenant/i3-colors.config
-
-exec --no-startup-id qs -c revenant
-exec --no-startup-id sh -c 'pgrep -x clipmenud >/dev/null || exec clipmenud'
-```
-
-Nothing goes in a login file: when the shell starts it applies key repeat,
-screen blanking, power saving and your wallpaper itself, as a desktop's
-settings daemon would, and sets the login volume (off unless you turn it on
-in Settings → Autostart) once per session. Restarting the shell is safe:
-it re-applies the same values and leaves your volume alone.
-
-Two optional variables do have to come from your session environment: the
-file your login screen reads (`~/.xsessionrc` on Debian/Ubuntu,
-`~/.xprofile` on Arch, `~/.profile` on Fedora):
-
-```sh
-export QS_ICON_THEME=Papirus-Dark   # any installed icon theme, for tray icons
-export QT_QPA_PLATFORMTHEME=qt5ct   # if you want Qt apps themed
-```
-
-If you want the session settings in place before i3 draws anything, you can
-also run `~/.config/quickshell/revenant/scripts/system/session.py login`
-from a login script; the shell then doesn't set the volume a second time.
-
-Keybinds and Windows & gaps in Settings edit `modules/keys.config` and
-`modules/window-options.config` next to your i3 config; if your config has
-no such modules, the page offers **Set up**, which creates them and adds the
-include lines (checked with `i3 -C`).
-
-### Update
-
-- **Cloned somewhere else and installed with the installer:**
-  `git pull` in the clone, then `./install.sh --no-packages` (it updates the
-  copy in `~/.config/quickshell/revenant`).
-- **Cloned straight into `~/.config/quickshell/revenant`:** `git pull` is
-  enough.
-
-Then restart the shell: `pkill -x qs; setsid -f qs -c revenant`. Your
-settings in `~/.config/revenant/` are never touched by an update. To get the
-current stock bar after an update, pick **Revenant default** in Settings →
-Bar → Widgets → Layouts.
-
-### Uninstall
-
-1. Remove the block between `# >>> revenant` and `# <<< revenant <<<` from
-   your i3 config (or restore `config.before-revenant` /
-   `~/.config/i3.before-revenant`), and the `revenant environment` block
-   from `~/.xsessionrc`, `~/.xprofile` or `~/.profile`.
-2. Delete `~/.config/quickshell/revenant`, and `~/.config/revenant` if you
-   don't want to keep your settings.
-3. Reload i3. Packages the installer added stay installed; remove them with
-   your package manager if you like.
+No implicit `git pull`, packages, i3 edits, theme hooks or session restart.
+For an actual copy change, close only the Quickshell instance using the target
+copy, then preview again. Unchanged, in-place and Stow installs aren't
+rewritten. See [updates and rollback](docs/installer.md#updates-and-rollback)
+and [safe uninstall](docs/installer.md#uninstall).
 
 ### Packages
 
@@ -293,8 +137,7 @@ and more (sound, fonts, icons, kitty, qt5ct/qt6ct, xsettingsd).
 - **NetworkManager** (Wi-Fi, connections) and **PipeWire** (volume, OSD,
   visualiser), **BlueZ** for Bluetooth
 - **clipmenu 7** (`clipmenud`) for text history: no distro packages version 7
-  yet (Arch has 6.x), so build it from [source](https://github.com/cdown/clipmenu)
-  (`make && sudo make install`)
+  yet (Arch has 6.x); see the [upstream build instructions](https://github.com/cdown/clipmenu)
 - `xclip`, `xdotool`, `maim`, ImageMagick, `xwallpaper`, `jq`,
   `xset` / `xrandr`, `notify-send`, `xdg-open`
 - Python modules: python-xlib, PyGObject (`gi`)
@@ -305,7 +148,7 @@ and more (sound, fonts, icons, kitty, qt5ct/qt6ct, xsettingsd).
 |---|---|
 | Debian / Ubuntu | `quickshell` (Debian 13: from `trixie-backports`), `i3 xclip xdotool maim imagemagick xwallpaper jq x11-xserver-utils libnotify-bin xdg-utils network-manager pipewire-pulse python3-xlib python3-gi fonts-noto-color-emoji qml6-module-qt-labs-folderlistmodel qml6-module-qtquick-effects` |
 | Arch | `quickshell i3-wm xclip xdotool maim imagemagick xwallpaper jq xorg-xset xorg-xrandr libnotify xdg-utils networkmanager pipewire-pulse python-xlib python-gobject noto-fonts-emoji` |
-| Fedora | `quickshell` from the [`errornointernet/quickshell`](https://copr.fedorainfracloud.org/coprs/errornointernet/quickshell) COPR (Fedora's own is older than 0.3), `i3 xclip xdotool maim ImageMagick jq xset xrandr libnotify xdg-utils NetworkManager pipewire-pulseaudio python3-xlib python3-gobject google-noto-color-emoji-fonts`; xwallpaper isn't packaged, so build it from its [release](https://github.com/stoeckmann/xwallpaper/releases) |
+| Fedora | `quickshell` (if your Fedora package is below 0.3, see [repository options](docs/installer.md#packages-and-system-changes)), `i3 xclip xdotool maim ImageMagick jq xset xrandr libnotify xdg-utils NetworkManager pipewire-pulseaudio python3-xlib python3-gobject google-noto-color-emoji-fonts`; xwallpaper isn't packaged, so build it from its [release](https://github.com/stoeckmann/xwallpaper/releases) |
 
 Optional; each feature hides or says what's missing without them:
 `cava` (audio visualiser), `brightnessctl`, `power-profiles-daemon`,
@@ -595,9 +438,9 @@ one at its `RESULT:` line. A new test is a `tests/<name>.qml` that prints
 for a `RESULT:` line, the process exiting or the timeout, then TERM the
 sandboxed `qs` process group and KILL it 3 s later.
 
-Widget files loaded by path aren't hot-reloaded; restart with
-`pkill -x qs; setsid -f qs -c revenant`. For logs, run
-`qs -c revenant` in a terminal (`qs log` lags).
+Widget files loaded by path aren't hot-reloaded. Close only the Revenant
+instance you are developing against, then start it again. See
+[how to stop the targeted instance](docs/installer.md#updates-and-rollback).
 
 ## Layout
 
@@ -611,7 +454,7 @@ components/          shared building blocks (text, buttons, cards, popups, …)
 panels/              windows and dropdowns (TopBar, ControlCenter, ClipboardPanel, …)
   settings/pages/    one file per Settings page
 widgets/             bar widgets; file = catalog type (services/WidgetCatalog.qml)
-scripts/             clipboard/  screenshot/  theming/  i3/  system/  dev/
+scripts/             clipboard/  screenshot/  theming/  i3/  system/  install/  dev/
 i3/                  revenant.config (rules) and revenant-keys.config (default binds)
 themes/  assets/  tests/
 ```
@@ -653,6 +496,7 @@ Settings controls, fonts and spacing: [docs/settings-ui.md](docs/settings-ui.md)
 | `system/color-pick.py`, `rfkill.py`, `click-watch.py` | colour picker, Bluetooth, dropdowns | python3-xlib / rfkill |
 | `system/user-widgets.py` | `services/WidgetCatalog.qml` | your widgets folder as JSON; `check <folder>` |
 | `system/agents-doc.sh` | `shell.qml`, at start | copies AGENTS.md to the config dir |
+| [`install/shell-copy.py`](scripts/install/shell-copy.py) | `install.sh` | plans and publishes managed copies and guided i3/login edits |
 | `dev/check.sh`, `check-architecture.sh`, `run-qs-tests.sh`, `check-widget.sh` | you, before committing | see *Develop* |
 
 ## License

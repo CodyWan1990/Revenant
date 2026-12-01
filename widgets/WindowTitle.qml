@@ -30,7 +30,7 @@ Item {
             Components.StyledText {
                 id: windowIconText
                 textFormat: Text.RichText
-                text: (wtRoot.instance.prefix ?? "| ") + Services.Icons.markup("window", wtRoot.instance.iconSet ?? "emoji", Services.Colors.byKey(wtRoot.instance.color, Services.Colors.foreground))
+                text: Services.Icons.esc(wtRoot.instance.prefix ?? "| ") + Services.Icons.markup("window", wtRoot.instance.iconSet ?? "emoji", Services.Colors.byKey(wtRoot.instance.color, Services.Colors.foreground))
                 color: Services.Colors.foreground
                 font.pixelSize: Services.Settings.fontSize
             }
@@ -39,7 +39,8 @@ Item {
                 id: windowTitleText
                 textFormat: Text.PlainText
                 text: Services.Wm.focusedWindowTitle
-                color: Services.Colors.foreground
+                color: (wtRoot.instance.colorTitle ?? false)
+                    ? Services.Colors.byKey(wtRoot.instance.color, Services.Colors.foreground) : Services.Colors.foreground
                 font.pixelSize: Services.Settings.fontSize
                 elide: Text.ElideRight
                 Layout.maximumWidth: wtRoot.maxTitleWidth

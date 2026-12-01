@@ -65,6 +65,8 @@ for path in sys.argv[1:]:
     compile(open(path, encoding="utf-8").read(), path, "exec")
 EOF
 
+python3 -B -m unittest discover -s "$root/tests/install" -v
+
 bash "$root/scripts/dev/run-qs-tests.sh"
 
 # 5. The example user widgets load (and so the qs.* imports they document work).

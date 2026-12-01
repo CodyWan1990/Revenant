@@ -5,7 +5,8 @@ import "../services" as Services
 import "../components" as Components
 import "../components/bar" as BarUi
 
-/// Volume widget — scroll to adjust, left-click to mute, right-click opens slider popup.
+/// Volume widget. By default (its Click & scroll options): scroll adjusts,
+/// left click mutes, right click opens the slider popup.
 Item {
     id: root
 
@@ -39,6 +40,16 @@ Item {
         return Services.Icons.prefix("vol-high", set, acc);
     }
 
+    /// The volume after one scroll notch. The Loudest-allowed cap only stops
+    /// a raise: a volume already above it (set elsewhere) is left alone by a
+    /// scroll up and steps down from where it is.
+    function scrolledVolume(current, up) {
+        const step = (instance.scrollStep ?? 5) / 100;
+        const max = (instance.maxVolume ?? 100) / 100;
+        if (up) return Math.max(current, Math.min(max, current + step));
+        return Math.max(0, current - step);
+    }
+
     function micIcon() {
         let set = root.instance.iconSet ?? "emoji";
         return Services.Icons.prefix(micMuted ? "mic-muted" : "mic", set, root.accent);
@@ -56,23 +67,17 @@ Item {
             : ((root.instance.showPercent ?? true) ? root.volumePercent + "%" : ""))
     }
 
-    MouseArea {
+    BarUi.WidgetActions {
         anchors.fill: parent
-        acceptedButtons: Qt.LeftButton | Qt.RightButton
-        onClicked: event => {
-            if (event.button === Qt.LeftButton) {
-                if (root.sink?.audio) root.sink.audio.muted = !root.sink.audio.muted;
-            } else if (event.button === Qt.RightButton) {
-                volPopup.isOpen ? volPopup.close() : volPopup.open();
-            }
-        }
-        onWheel: event => {
-            if (!root.sink?.audio) return;
-            let step = (root.instance.scrollStep ?? 5) / 100;
-            let max = (root.instance.maxVolume ?? 100) / 100;
-            let newVol = root.sink.audio.volume + (event.angleDelta.y > 0 ? step : -step);
-            root.sink.audio.volume = Math.max(0, Math.min(max, newVol));
-        }
+        bar: root.bar
+        instance: root.instance
+        rows: Services.WidgetCatalog.actionsFor("audio")
+        builtins: ({
+            mute: () => { if (root.sink?.audio) root.sink.audio.muted = !root.sink.audio.muted; },
+            popup: () => volPopup.isOpen ? volPopup.close() : volPopup.open(),
+            micMute: () => { if (root.source?.audio) root.source.audio.muted = !root.source.audio.muted; },
+            volume: dir => { if (root.sink?.audio) root.sink.audio.volume = root.scrolledVolume(root.sink.audio.volume, dir === "up"); }
+        })
     }
 
     Components.WidgetPopup {
@@ -164,7 +169,7 @@ Item {
             Rectangle {
                 width: parent.width
                 height: 28
-                radius: 4
+                radius: Services.Ui.radiusSm
                 color: root.micMuted
                     ? Services.Colors.withAlpha(Services.Colors.color1, 0.2)
                     : (micMuteMa.containsMouse ? Services.Colors.color0 : "transparent")

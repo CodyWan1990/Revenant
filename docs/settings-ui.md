@@ -142,6 +142,30 @@ A page whose parts swap without changing the column's height (tabs of one
 height) calls `refreshStops()` itself (`Qt.callLater`), since SettingsPage
 only notices height and child changes.
 
+## Widget options editor
+
+Settings → Bar → Widgets → a widget's **Options** opens
+[`WidgetEditor`](../components/widgeteditor/WidgetEditor.qml). See
+[Bar widget options](widget-options.md) for the controls, storage and user
+widget schema.
+
+| Part | Role |
+|---|---|
+| [`BarWidgetsPage`](../panels/settings/pages/BarWidgetsPage.qml) | Owns the edited bar layout and applies `widgetPatched(patch)` and `spacerOptionEdited(key, value, applyToAll)` from the editor. |
+| [`WidgetEditor`](../components/widgeteditor/WidgetEditor.qml) and [`EditorHeader`](../components/widgeteditor/EditorHeader.qml) | Pin Back, widget identity and location, reset confirmation and preview above scrolling cards. The editor builds patches; `undefined` removes an override. The header disarms a pending reset before Esc goes back. |
+| [`OptionGroupCard`](../components/widgeteditor/OptionGroupCard.qml) and [`LookRows`](../components/widgeteditor/LookRows.qml) | Main, Appearance, Click & scroll and Advanced. Advanced starts collapsed and its expansion is remembered per type for the session. Applicable shared look controls follow the widget-specific Appearance rows. |
+| [`OptionRowShell`](../components/widgeteditor/OptionRowShell.qml) and [`SettingsOptionEditor`](../components/settings/SettingsOptionEditor.qml) | Label and control columns, stacked below `Ui.px(640)`. The shell adds a changed marker, default caption and reset slot to the shared editor. Its cursor stops are the control's plus ↺ when reset is available; Delete or Vim NORMAL `x` resets from any of those stops. The shared editor dispatches the four richer row types as well as the existing controls. |
+| [`WidgetPreview`](../components/widgeteditor/WidgetPreview.qml) and [`PreviewBar`](../components/bar/PreviewBar.qml) | The non-focusable strip loads live/sample widgets with a preview bar (no screen or Control Center), or draws a picture. An input shield describes gestures; it doesn't dispatch them. |
+| [`WidgetActions`](../components/bar/WidgetActions.qml) | On the real bar, dispatches configured gestures to widget callbacks, allowlisted panels, Settings pages or shell commands. Dispatch is disabled for a preview bar. |
+
+[`WidgetCatalog`](../services/WidgetCatalog.qml) owns the option specs and
+fallbacks. [`OptionSpec`](../lib/OptionSpec.js) normalizes rows, resolves
+conditions and values, derives stored keys, builds patches and supplies
+format examples. [`ClickAction`](../lib/ClickAction.js) parses and describes
+action strings; [`Thresholds`](../lib/Thresholds.js) reads warning levels and
+keeps them ordered in the editor. See the tests for [option handling](../tests/widgetoptions.qml),
+[editor keys](../tests/widgeteditorkeys.qml) and [gesture dispatch](../tests/widgetclicks.qml).
+
 ## Themes & wallpapers parts
 
 | Part | Where | Is |

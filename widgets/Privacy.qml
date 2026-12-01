@@ -32,12 +32,18 @@ Item {
         return p["application.name"] || p["application.process.binary"] || n.name || "Unknown";
     }
 
-    readonly property var micUsers: streams.filter(n => (n.properties?.["media.class"] === "Stream/Input/Audio")
+    /// The options editor's preview: a sample recording app while none is.
+    readonly property bool preview: bar?.preview === true
+    readonly property var liveMicUsers: streams.filter(n => (n.properties?.["media.class"] === "Stream/Input/Audio")
         && !systemTap(n) && !(n.audio && n.audio.muted))
-    readonly property var camUsers: streams.filter(n => n.properties?.["media.class"] === "Stream/Input/Video"
-        && n.properties?.["media.role"] !== "Screen")
+    readonly property var micUsers: !(instance.showMic ?? true) ? []
+        : preview ? [{ name: "Recorder" }] : liveMicUsers
+    readonly property var camUsers: !(instance.showCamera ?? true) ? []
+        : preview ? [{ name: "Camera app" }] : streams.filter(n => n.properties?.["media.class"] === "Stream/Input/Video"
+            && n.properties?.["media.role"] !== "Screen")
 
     readonly property bool active: micUsers.length > 0 || camUsers.length > 0
+    readonly property color accent: Services.Colors.byKey(instance.color, Services.Colors.orange)
 
     // Bound so properties / mute state stay live.
     PwObjectTracker { objects: root.streams }
@@ -49,13 +55,13 @@ Item {
         id: body
         bar: root.bar
         style: root.instance.style ?? "none"
-        accent: Services.Colors.orange
+        accent: root.accent
         clickable: true
         onClicked: popup.isOpen ? popup.close() : popup.open()
         text: {
             const set = root.instance.iconSet ?? "auto";
             let t = "";
-            if (root.micUsers.length > 0) t += Services.Icons.markup("mic", set, Services.Colors.orange);
+            if (root.micUsers.length > 0) t += Services.Icons.markup("mic", set, root.accent);
             if (root.camUsers.length > 0) t += (t ? " " : "") + Services.Icons.markup("camera", set, Services.Colors.green);
             return t;
         }
@@ -66,7 +72,7 @@ Item {
         bar: root.bar
         parentWidget: root
         contentWidth: 280
-        accentColor: Services.Colors.orange
+        accentColor: root.accent
 
         Column {
             width: parent.width
@@ -87,7 +93,7 @@ Item {
                     }
                     Components.StyledText {
                         text: parent.modelData[0]
-                        color: parent.modelData[0] === "Camera" ? Services.Colors.green : Services.Colors.orange
+                        color: parent.modelData[0] === "Camera" ? Services.Colors.green : root.accent
                         font.pixelSize: Services.Ui.textSmall
                     }
                 }

@@ -1,6 +1,7 @@
 pragma Singleton
 
 import QtQuick
+import "." as Services
 
 /// Tiny template helper for widget display formats.
 /// Widgets expose a `format` option like "{used}/{total}GB ({pct}%)" via
@@ -11,6 +12,15 @@ QtObject {
     /// Replace every {name} in tmpl with vals[name]. Unknown names expand to "".
     function fill(tmpl, vals) {
         return String(tmpl).replace(/\{(\w+)\}/g, (m, k) => vals[k] !== undefined ? String(vals[k]) : "");
+    }
+
+    /// The temperature unit Weather uses: "°C", or "°F" with imperial units.
+    readonly property string tempUnit: Services.Settings.weatherUnits === "imperial" ? "\u00b0F" : "\u00b0C"
+    /// A reading taken in °C, shown in that unit: temp(52) = "52°C" or
+    /// "126°F". Readings and thresholds stay °C everywhere else.
+    function temp(celsius) {
+        const value = tempUnit === "\u00b0F" ? celsius * 9 / 5 + 32 : celsius;
+        return Math.round(value) + tempUnit;
     }
 
     /// Strip <img> from a notification body before it reaches a StyledText.

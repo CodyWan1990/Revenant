@@ -1,0 +1,6 @@
+EditorHeader 1.0 EditorHeader.qml
+LookRows 1.0 LookRows.qml
+OptionGroupCard 1.0 OptionGroupCard.qml
+OptionRowShell 1.0 OptionRowShell.qml
+WidgetEditor 1.0 WidgetEditor.qml
+WidgetPreview 1.0 WidgetPreview.qml

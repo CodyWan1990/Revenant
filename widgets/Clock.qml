@@ -4,8 +4,12 @@ import Quickshell
 import "../services" as Services
 import "../components" as Components
 import "../components/bar" as BarUi
+import "../lib" as Lib
+import "../lib/LegacyOptions.js" as LegacyOptions
 
-/// Three-segment clock: day, date, time.
+/// The clock: weekday, date and time, each with its own Qt format, shown
+/// and ordered by the `show` option. Clicks: its Click & scroll options
+/// (left: a calendar).
 Item {
     id: root
 
@@ -14,10 +18,31 @@ Item {
     Layout.fillHeight: true
     implicitWidth: row.implicitWidth
 
-    // Qt format strings; "" hides the segment.
-    readonly property string weekdayFormat: instance.weekdayFormat ?? "dddd"
-    readonly property string dateFormat: instance.dateFormat ?? "MMMM d, yyyy"
-    readonly property string timeFormat: instance.timeFormat ?? "hh:mm AP"
+    /// The options (WidgetCatalog), fallbacks filled in.
+    readonly property var opts: Services.WidgetCatalog.values("clock", instance)
+    /// The parts shown, in order: `show`, minus any whose Qt format is ""
+    /// (the older way to hide one; lib/LegacyOptions.js).
+    readonly property var parts: LegacyOptions.clockParts(instance)
+    readonly property string timeFormat: parts.includes("time") ? opts.timeFormat : ""
+    readonly property color accent: Services.Colors.byKey(instance.color, Services.Colors.clockUnderline)
+    readonly property color textColor: opts.colorText ? accent : Services.Colors.foreground
+    // The bar's font, or the settings' when there is no bar (a preview).
+    readonly property string fontFamily: bar?.fontFamily ?? Services.Settings.fontFamily
+    readonly property int fontSize: bar?.fontSize ?? Services.Settings.fontSize
+
+    /// One part's text: rich for the weekday and time (their icons are
+    /// markup), plain for the date (isRich).
+    function isRich(part) { return part !== "date"; }
+    function partText(part) {
+        const set = instance.iconSet ?? "emoji";
+        if (part === "day")
+            return (opts.dayIcon ? Services.Icons.prefix("calendar", set, accent) : "")
+                + Services.Icons.esc(now.toLocaleDateString(Qt.locale(), opts.weekdayFormat));
+        if (part === "date")
+            return now.toLocaleDateString(Qt.locale(), opts.dateFormat);
+        return (opts.timeIcon ? Services.Icons.prefix("clock", set, accent) : "")
+            + Services.Icons.esc(now.toLocaleTimeString(Qt.locale(), opts.timeFormat));
+    }
 
     // Native reactive clock. Tick per minute unless the time format asks for
     // seconds — per-minute is documented battery best-practice, and it also
@@ -32,78 +57,46 @@ Item {
 
     BarUi.BarItem {
         style: root.instance.style ?? "underline"
-        accentColor: Services.Colors.byKey(root.instance.color, Services.Colors.clockUnderline)
+        accentColor: root.accent
 
     RowLayout {
         id: row
         anchors.fill: parent
         spacing: 4
 
-        Item {
-            visible: root.weekdayFormat !== ""
-            Layout.fillHeight: true
-            Layout.preferredWidth: visible ? dayText.implicitWidth + 10 : 0
-            Layout.topMargin: 1
-            Layout.bottomMargin: 1
+        Repeater {
+            model: root.parts
 
-            Text {
-                id: dayText
-                anchors.centerIn: parent
-                textFormat: Text.RichText
-                text: Services.Icons.prefix("calendar", root.instance.iconSet ?? "emoji", Services.Colors.byKey(root.instance.color, Services.Colors.clockUnderline)) + root.now.toLocaleDateString(Qt.locale(), root.weekdayFormat)
-                color: Services.Colors.foreground
-                font.family: root.bar.fontFamily
-                font.pixelSize: root.bar.fontSize
-                font.weight: Font.Bold
+            Item {
+                id: part
+                required property string modelData
+                Layout.fillHeight: true
+                Layout.preferredWidth: label.implicitWidth + 10
+                Layout.topMargin: 1
+                Layout.bottomMargin: 1
+
+                Text {
+                    id: label
+                    anchors.centerIn: parent
+                    textFormat: root.isRich(part.modelData) ? Text.RichText : Text.PlainText
+                    text: root.partText(part.modelData)
+                    color: root.textColor
+                    font.family: root.fontFamily
+                    font.pixelSize: root.fontSize
+                    font.weight: Font.Bold
+                }
             }
-
-        }
-
-        Item {
-            visible: root.dateFormat !== ""
-            Layout.fillHeight: true
-            Layout.preferredWidth: visible ? dateText.implicitWidth + 10 : 0
-            Layout.topMargin: 1
-            Layout.bottomMargin: 1
-
-            Text {
-                textFormat: Text.PlainText
-                id: dateText
-                anchors.centerIn: parent
-                text: root.now.toLocaleDateString(Qt.locale(), root.dateFormat)
-                color: Services.Colors.foreground
-                font.family: root.bar.fontFamily
-                font.pixelSize: root.bar.fontSize
-                font.weight: Font.Bold
-            }
-
-
-            MouseArea {
-                anchors.fill: parent
-                onClicked: calendarPopup.isOpen ? calendarPopup.close() : calendarPopup.open()
-            }
-        }
-
-        Item {
-            visible: root.timeFormat !== ""
-            Layout.fillHeight: true
-            Layout.preferredWidth: visible ? timeText.implicitWidth + 10 : 0
-            Layout.topMargin: 1
-            Layout.bottomMargin: 1
-
-            Text {
-                id: timeText
-                anchors.centerIn: parent
-                textFormat: Text.RichText
-                text: ((root.instance.timeIcon ?? true) ? Services.Icons.prefix("clock", root.instance.iconSet ?? "emoji", Services.Colors.byKey(root.instance.color, Services.Colors.clockUnderline)) : "") + root.now.toLocaleTimeString(Qt.locale(), root.timeFormat)
-                color: Services.Colors.foreground
-                font.family: root.bar.fontFamily
-                font.pixelSize: root.bar.fontSize
-                font.weight: Font.Bold
-            }
-
         }
     }
+    }
+
+    // Any part of the clock: what its Click & scroll options say.
+    BarUi.WidgetActions {
+        anchors.fill: parent
+        bar: root.bar
+        instance: root.instance
+        rows: Services.WidgetCatalog.actionsFor("clock")
+        builtins: ({ calendar: () => calendarPopup.isOpen ? calendarPopup.close() : calendarPopup.open() })
     }
 
     Components.WidgetPopup {
@@ -146,7 +139,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         text: root.now.getDate()
                         color: calendarPopup.accent
-                        font.family: root.bar.fontFamily
+                        font.family: root.fontFamily
                         font.pixelSize: Services.Ui.px(44)
                         font.bold: true
                     }
@@ -157,7 +150,7 @@ Item {
                             textFormat: Text.PlainText
                             text: root.now.toLocaleDateString(Qt.locale(), "dddd")
                             color: Services.Colors.foreground
-                            font.family: root.bar.fontFamily
+                            font.family: root.fontFamily
                             font.pixelSize: Services.Ui.textSubtitle
                             font.bold: true
                         }
@@ -165,7 +158,7 @@ Item {
                             textFormat: Text.PlainText
                             text: root.now.toLocaleDateString(Qt.locale(), "MMMM yyyy")
                             color: Services.Colors.surfaceVariantText
-                            font.family: root.bar.fontFamily
+                            font.family: root.fontFamily
                             font.pixelSize: Services.Ui.textBody
                         }
                     }
@@ -197,7 +190,7 @@ Item {
                         anchors.centerIn: parent
                         text: "\u2039"
                         color: prevMA.containsMouse ? calendarPopup.accent : Services.Colors.foreground
-                        font.family: root.bar.fontFamily
+                        font.family: root.fontFamily
                         font.pixelSize: Services.Ui.textTitle
                         font.bold: true
                     }
@@ -218,7 +211,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         text: root.viewDate.toLocaleDateString(Qt.locale(), "MMMM yyyy")
                         color: Services.Colors.foreground
-                        font.family: root.bar.fontFamily
+                        font.family: root.fontFamily
                         font.pixelSize: Services.Ui.textBodyLarge
                         font.bold: true
                     }
@@ -238,7 +231,7 @@ Item {
                             anchors.centerIn: parent
                             text: "Today"
                             color: todayMA.containsMouse ? Services.Colors.background : calendarPopup.accent
-                            font.family: root.bar.fontFamily
+                            font.family: root.fontFamily
                             font.pixelSize: Services.Ui.textCaption
                             font.bold: true
                         }
@@ -263,7 +256,7 @@ Item {
                         anchors.centerIn: parent
                         text: "\u203A"
                         color: nextMA.containsMouse ? calendarPopup.accent : Services.Colors.foreground
-                        font.family: root.bar.fontFamily
+                        font.family: root.fontFamily
                         font.pixelSize: Services.Ui.textTitle
                         font.bold: true
                     }
@@ -292,7 +285,7 @@ Item {
                             width: calendarPopup.cellWidth
                             text: modelData.name
                             color: modelData.weekend ? calendarPopup.accent : Services.Colors.surfaceVariantText
-                            font.family: root.bar.fontFamily
+                            font.family: root.fontFamily
                             font.pixelSize: Services.Ui.textSmall
                             font.bold: true
                             horizontalAlignment: Text.AlignHCenter
@@ -327,7 +320,7 @@ Item {
                                 color: cell.modelData.isToday ? Services.Colors.background
                                      : cell.modelData.weekend ? Services.Colors.surfaceVariantText
                                      : Services.Colors.foreground
-                                font.family: root.bar.fontFamily
+                                font.family: root.fontFamily
                                 font.pixelSize: Services.Ui.textBody
                                 font.bold: cell.modelData.isToday
                             }
@@ -340,14 +333,9 @@ Item {
                     }
                 }
 
-                // Wheel or touchpad: one month per notch (touchpads accumulate).
-                WheelHandler {
-                    property real acc: 0
-                    onWheel: event => {
-                        acc += event.angleDelta.y;
-                        while (acc >= 120) { acc -= 120; root.prevMonth(); }
-                        while (acc <= -120) { acc += 120; root.nextMonth(); }
-                    }
+                Lib.WheelSteps {
+                    enabled: calendarPopup.isOpen
+                    onStepped: direction => direction === "up" ? root.prevMonth() : root.nextMonth()
                 }
             }
         }

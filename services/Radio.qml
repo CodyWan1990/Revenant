@@ -11,7 +11,8 @@ import "." as Services
 ///
 /// Bluetooth: a soft-blocked adapter (rfkill; GNOME used to manage this) can't
 /// be powered until unblocked, so scripts/system/rfkill.py lifts the block first and
-/// the adapter is enabled once BlueZ reports it unblocked.
+/// the adapter is enabled once BlueZ reports it unblocked. Turning it off also
+/// soft-blocks it, because only the rfkill state survives a reboot.
 /// Wi-Fi: NetworkManager sets/clears the rfkill block itself.
 QtObject {
     id: root
@@ -93,6 +94,11 @@ QtObject {
             Quickshell.execDetached(["python3", Services.Paths.script("system/rfkill.py"), "unblock", "bluetooth"]);
         } else {
             adapter.enabled = on;
+            // Powered=false isn't persisted, and BlueZ's AutoEnable (default
+            // true) powers the adapter back on at boot. A soft-block is saved
+            // by systemd-rfkill and restored at boot, so "off" stays off.
+            if (!on)
+                Quickshell.execDetached(["python3", Services.Paths.script("system/rfkill.py"), "block", "bluetooth"]);
         }
     }
 

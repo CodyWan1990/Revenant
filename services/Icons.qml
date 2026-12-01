@@ -57,6 +57,7 @@ QtObject {
         "settings":    { emoji: String.fromCodePoint(0x2699, 0xFE0F), nerd: String.fromCodePoint(0xF013) },
         "wallpaper":   { emoji: String.fromCodePoint(0x1F5BC, 0xFE0F), nerd: String.fromCodePoint(0xF03E) },
         "camera":      { emoji: String.fromCodePoint(0x1F4F7),         nerd: String.fromCodePoint(0xF0100) },
+        "headset":     { emoji: String.fromCodePoint(0x1F3A7),         nerd: String.fromCodePoint(0xF02CB) },
         "emoji":       { emoji: String.fromCodePoint(0x1F600),         nerd: String.fromCodePoint(0xF01F5) }
     })
 
@@ -85,7 +86,9 @@ QtObject {
         "profile-performance": "speed", "profile-balanced": "balance", "profile-power-saver": "eco",
         "coffee": "local_cafe", "sleep": "bedtime", "keyboard": "keyboard", "caps": "keyboard_capslock", "apps": "apps", "picker": "colorize", "note": "sticky_note_2", "help": "help_outline", "camera": "videocam",
         "ethernet": "lan", "bluetooth": "bluetooth", "bluetooth-on": "bluetooth_connected",
-        "bluetooth-off": "bluetooth_disabled", "settings": "settings", "wallpaper": "web_asset"
+        "bluetooth-off": "bluetooth_disabled", "settings": "settings", "wallpaper": "web_asset",
+        // The bundled Material subset has no headphones glyph.
+        "headset": "volume_up"
     })
 
     /// "auto" means the global default (Settings → Appearance → icons).

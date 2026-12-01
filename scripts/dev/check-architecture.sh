@@ -203,6 +203,19 @@ while IFS= read -r hit; do
 done < <(rg -n --no-heading -o '^[^/]*?(Object\.fromEntries|\.flatMap)\(' \
     "$root" --glob '*.qml' --glob '*.js' --glob '!examples/**' --replace '$1' 2>/dev/null | sed -E "s|^$root/([^:]+):([0-9]+):|\\1:\\2\||")
 
+# Quickshell writes a qmldir for each directory its scanner reaches from
+# shell.qml; a directory only Settings pages import (loaded by URL, never
+# scanned) needs a hand-written one, or its files can't see each other
+# ("X is not a type"). A file missing from a hand-written qmldir is the same
+# break, so each one must list every .qml beside it.
+while IFS= read -r qmldir; do
+    dir="$(dirname "$qmldir")"
+    for file in "$dir"/*.qml; do
+        grep -qE "[[:space:]]$(basename "$file")\$" "$qmldir" \
+            || problem "${qmldir#"$root/"} doesn't list $(basename "$file")"
+    done
+done < <(find "$root" -name qmldir -not -path '*/tests/*' | sort)
+
 if [[ $fail -gt 0 ]]; then
     echo "architecture: $fail ownership check(s) failed" >&2
     exit 1

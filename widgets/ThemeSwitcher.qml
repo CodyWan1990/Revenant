@@ -21,7 +21,8 @@ BarUi.BarWidget {
     readonly property bool showWallpapers: root.instance.showWallpapers ?? true
     readonly property var presets: Services.Settings.themePresets ?? []
 
-    Component.onCompleted: Services.Theme.refresh()
+    // Not from the options editor's preview: it would rescan the themes.
+    Component.onCompleted: if (bar?.preview !== true) Services.Theme.refresh()
 
     Components.WidgetPopup {
         id: themePopup
@@ -124,7 +125,10 @@ BarUi.BarWidget {
                     labels: Services.Theme.names
                     swatches: Services.Theme.swatchesBySlug
                     currentValue: Services.Theme.currentSlug
-                    onSelected: value => Services.Theme.apply(value)
+                    onSelected: value => {
+                        Services.Theme.apply(value);
+                        if (root.instance.closeOnPick ?? false) themePopup.close();
+                    }
                 }
 
                 // ─── Wallpapers ───
@@ -185,7 +189,10 @@ BarUi.BarWidget {
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 // Every monitor; per-monitor pictures are set in Settings.
-                                onClicked: Services.Wallpaper.set(thumb.path, "*")
+                                onClicked: {
+                                    Services.Wallpaper.set(thumb.path, "*");
+                                    if (root.instance.closeOnPick ?? false) themePopup.close();
+                                }
                             }
                         }
                     }

@@ -4,6 +4,7 @@ import Quickshell.Services.UPower
 import "../services" as Services
 import "../components" as Components
 import "../components/bar" as BarUi
+import "../lib/Thresholds.js" as Thresholds
 
 /// Battery bar widget — native UPower, laptops only. Auto-hides when no laptop battery
 /// is present (e.g. desktops). Click opens a detail popup (state, time, health).
@@ -14,26 +15,33 @@ Item {
     property var instance: ({})
     readonly property color accent: Services.Colors.byKey(instance.color, Services.Colors.batteryUnderline)
 
+    readonly property var opts: Services.WidgetCatalog.values("battery", instance)
     readonly property var dev: UPower.displayDevice
     readonly property bool present: dev && dev.isPresent && dev.isLaptopBattery
+    /// The options editor's preview on a machine without a battery: a
+    /// sample battery (80%, discharging, 2h 30m left) instead of nothing.
+    readonly property bool sampled: bar?.preview === true && !present
 
     // UPower may report percentage as 0–1 or 0–100 depending on version; handle both.
-    readonly property int pct: !dev ? 0
+    readonly property int pct: sampled ? 80 : !dev ? 0
         : (dev.percentage <= 1.0 ? Math.round(dev.percentage * 100) : Math.round(dev.percentage))
-    readonly property bool charging: dev
+    readonly property bool charging: !sampled && dev
         && (dev.state === UPowerDeviceState.Charging || dev.state === UPowerDeviceState.PendingCharge)
+    /// Seconds to full while charging, else to empty; 0 when unknown.
+    readonly property real secondsLeft: sampled ? 9000 : !dev ? 0 : charging ? dev.timeToFull : dev.timeToEmpty
+    /// Full and on the charger (Hide when full and plugged in).
+    readonly property bool fullOnAc: !sampled && dev
+        && (dev.state === UPowerDeviceState.FullyCharged || (pct >= 100 && !UPower.onBattery))
+    readonly property bool shown: (present || sampled) && !(opts.hideWhenFull && fullOnAc)
 
     Layout.fillHeight: true
-    visible: present
-    implicitWidth: present ? body.implicitWidth : 0
+    visible: shown
+    implicitWidth: shown ? body.implicitWidth : 0
 
-    // Battery color is inverse of CPU/mem — low charge is the alarming end.
+    // Low charge is the alarming end: the Warning colours row is "down".
     function batteryColor(p, ch) {
         if (ch) return Services.Colors.green;
-        if (p <= (instance.critPct ?? 15)) return Services.Colors.red;
-        if (p <= (instance.lowPct ?? 30)) return Services.Colors.orange;
-        if (p <= (instance.warnPct ?? 50)) return Services.Colors.yellow;
-        return Services.Colors.green;
+        return Services.Colors.levelColor(Thresholds.level(p, { warn: opts.warnPct, high: opts.lowPct, crit: opts.critPct }, "down"));
     }
 
     function formatTime(seconds) {
@@ -54,12 +62,11 @@ Item {
         onClicked: battPopup.isOpen ? battPopup.close() : battPopup.open()
         text: {
             let col = Services.Icons.hex(root.batteryColor(root.pct, root.charging));
-            let time = (root.instance.showTime ?? false) && root.dev
-                ? root.formatTime(root.charging ? root.dev.timeToFull : root.dev.timeToEmpty)
-                : "";
+            const time = root.opts.showTime ? root.formatTime(root.secondsLeft) : "";
+            const parts = (root.opts.showPercent ? ["<font color='" + col + "'>" + root.pct + "%</font>"] : [])
+                .concat(time === "" ? [] : [time]);
             return Services.Icons.batteryPrefix(root.pct, root.charging, root.instance.iconSet ?? "emoji", root.accent)
-                + "<font color='" + col + "'>" + root.pct + "%</font>"
-                + (time === "" ? "" : " " + time);
+                + parts.join(" ");
         }
     }
 
@@ -96,9 +103,7 @@ Item {
             Components.Divider { }
 
             Components.StatRows {
-                readonly property string timeLeft: root.dev
-                    ? root.formatTime(root.charging ? root.dev.timeToFull : root.dev.timeToEmpty)
-                    : ""
+                readonly property string timeLeft: root.formatTime(root.secondsLeft)
 
                 entries: [
                     ["State", root.dev ? UPowerDeviceState.toString(root.dev.state) : "Unknown"]

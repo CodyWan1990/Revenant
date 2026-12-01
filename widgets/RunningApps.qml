@@ -17,17 +17,23 @@ Item {
     readonly property string scope: instance.scope ?? "workspace"
     readonly property int iconSize: instance.iconSize ?? 18
 
-    readonly property string output: bar && bar.screen ? bar.screen.name : ""
+    /// The options editor's preview has no screen: its bar names one, and it
+    /// shows sample apps when that monitor has none.
+    readonly property bool preview: bar?.preview === true
+    readonly property string output: bar?.screen?.name ?? bar?.screenName ?? ""
     readonly property var visibleWs: Services.Wm.workspaces.find(w => w.output === root.output && w.isActive) ?? null
     readonly property var outputWsIds: Services.Wm.workspaces.filter(w => w.output === root.output).map(w => w.id)
     readonly property var focusedId: Services.Wm.windows.length > 0 ? Services.Wm.windows[0].id : -1
 
     /// In stable order (by con_id) so icons don't shuffle as focus moves.
-    readonly property var apps: Services.Wm.windows
+    readonly property var ownApps: Services.Wm.windows
         .filter(w => root.scope === "all"
             || (root.scope === "output" && root.outputWsIds.indexOf(w.workspaceId) >= 0)
             || (root.scope === "workspace" && root.visibleWs && w.workspaceId === root.visibleWs.id))
         .slice().sort((a, b) => a.id - b.id)
+    readonly property var apps: preview && ownApps.length === 0
+        ? [{ id: -2, appId: "firefox", title: "Firefox" }, { id: -3, appId: "kitty", title: "Terminal" }]
+        : ownApps
 
     function iconFor(appId) {
         const e = appId ? DesktopEntries.heuristicLookup(appId) : null;
@@ -35,7 +41,7 @@ Item {
     }
 
     // Hidden, at zero width (the bar drops its gap), when the WM lists no windows.
-    readonly property bool supported: Services.Wm.has("windows")
+    readonly property bool supported: Services.Wm.has("windows") || preview
     visible: supported
     Layout.fillHeight: true
     implicitWidth: supported && apps.length > 0 ? row.implicitWidth + 4 : 0
@@ -47,7 +53,7 @@ Item {
         Row {
             id: row
             anchors.centerIn: parent
-            spacing: root.instance.spacing ?? 6
+            spacing: root.instance.itemSpacing ?? 6
 
             Repeater {
                 model: root.apps
@@ -68,7 +74,7 @@ Item {
                         source: app.iconSrc
                         visible: app.iconSrc !== ""
                         smooth: true
-                        opacity: app.focused || hover.containsMouse ? 1 : 0.65
+                        opacity: !(root.instance.dimUnfocused ?? true) || app.focused || hover.containsMouse ? 1 : 0.65
                     }
                     // No icon theme entry: the app's initial.
                     Components.StyledText {
@@ -85,7 +91,7 @@ Item {
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: app.focused ? root.iconSize : 4
                         height: 3
-                        radius: 1.5
+                        radius: Services.Ui.pillRadius(height)
                         color: app.focused ? root.accent : Services.Colors.color8
                         Behavior on width { NumberAnimation { duration: Services.Ui.durOpen } }
                     }

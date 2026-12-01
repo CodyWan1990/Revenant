@@ -54,7 +54,8 @@ PopupWindow {
 
     default property alias contentData: innerContent.data
 
-    anchor.window: bar
+    // The options editor's preview bar is no window to anchor to.
+    anchor.window: bar?.preview === true ? null : bar
     anchor.rect.y: popup.bottomBar ? -popup.implicitHeight : (bar?.implicitHeight ?? 0)
     implicitWidth: contentWidth
     implicitHeight: popup.contentHeight >= 0
@@ -112,7 +113,8 @@ PopupWindow {
     }
 
     function open() {
-        if (!bar) return;
+        // No bar, or the options editor's preview bar: nothing to hang from.
+        if (!bar || bar.preview === true) return;
         // A press on our own widget closes us (outside the popup), then its
         // click handler toggles: that must not reopen us.
         if (Date.now() - dismissedAt < 300) return;
@@ -125,14 +127,14 @@ PopupWindow {
 
         let x;
         if (!parentWidget) {
-            x = (bar.width ?? 0) - contentWidth - xClamp;
+            x = (bar?.width ?? 0) - contentWidth - xClamp;
         } else {
             let pos = parentWidget.mapToItem(null, 0, 0);
             x = alignLeft
                 ? pos.x + xOffset
                 : pos.x - contentWidth / 2 + parentWidget.width / 2 + xOffset;
         }
-        let maxX = (bar.width ?? 0) - contentWidth - xClamp;
+        let maxX = (bar?.width ?? 0) - contentWidth - xClamp;
         anchor.rect.x = Math.round(Math.max(xClamp, Math.min(x, maxX)));  // qmllint disable unresolved-type
 
         contentRect.opacity = 0;

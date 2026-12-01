@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
 import "../services" as Services
 import "../components/bar" as BarUi
 import "../lib" as Lib
@@ -17,6 +16,8 @@ Item {
     implicitWidth: customItem.implicitWidth
 
     property string output: ""
+    /// The options editor's preview: never run the command, show a stand-in.
+    readonly property bool preview: bar?.preview === true
 
     readonly property string command: (instance && instance.command) ? instance.command : ""
     readonly property int intervalMs: (instance && instance.intervalMs)
@@ -30,7 +31,8 @@ Item {
 
     function displayText() {
         let icon = (instance && instance.icon) ? instance.icon + " " : "";
-        let body = output !== "" ? output
+        const shownOutput = preview && command !== "" ? Services.WidgetCatalog.previewSample("custom") : output;
+        let body = shownOutput !== "" ? shownOutput
             : ((instance && instance.label) ? instance.label : (command === "" ? "custom" : ""));
         return icon + body;
     }
@@ -40,17 +42,22 @@ Item {
         bar: root.bar
         style: root.instance.style ?? "underline"
         accent: root.accent
-        clickable: !!(root.instance && root.instance.onClick)
-        onClicked: if (root.instance && root.instance.onClick)
-            Quickshell.execDetached(["sh", "-c", root.instance.onClick])
         // Output is arbitrary plain text — escape it for the RichText label.
         text: Services.Icons.esc(root.displayText())
+    }
+
+    // Its Click & scroll commands (Left click reads the older `onClick`).
+    BarUi.WidgetActions {
+        anchors.fill: parent
+        bar: root.bar
+        instance: root.instance
+        rows: Services.WidgetCatalog.actionsFor("custom")
     }
 
     Lib.PolledProcess {
         command: ["sh", "-c", root.command]
         interval: root.intervalMs
-        running: root.command !== ""
+        running: root.command !== "" && !root.preview
         onOutput: text => root.output = root.firstLine(text)
     }
 }

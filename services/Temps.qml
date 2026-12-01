@@ -43,6 +43,10 @@ QtObject {
         return s.chip;
     }
 
+    /// Every sensor as an option choice ({ value: id, label: "CPU · Tctl" }),
+    /// for rows with `choicesFrom: "sensors"` (the Temperature widget).
+    readonly property var choices: sensors.map(s => ({ value: s.id, label: chipName(s) + " \u00b7 " + s.label }))
+
     property Lib.PolledProcess poll: Lib.PolledProcess {
         command: ["bash", Services.Paths.script("system/temps.sh")]
         interval: 3000

@@ -5,6 +5,7 @@ import "../components/bar" as BarUi
 
 /// Opens the power menu.
 Item {
+    id: root
     property var bar: null
     property var instance: ({})
     implicitWidth: powerTextInner.implicitWidth + 12
@@ -24,9 +25,12 @@ Item {
             font.pixelSize: Services.Settings.fontSize
         }
 
-        MouseArea {
+        BarUi.WidgetActions {
             anchors.fill: parent
-            onClicked: Services.Actions.powermenu()
+            bar: root.bar
+            instance: root.instance
+            rows: Services.WidgetCatalog.actionsFor("power")
+            builtins: ({ open: () => Services.Actions.powermenu() })
         }
     }
 }

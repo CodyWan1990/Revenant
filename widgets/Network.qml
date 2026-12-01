@@ -3,7 +3,7 @@ import "../services" as Services
 import "../components" as Components
 import "../components/bar" as BarUi
 
-/// Network speed widget — download/upload rates. Click: a popup with both,
+/// Network speed widget — download/upload rates, in bytes or bits (`units`). Click: a popup with both,
 /// and their history (download filled, upload as a line).
 BarUi.BarWidget {
     id: root
@@ -11,9 +11,12 @@ BarUi.BarWidget {
     defaultAccent: Services.Colors.networkUnderline
     clickable: true
     onClicked: popup.isOpen ? popup.close() : popup.open()
-    text: Services.Fmt.fill(instance.format ?? "↓{rx} ↑{tx}", {
-        rx: Services.SystemStats.netRx,
-        tx: Services.SystemStats.netTx
+    /// The options (WidgetCatalog), fallbacks filled in.
+    readonly property var opts: Services.WidgetCatalog.values("network", instance)
+    readonly property bool bits: opts.units === "bits"
+    text: Services.Fmt.fill(opts.format, {
+        rx: bits ? Services.SystemStats.formatRate(Services.SystemStats.netRxBps, true) : Services.SystemStats.netRx,
+        tx: bits ? Services.SystemStats.formatRate(Services.SystemStats.netTxBps, true) : Services.SystemStats.netTx
     })
 
     Components.WidgetPopup {
@@ -25,9 +28,9 @@ BarUi.BarWidget {
 
         Components.StatPopup {
             headerText: "Network"
-            leftValue: Services.SystemStats.netRx
+            leftValue: root.bits ? Services.SystemStats.formatRate(Services.SystemStats.netRxBps, true) : Services.SystemStats.netRx
             leftLabel: "download"
-            rightValue: Services.SystemStats.netTx
+            rightValue: root.bits ? Services.SystemStats.formatRate(Services.SystemStats.netTxBps, true) : Services.SystemStats.netTx
             rightLabel: "upload"
             graphValues: Services.SystemStats.rxHistory
             graphColor: root.accent
@@ -36,7 +39,7 @@ BarUi.BarWidget {
             graphMax: 0
             graphName: "Download"
             graphName2: "Upload"
-            graphFormat: value => Services.SystemStats.formatRate(value)
+            graphFormat: value => Services.SystemStats.formatRate(value, root.bits)
         }
     }
 }

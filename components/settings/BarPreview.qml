@@ -24,15 +24,6 @@ Item {
     readonly property bool duxStyle: widgetStyle !== "polybar"
     readonly property color surfaceColor: Services.Colors.blend(
         Services.Colors.background, Services.Colors.foreground, profile.pillTint / 100)
-    /// What a widget shows next to its icon; types not listed show only the
-    /// icon, or their name when they have no icon.
-    readonly property var samples: ({
-        clock: "12:45", workspaces: "1  2  3", windowTitle: "Window title", audio: "45%",
-        sysMonitor: "8%", temperature: "52°", diskUsage: "120/500GB", network: "Home",
-        battery: "80%", brightness: "60%", weather: "14°", keyboard: "us", uptime: "3h",
-        media: "Song title", headset: "70%"
-    })
-
     readonly property real naturalWidth: leftRow.width + centerRow.width + rightRow.width
         + profile.padding * 2 + Services.Ui.spaceXl * 2
     readonly property real fit: Math.min(1, width / Math.max(1, naturalWidth))
@@ -155,7 +146,7 @@ Item {
                             if (cell.breaker)
                                 return w.hideGlyph ? "" : Services.Icons.esc((w.glyph ?? "").trim());
                             const icon = Services.Icons.markup(Services.WidgetCatalog.icon(w.type), w.iconSet ?? "auto", cell.accent);
-                            const sample = root.samples[w.type] ?? (icon ? "" : Services.WidgetCatalog.name(w.type));
+                            const sample = Services.WidgetCatalog.sample(w.type) ?? (icon ? "" : Services.WidgetCatalog.name(w.type));
                             return icon + (icon && sample ? " " : "") + Services.Icons.esc(sample);
                         }
                     }

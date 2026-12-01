@@ -43,6 +43,9 @@ QtObject {
     property Item scope: null
     /// Scrolled so the cursor stays visible, when the scope lives in one.
     property Flickable flick: null
+    /// Height at the top of the flickable that something pinned covers (the
+    /// widget options editor's header): a stop under it counts as hidden.
+    property int topInset: 0
 
     /// The part of the page a section jump just showed (SettingsPage
     /// entryItem): entering the page from above starts there.
@@ -93,8 +96,9 @@ QtObject {
                 continue;
             }
             // A wrapper: LabeledSettingRow, Card, a bare Item holding a
-            // button, a Loader. Descend, so call sites need no markup.
-            if (kid.item !== undefined && kid.item !== null)
+            // button, a Loader. Descend, so call sites need no markup. A
+            // Loader's item is usually its child too: walked once, below.
+            if (kid.item !== undefined && kid.item !== null && kid.item.parent !== kid)
                 collect(kid.item, out);
             collect(kid, out);
         }
@@ -262,8 +266,8 @@ QtObject {
         const top = stop.item.mapToItem(flick.contentItem, 0, 0).y;
         const bottom = top + (stop.item.height || 40);
         const pad = 24;
-        if (top - pad < flick.contentY)
-            flick.contentY = Math.max(0, top - pad);
+        if (top - pad - topInset < flick.contentY)
+            flick.contentY = Math.max(0, top - pad - topInset);
         else if (bottom + pad > flick.contentY + flick.height)
             flick.contentY = Math.min(Math.max(0, flick.contentHeight - flick.height),
                 bottom + pad - flick.height);

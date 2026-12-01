@@ -15,6 +15,11 @@ Item {
     /// headsetcontrol is optional: without it the widget stays hidden and
     /// nothing polls (it used to fail to start every minute).
     property bool available: false
+    /// The options editor's preview: nothing runs; a sample headset.
+    readonly property bool preview: bar?.preview === true
+    Component.onCompleted: if (preview)
+        device = { product: "Headset", capabilities: [], id_vendor: "0x0", id_product: "0x0",
+                   battery: { level: parseInt(Services.WidgetCatalog.sample("headset")) || 70 } }
 
     readonly property color accent: Services.Colors.byKey(instance.color, Services.Colors.pulseaudioUnderline)
     readonly property int battery: device?.battery?.level ?? -1
@@ -72,14 +77,14 @@ Item {
     }
 
     Process {
-        running: true
+        running: !root.preview
         command: ["sh", "-c", "command -v headsetcontrol >/dev/null"]
         onExited: code => root.available = code === 0  // qmllint disable signal-handler-parameters
     }
 
     Timer {
-        interval: 60000
-        running: root.available
+        interval: (root.instance.intervalSec ?? 60) * 1000
+        running: root.available && !root.preview
         repeat: true
         triggeredOnStart: true
         onTriggered: if (!lighting.running) poll.running = true
@@ -91,7 +96,9 @@ Item {
         style: root.instance.style ?? "underline"
         accent: root.accent
         clickable: true
-        text: "🎧 " + (root.battery >= 0 ? root.battery + "%" : "—")
+        text: (root.instance.showPercent ?? true)
+            ? Services.Icons.prefix("headset", root.instance.iconSet ?? "auto", root.accent) + (root.battery >= 0 ? root.battery + "%" : "—")
+            : Services.Icons.markup("headset", root.instance.iconSet ?? "auto", root.accent)
         onClicked: popup.isOpen ? popup.close() : popup.open()
     }
 

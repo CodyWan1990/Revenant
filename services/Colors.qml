@@ -126,6 +126,11 @@ QtObject {
         if (value < t3) return orange;
         return red;
     }
+    /// Colour for a lib/Thresholds.js level: 0 → `base` (green when
+    /// omitted), 1 → yellow, 2 → orange, 3 → red.
+    function levelColor(level, base) {
+        return [base ?? green, yellow, orange, red][Math.max(0, Math.min(3, level))];
+    }
 
     /// Re-send the current palette to the compositor (used on IPC reconnect).
 

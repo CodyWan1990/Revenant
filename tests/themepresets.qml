@@ -18,6 +18,7 @@ ShellRoot {
     readonly property var wp: Services.Wallpaper
     readonly property string pics: Services.Paths.home + "/pics"
     property int step: 0
+    property bool initialWallpaperRead: false
 
     FileView { id: log; path: Services.Paths.home + "/xwallpaper.log"; blockLoading: true; blockAllReads: true }
     function logged() { log.reload(); log.waitForJob(); return log.text(); }
@@ -27,7 +28,11 @@ ShellRoot {
         // The active theme comes from the state file, as after a real switch.
         command: ["sh", "-c", 'mkdir -p "$1" "$(dirname "$2")" && touch "$1/a.png" "$1/b.png" "$1/c.png" && printf nord > "$2"',
             "sh", root.pics, Services.Paths.statePath]
-        onExited: {
+        onExited: code => { // qmllint disable signal-handler-parameters
+            if (code !== 0) {
+                console.warn("RESULT: theme-preset tests FAILED — could not seed state");
+                return;
+            }
             // Its watcher doesn't see a file created after it started (a real
             // session has one from the start), so read it again.
             Services.Theme.internal.currentView.reload();
@@ -38,7 +43,7 @@ ShellRoot {
         id: themeRead
         interval: 50; repeat: true
         onTriggered: {
-            if (Services.Theme.currentSlug !== "nord") return;
+            if (!root.initialWallpaperRead || Services.Theme.currentSlug !== "nord") return;
             stop();
             root.step = 1;
             root.wp.setMap({ "*": root.pics + "/a.png", "DP-9": "b.png" });   // b.png: not in the wallpaper folder
@@ -47,7 +52,11 @@ ShellRoot {
 
     Connections {
         target: root.wp
-        function onUpdated() { Qt.callLater(root.advance); }
+        function onUpdated() {
+            // The initial --state read isn't a reply to the first setMap().
+            if (root.step === 0) root.initialWallpaperRead = true;
+            else Qt.callLater(root.advance);
+        }
     }
 
     function advance() {

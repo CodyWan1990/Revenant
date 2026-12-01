@@ -6,16 +6,33 @@ import "../components/bar" as BarUi
 import "../lib/BarState.js" as BarState
 
 /// Workspace indicators (click to switch), filtered to this bar's output.
+/// Middle and right click follow its Click & scroll options; scrolling is
+/// its own (Scroll to switch).
 Item {
     id: root
     // A Nerd Font dot; a plain one when no Nerd Font is installed (the
     // glyph would be an empty box).
     readonly property string defaultIndicator: Services.Settings.hasNerdFont ? "" : "●"
 
+    /// A state's glyph (polybar's per-state labels), else the one static
+    /// indicator, else the default. A cleared field is stored as "", which
+    /// means unset here, so the fallbacks use ||.
+    function indicatorFor(urgent, focused, visibleElsewhere) {
+        const i = opts;
+        const glyph = urgent ? i.urgentGlyph : focused ? i.focusedGlyph
+            : visibleElsewhere ? i.visibleGlyph : i.otherGlyph;
+        return glyph || i.indicator || defaultIndicator;
+    }
+
     property var bar: null
     property var instance: ({})
+    /// The options (WidgetCatalog), fallbacks filled in.
+    readonly property var opts: Services.WidgetCatalog.values("workspaces", instance)
     // Hidden, at zero width (the bar drops its gap), when the WM has no workspaces.
-    readonly property bool supported: Services.Wm.has("workspaces")
+    readonly property bool supported: Services.Wm.has("workspaces") || preview
+    /// The options editor's preview has no screen: its bar names one, and it
+    /// shows sample workspaces when that monitor has none.
+    readonly property bool preview: bar?.preview === true
     visible: supported
     Layout.fillHeight: true
     implicitWidth: supported ? row.implicitWidth : 0
@@ -31,8 +48,9 @@ Item {
     }
 
     // State colours. The fallbacks are the look before these were wired up:
-    // current green, the rest orange, hover unchanged.
+    // current green, on another monitor yellow, the rest orange, hover unchanged.
     readonly property color activeColor: Services.Colors.byKey(instance.activeColor, Services.Colors.green)
+    readonly property color visibleColor: Services.Colors.byKey(instance.visibleColor, Services.Colors.yellow)
     readonly property color urgentColor: Services.Colors.byKey(instance.urgentColor, Services.Colors.red)
     readonly property color occupiedColor: Services.Colors.byKey(instance.occupiedColor, Services.Colors.orange)
     readonly property color vacantColor: Services.Colors.byKey(instance.vacantColor, Services.Colors.orange)
@@ -41,18 +59,24 @@ Item {
 
     // Labels: the bar's font size times the widget's scale.
     readonly property real labelSize: (bar ? bar.fontSize : Services.Settings.fontSize)
-        * (instance.tagScale ?? 1.3)
+        * opts.tagScale
 
     // workspace.output matches the connector name.
-    readonly property string outputName: bar && bar.screen ? bar.screen.name : ""
+    readonly property string outputName: bar?.screen?.name ?? bar?.screenName ?? ""
 
-    readonly property var allWsList: Services.Wm.workspaces
+    readonly property var ownWsList: Services.Wm.workspaces
         .filter(w => w.output === root.outputName)
         .slice().sort((a, b) => a.idx - b.idx)
+    readonly property var allWsList: preview && ownWsList.length === 0 ? [
+        { idx: 1, name: "1", isFocused: true, isActive: true, isOccupied: true, isUrgent: false },
+        { idx: 2, name: "2", isFocused: false, isActive: false, isOccupied: true, isUrgent: false },
+        { idx: 3, name: "3", isFocused: false, isActive: false, isOccupied: true, isUrgent: true },
+        { idx: 4, name: "4", isFocused: false, isActive: false, isOccupied: false, isUrgent: false }
+    ] : ownWsList
 
     readonly property var wsList: {
         let list = root.allWsList;
-        const vacantMode = root.instance.vacantMode ?? "inherit";
+        const vacantMode = root.opts.vacantMode;
         const hideVacant = vacantMode === "hide"
             || (vacantMode === "inherit" && (root.bar?.profile?.hideVacant ?? Services.Settings.barHideVacantTags));
         if (hideVacant) {
@@ -74,6 +98,15 @@ Item {
         Services.Wm.focusWorkspace(list[targetIndex].idx);
     }
 
+    // Under the buttons: they take left clicks (go to that workspace), so
+    // only middle / right clicks and the gaps reach this.
+    BarUi.WidgetActions {
+        anchors.fill: parent
+        bar: root.bar
+        instance: root.instance
+        rows: Services.WidgetCatalog.actionsFor("workspaces")
+    }
+
     BarUi.BarItem {
         style: root.instance.style ?? "none"
         accentColor: Services.Colors.byKey(root.instance.color, Services.Colors.workspaceActive)
@@ -81,7 +114,7 @@ Item {
     RowLayout {
         id: row
         anchors.fill: parent
-        spacing: root.instance.itemSpacing ?? 4
+        spacing: root.opts.itemSpacing
         anchors.leftMargin: 2
         anchors.rightMargin: 2
 
@@ -107,13 +140,13 @@ Item {
                         { focused: focused, urgent: urgent, hovered: wsHover.containsMouse,
                           visible: active, occupied: occupied },
                         { active: root.activeColor, urgent: root.urgentColor, hover: root.hoverColor,
-                          visible: Services.Colors.yellow, occupied: root.occupiedColor,
+                          visible: root.visibleColor, occupied: root.occupiedColor,
                           vacant: root.vacantColor });
                 }
 
                 Layout.fillHeight: true
                 Layout.preferredWidth: wsLabel.implicitWidth
-                    + 2 * (root.instance.tagPadding ?? 4)
+                    + 2 * root.opts.tagPadding
 
                 // 3px in from BarItem's 1px margin: the same height as a pill surface.
                 BarUi.HoverFill {
@@ -126,18 +159,14 @@ Item {
                 Components.StyledText {
                     id: wsLabel
                     anchors.centerIn: parent
-                    text: Services.Fmt.fill(root.instance.format ?? "{indicator} {name}", {
+                    text: Services.Fmt.fill(root.opts.format, {
                         index: wsButton.modelData.idx,
                         name: wsButton.dispVal,
-                        // Per-state glyph (polybar's per-state labels), else the one static indicator.
-                        indicator: wsButton.urgent ? (root.instance.urgentGlyph ?? root.instance.indicator ?? root.defaultIndicator)
-                            : wsButton.focused ? (root.instance.focusedGlyph ?? root.instance.indicator ?? root.defaultIndicator)
-                            : wsButton.active ? (root.instance.visibleGlyph ?? root.instance.indicator ?? root.defaultIndicator)
-                            : (root.instance.otherGlyph ?? root.instance.indicator ?? root.defaultIndicator)
+                        indicator: root.indicatorFor(wsButton.urgent, wsButton.focused, wsButton.active)
                     })
                     color: wsButton.stateColor()
                     font.pixelSize: Math.round(root.labelSize)
-                    font.bold: root.instance.bold ?? true
+                    font.bold: root.opts.bold
                     horizontalAlignment: Text.AlignHCenter
                 }
 
@@ -159,7 +188,7 @@ Item {
             // comes (back) to this output.
             property bool placed: false
             anchors.bottom: parent.bottom
-            height: root.instance.underlineHeight ?? 2
+            height: root.opts.underlineHeight
             visible: root.focusedButton !== null && height > 0
             onVisibleChanged: {
                 placed = false;
@@ -189,14 +218,14 @@ Item {
             anchors.fill: parent
             acceptedButtons: Qt.NoButton
             onWheel: wheel => {
-                if (!(root.instance.scrollEnabled ?? false)
+                if (!root.opts.scrollEnabled
                         || wheel.angleDelta.y === 0) {
                     wheel.accepted = false;
                     return;
                 }
 
                 let step = wheel.angleDelta.y < 0 ? 1 : -1;
-                if (root.instance.reverseScroll ?? false) step *= -1;
+                if (root.opts.reverseScroll) step *= -1;
                 root.cycleWorkspace(step);
                 wheel.accepted = true;
             }

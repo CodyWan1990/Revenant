@@ -14,8 +14,9 @@ QtObject {
     readonly property int cpuTemp: internal.cpuTemp
     readonly property string cpuModel: internal.cpuModel
     readonly property int cpuCores: internal.cpuCores
+    // Usage colours for the Task Manager; System monitor widgets colour
+    // with their own levels (these are their defaults).
     readonly property color cpuColor: Services.Colors.threshold(cpuPercent, 50, 65, 80)
-    readonly property color cpuTempColor: Services.Colors.threshold(cpuTemp, 65, 75, 100)
 
     readonly property int memUsedGb: internal.memUsedGb
     readonly property int memTotalGb: internal.memTotalGb
@@ -35,7 +36,6 @@ QtObject {
     /// Junction (hotspot) temperature, or edge where there is no junction sensor.
     readonly property int gpuTemp: internal.gpuTemp
     readonly property color gpuColor: Services.Colors.threshold(gpuPercent, 50, 65, 80)
-    readonly property color gpuTempColor: Services.Colors.threshold(gpuTemp, 70, 85, 100)
     readonly property real netRxBps: internal.netRxBps
     readonly property real netTxBps: internal.netTxBps
 
@@ -50,7 +50,9 @@ QtObject {
     readonly property var tempHistory: internal.tempHistory
     readonly property var gpuHistory: internal.gpuHistory
     readonly property var gpuTempHistory: internal.gpuTempHistory
-    function formatRate(bps) { return internal.humanRate(bps); }
+    /// A rate in bytes per second as text: "1.2MB/s", or with `bits`
+    /// "9.8Mb/s" (bits, in powers of 1000 as network speeds are sold).
+    function formatRate(bps, bits) { return bits ? internal.humanBits(bps) : internal.humanRate(bps); }
 
     readonly property QtObject internal: QtObject {
         id: internal
@@ -97,6 +99,13 @@ QtObject {
             if (bps < 1048576) return (bps / 1024).toFixed(1) + "KB/s";
             if (bps < 1073741824) return (bps / 1048576).toFixed(1) + "MB/s";
             return (bps / 1073741824).toFixed(1) + "GB/s";
+        }
+        function humanBits(bps) {
+            const b = bps * 8;
+            if (b < 1000) return Math.round(b) + "b/s";
+            if (b < 1e6) return (b / 1e3).toFixed(1) + "kb/s";
+            if (b < 1e9) return (b / 1e6).toFixed(1) + "Mb/s";
+            return (b / 1e9).toFixed(1) + "Gb/s";
         }
 
         // PolledProcess is an Item but needs no visual parent — its Timer/Process

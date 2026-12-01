@@ -12,10 +12,12 @@ Row {
     property int barWidth: 3
     property real maxHeight: 20
     property color color: Services.Colors.mprisUnderline
+    /// A still picture (the options editor's preview): no cava, fixed bars.
+    property bool still: false
 
     spacing: 2
 
-    readonly property bool holding: active && visible && Services.Cava.available
+    readonly property bool holding: !still && active && visible && Services.Cava.available
     property bool held: false
     onHoldingChanged: sync()
     Component.onCompleted: sync()
@@ -25,7 +27,9 @@ Row {
         else if (!holding && held) { Services.Cava.release(); held = false; }
     }
 
-    readonly property var values: Services.Cava.resample(bars)
+    readonly property var values: still
+        ? Array.from({ length: bars }, (_, i) => 0.35 + 0.3 * Math.sin(i * 1.3) + 0.2 * Math.cos(i * 0.7))
+        : Services.Cava.resample(bars)
 
     Repeater {
         model: root.bars

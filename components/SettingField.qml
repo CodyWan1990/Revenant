@@ -26,6 +26,13 @@ Rectangle {
     /// TextInput holds focus the arrows are its own, which is why the host's
     /// row cursor stops moving until Esc or Enter gives the keyboard back.
     function keyActivate() { input.forceActiveFocus(); }
+    /// The text input has the keyboard (being edited).
+    readonly property bool editing: input.activeFocus
+    /// Put `s` in at the text cursor and start editing there (token chips).
+    function insertAtCursor(s) {
+        input.insert(input.cursorPosition, s);
+        input.forceActiveFocus();
+    }
 
     function vimSubmit(event) {
         event.accepted = Services.KeyMode.enabled;

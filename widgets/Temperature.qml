@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import "../services" as Services
 import "../components" as Components
 import "../components/bar" as BarUi
+import "../lib/Thresholds.js" as Thresholds
 
 /// Temperature bar widget (CPU, GPU or any hwmon sensor), modelled on Dux
 /// Shell's CPU/GPU temperature widgets (MIT). Click: every sensor, grouped by
@@ -10,11 +11,15 @@ import "../components/bar" as BarUi
 BarUi.BarWidget {
     id: root
 
-    readonly property string source: (instance.sensorId ?? "") !== "" ? instance.sensorId : (instance.source ?? "cpu")
+    readonly property var opts: Services.WidgetCatalog.values("temperature", instance)
+    readonly property string source: opts.sensorId !== "" ? opts.sensorId : opts.source
     readonly property var sensor: Services.Temps.resolve(root.source)
     readonly property int celsius: sensor ? sensor.c : 0
-    readonly property color tempColor: Services.Colors.threshold(celsius,
-        instance.warn ?? 65, instance.high ?? 75, instance.crit ?? 90)
+    /// Yellow / orange / red from the widget's Heat colours (°C).
+    function colorFor(c) {
+        return Services.Colors.levelColor(Thresholds.level(c, { warn: opts.warn, high: opts.high, crit: opts.crit }, "up"));
+    }
+    readonly property color tempColor: colorFor(celsius)
 
     icon: root.source === "gpu" ? "gpu" : "temp"
     defaultAccent: Services.Colors.cpuUnderline
@@ -22,10 +27,10 @@ BarUi.BarWidget {
     onClicked: popup.isOpen ? popup.close() : popup.open()
 
     text: {
-        if (!root.sensor) return "<font color='" + Services.Icons.hex(Services.Colors.color8) + "'>--°C</font>";
-        const label = (instance.showLabel ?? false)
+        if (!root.sensor) return "<font color='" + Services.Icons.hex(Services.Colors.color8) + "'>--" + Services.Fmt.tempUnit + "</font>";
+        const label = root.opts.showLabel
             ? Services.Temps.chipName(root.sensor) + " " : "";
-        return label + "<font color='" + Services.Icons.hex(root.tempColor) + "'>" + root.celsius + "°C</font>";
+        return label + "<font color='" + Services.Icons.hex(root.tempColor) + "'>" + Services.Fmt.temp(root.celsius) + "</font>";
     }
 
     Components.WidgetPopup {
@@ -85,9 +90,8 @@ BarUi.BarWidget {
                         }
                         Components.StyledText {
                             readonly property int c: entry.modelData.sensor?.c ?? 0
-                            text: c + "°C"
-                            color: Services.Colors.threshold(c, root.instance.warn ?? 65,
-                                root.instance.high ?? 75, root.instance.crit ?? 90)
+                            text: Services.Fmt.temp(c)
+                            color: root.colorFor(c)
                             font.pixelSize: Services.Ui.textBody
                             font.bold: entry.modelData.sensor?.id === root.sensor?.id
                         }

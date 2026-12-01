@@ -5,6 +5,7 @@ import "../components/bar" as BarUi
 
 /// Launcher button (type "menu"): the apps icon, or the instance's own glyph.
 Item {
+    id: root
     property var bar: null
     property var instance: ({})
     implicitWidth: menuTextInner.implicitWidth + 12
@@ -28,10 +29,12 @@ Item {
             font.pixelSize: Services.Settings.fontSize + 2
         }
 
-        MouseArea {
+        BarUi.WidgetActions {
             anchors.fill: parent
-            cursorShape: Qt.PointingHandCursor
-            onClicked: Services.Actions.launcher()
+            bar: root.bar
+            instance: root.instance
+            rows: Services.WidgetCatalog.actionsFor("menu")
+            builtins: ({ open: () => Services.Actions.launcher() })
         }
     }
 }

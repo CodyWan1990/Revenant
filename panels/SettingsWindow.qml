@@ -166,6 +166,12 @@ Components.OverlayPanel {
         if (item && item !== keys) item.focus = false;
         keys.forceActiveFocus();
     }
+    /// Shift+Left/Right in the page: the cursor's stop may take it (a bigger
+    /// step, moving a chip); true = it did.
+    function shiftArrow(event) {
+        return zone === "page" && (event.modifiers & Qt.ShiftModifier) !== 0
+            && (pageItem?.keyPress?.(event.key, "", event.modifiers) ?? false);
+    }
     /// Printable keys in NORMAL: only the cursor's stop (a grid's E), never
     /// the page's type-to-search.
     function vimOtherKey(key, text, modifiers) {
@@ -207,8 +213,10 @@ Components.OverlayPanel {
             Keys.forwardTo: win.vimForward
             Keys.onUpPressed: win.keyUp()
             Keys.onDownPressed: win.keyDown()
-            Keys.onLeftPressed: event => win.keyLeft((event.modifiers & Qt.ControlModifier) !== 0)
-            Keys.onRightPressed: win.keyRight()
+            Keys.onLeftPressed: event => {
+                if (!win.shiftArrow(event)) win.keyLeft((event.modifiers & Qt.ControlModifier) !== 0);
+            }
+            Keys.onRightPressed: event => { if (!win.shiftArrow(event)) win.keyRight(); }
             Keys.onReturnPressed: win.zone === "sidebar" ? win.enterPage() : win.pageItem?.activate()
             Keys.onEnterPressed: win.zone === "sidebar" ? win.enterPage() : win.pageItem?.activate()
             // Typing in the sidebar searches. In the page, a key goes to the
