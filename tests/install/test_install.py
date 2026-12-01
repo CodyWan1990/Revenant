@@ -612,6 +612,100 @@ echo 'install ninja-build' >> "$LOG"
         self.assertTrue(calls[0].startswith('sudo dnf install '), calls)
         self.assertNotIn('copr enable', calls[0])
 
+    def fedora_boot_fixture(self):
+        env = self.package_env('fedora')
+        sysroot = Path(env['REVENANT_SYSTEM_ROOT'])
+        (sysroot / 'etc/X11/default-display-manager').unlink()
+        (sysroot / 'etc/systemd/system').mkdir(parents=True)
+        (sysroot / 'usr/share/xsessions').mkdir(parents=True)
+        (sysroot / 'usr/share/xsessions/i3.desktop').write_text('[Desktop Entry]\nExec=i3\n')
+        self.fake('dnf', '''case "$*" in
+  --version) echo 'libdnf5 version 5.4.0.0';;
+  'copr --help') [ -f "$HOME/plugin" ];;
+  '--cacheonly repolist --enabled') [ ! -f "$HOME/copr" ] ||
+    echo 'copr:copr.fedorainfracloud.org:errornointernet:quickshell Quickshell';;
+  *) exit 91;;
+esac''')
+        self.fake('qs', '''case "$*" in
+  --version) if [ -f "$HOME/quickshell" ]; then echo 'Quickshell 0.3.0'; else echo 'Quickshell 0.2.0'; fi;;
+  list*) echo '[]';;
+  *) exit 91;;
+esac''')
+        self.fake('rpm', '''case "$*" in
+  '-q quickshell') exit 0;;
+  '-q lightdm lightdm-gtk'|'-q lightdm'|'-q lightdm-gtk') [ -f "$HOME/lightdm" ];;
+  *) exit 1;;
+esac''')
+        self.fake('systemctl', '''case "$*" in
+  'is-enabled lightdm.service') [ -L "$REVENANT_SYSTEM_ROOT/etc/systemd/system/display-manager.service" ] && echo enabled;;
+  get-default) if [ -f "$HOME/graphical" ]; then echo graphical.target; else echo multi-user.target; fi;;
+  *) exit 91;;
+esac''')
+        self.fake('sudo', '''echo "sudo $*" >> "$LOG"
+case "$*" in
+  'dnf install -y --skip-unavailable '*) case " $* " in *' lightdm lightdm-gtk '*) touch "$HOME/lightdm";; esac;;
+  'dnf install -y dnf5-plugins') touch "$HOME/plugin";;
+  'dnf -y copr enable errornointernet/quickshell') [ -f "$HOME/plugin" ] && touch "$HOME/copr";;
+  'dnf upgrade -y quickshell') [ -f "$HOME/copr" ] && touch "$HOME/quickshell";;
+  'systemctl enable lightdm.service') [ -f "$HOME/lightdm" ] &&
+    ln -s /usr/lib/systemd/system/lightdm.service "$REVENANT_SYSTEM_ROOT/etc/systemd/system/display-manager.service";;
+  'systemctl set-default graphical.target') touch "$HOME/graphical";;
+  *) exit 91;;
+esac''')
+        return env
+
+    def test_fedora_copr_and_lightdm_after_explicit_approval(self):
+        env = self.fedora_boot_fixture()
+        code, out = self.install('--fresh', '--dry-run', '-y', env=env)
+        self.assertEqual(code, 0, out)
+        self.assertIn('would offer https://copr.fedorainfracloud.org/coprs/errornointernet/quickshell/', out)
+        self.assertFalse(self.log.exists(), out)
+        code, out = self.terminal('--fresh', '-y', env=env, reply=['y', 'y', 'n'], width=160)
+        self.assertEqual(code, 0, out)
+        self.assertIn('Quickshell 0.3.0 is installed.', out)
+        self.assertIn('LightDM: enabled for graphical boot; not started.', out)
+        calls = self.log.read_text().splitlines()
+        self.assertIn(' lightdm lightdm-gtk', calls[0])
+        self.assertEqual(calls[1:4], ['sudo dnf install -y dnf5-plugins',
+                                     'sudo dnf -y copr enable errornointernet/quickshell',
+                                     'sudo dnf upgrade -y quickshell'])
+        self.assertTrue(calls[4].startswith('i3 -C '), calls)
+        self.assertEqual(calls[5:], ['sudo systemctl enable lightdm.service',
+                                     'sudo systemctl set-default graphical.target'])
+
+    def test_fedora_yes_does_not_enable_copr_or_replace_display_manager(self):
+        env = self.fedora_boot_fixture()
+        alias = Path(env['REVENANT_SYSTEM_ROOT']) / 'etc/systemd/system/display-manager.service'
+        alias.symlink_to('/usr/lib/systemd/system/gdm.service')
+        code, out = self.install('--fresh', '-y', env=env)
+        self.assertEqual(code, 1, out)
+        self.assertIn('Revenant is not ready to run.', out)
+        self.assertEqual(str(alias.readlink()), '/usr/lib/systemd/system/gdm.service')
+        self.assertNotRegex(self.log.read_text(), r'copr enable|dnf5-plugins|lightdm|systemctl')
+
+    def test_fedora_wallpaper_bad_archive_is_not_extracted(self):
+        env = self.terminal_fixture()
+        (self.root / 'os-release').write_text('ID=fedora\nVERSION_ID=44\n')
+        (self.bin / 'xwallpaper').unlink()
+        (self.bin / 'kitty').symlink_to(env['KITTY_FIXTURE'])
+        for name in ('mktemp', 'rm', 'sha256sum'):
+            tool = shutil.which(name)
+            assert tool is not None
+            (self.bin / name).symlink_to(tool)
+        self.fake('rpm', 'exit 0')
+        self.fake('curl', '''for arg; do url=$arg; done
+[ "$url" = 'https://github.com/stoeckmann/xwallpaper/releases/download/v0.7.6/xwallpaper-0.7.6.tar.xz' ] || exit 91
+echo 'download wallpaper' >> "$LOG"
+printf bad > release.tar.xz''')
+        self.fake('tar', 'echo "unexpected extraction" >> "$LOG"; exit 91')
+        code, out = self.terminal('--fresh', '-y', env=env, reply=['n', 'y'], width=160)
+        self.assertEqual(code, 1, out)
+        self.assertIn('xwallpaper release checksum verification failed', out)
+        effects = self.log.read_text()
+        self.assertIn('download wallpaper', effects)
+        self.assertNotRegex(effects, r'unexpected|install xwallpaper')
+        self.assertFalse(list(self.root.glob('revenant-build.*')))
+
     def test_fresh_foreign_blocks_package_stage(self):
         env = self.package_env('ubuntu')
         self.target.mkdir(parents=True)

@@ -316,6 +316,7 @@ Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg'
 
 # The package implementation is deliberately reachable only from --fresh.
 setup_packages=0
+fedora_lightdm=0
 quickshell_hint='See https://quickshell.org for manual installation.'
 if (( fresh && ! packages )); then
     say 'skip: packages (--no-packages)'
@@ -398,7 +399,7 @@ if (( setup_packages )); then
                 cascadia-code-nf-fonts google-noto-color-emoji-fonts papirus-icon-theme fontconfig
                 kitty qt5ct qt6ct xsettingsd glib2 gtk3 adw-gtk3-theme
                 # to build clipmenu and xwallpaper (below): Fedora packages neither
-                git gcc make xz libX11-devel libXfixes-devel pixman-devel libxcb-devel xcb-util-devel
+                git gcc make tar xz pkgconf-pkg-config libX11-devel libXfixes-devel pixman-devel libxcb-devel xcb-util-devel
                 xcb-util-image-devel libpng-devel libjpeg-turbo-devel libXpm-devel
             )
             # Fedora's power profiles come from tuned-ppd; it conflicts with tlp
@@ -412,10 +413,12 @@ if (( setup_packages )); then
     add_dm=0
     if [[ -n $fam ]]; then
         [[ -x $system_root/usr/lib/xorg/Xorg || -x $system_root/usr/bin/Xorg || -x $system_root/usr/libexec/Xorg ]] || pkgs+=("${xorg_pkgs[@]}")
-        if [[ ! -e $system_root/etc/systemd/system/display-manager.service &&
+        if [[ ( ! -e $system_root/etc/systemd/system/display-manager.service &&
               ! -L $system_root/etc/systemd/system/display-manager.service &&
               ! -e $system_root/etc/X11/default-display-manager &&
-              ! -L $system_root/etc/X11/default-display-manager ]]; then
+              ! -L $system_root/etc/X11/default-display-manager ) ||
+              ( $fam == dnf && -L $system_root/etc/systemd/system/display-manager.service &&
+              $(readlink "$system_root/etc/systemd/system/display-manager.service") == */lightdm.service ) ]]; then
             add_dm=1
         fi
     fi
@@ -425,7 +428,12 @@ if (( setup_packages )); then
     dm_approved=0
     if (( add_dm )); then
         say "optional: ${dm_pkgs[*]} (package scripts may enable or start LightDM)"
-        if (( ! dry )) && ask 'Include LightDM in the package transaction?' protected; then
+        dm_prompt='Include LightDM in the package transaction?'
+        if [[ $fam == dnf ]]; then
+            dm_prompt='Install and configure LightDM for graphical login on next boot?'
+            say 'scope: after i3 setup, enable lightdm.service and set graphical.target; no immediate start or reboot'
+        fi
+        if (( ! dry )) && ask "$dm_prompt" protected; then
             pkgs+=("${dm_pkgs[@]}")
             dm_approved=1
         fi
@@ -458,7 +466,7 @@ if (( setup_packages )); then
     else
         if [[ $fam == apt && $ID == debian && $VERSION_CODENAME == trixie ]]; then
             setup_trixie_quickshell || tx_failed=1
-        else
+        elif [[ $fam != dnf ]]; then
             say 'keep: repository configuration; no repositories are enabled by this installer on this release'
         fi
         package_plan
@@ -517,11 +525,45 @@ if (( setup_packages )); then
         fi
     fi
 
-    if (( dm_approved && tx_done )); then
+    if [[ $fam == dnf ]]; then
+        copr_project=errornointernet/quickshell
+        copr_id=copr:copr.fedorainfracloud.org:errornointernet:quickshell
+        if (( dry )); then
+            say "would offer https://copr.fedorainfracloud.org/coprs/$copr_project/ if Quickshell 0.3+ is still missing after the normal package transaction"
+        elif (( ! tx_failed )) && ! supported_quickshell; then
+            say "Quickshell 0.3+ is unavailable locally; fallback: https://copr.fedorainfracloud.org/coprs/$copr_project/ (third-party repository)"
+            say 'scope: enable the COPR if needed (install dnf5-plugins or dnf-plugins-core from configured repos if necessary), then install or upgrade only Quickshell'
+            if ask 'Use the Quickshell COPR?' protected; then
+                copr_failed=0
+                if ! LC_ALL=C dnf --cacheonly repolist --enabled 2>/dev/null | awk -v id="$copr_id" '$1 == id { found=1 } END {exit !found}'; then
+                    if ! dnf copr --help >/dev/null 2>&1; then
+                        copr_plugin=dnf-plugins-core
+                        if LC_ALL=C dnf --version 2>/dev/null | grep '^libdnf5 version' >/dev/null; then copr_plugin=dnf5-plugins; fi
+                        run sudo dnf install -y "$copr_plugin" || copr_failed=1
+                    fi
+                    if (( ! copr_failed )); then
+                        run sudo dnf -y copr enable "$copr_project" || copr_failed=1
+                    fi
+                fi
+                if (( ! copr_failed )); then
+                    qs_action=install
+                    if rpm -q quickshell >/dev/null 2>&1; then qs_action=upgrade; fi
+                    run sudo dnf "$qs_action" -y quickshell || copr_failed=1
+                fi
+                if (( copr_failed )); then fail 'Quickshell COPR setup failed; check the DNF output above'; fi
+            fi
+        fi
+    fi
+
+    if [[ $fam == dnf ]] && (( dm_approved && ! tx_failed )); then
+        fedora_lightdm=1
+    elif [[ $fam == dnf ]] && (( add_dm && ! dry )); then
+        optional_results+=('LightDM: setup not approved or the package stage failed. Rerun ./install.sh --fresh to configure it, or use an existing X11 login method.')
+    elif (( dm_approved && tx_done )); then
         say 'manual: if LightDM was installed and is your intended login screen, check its status before changing the boot target'
         say 'manual: sudo systemctl enable lightdm.service; sudo systemctl set-default graphical.target'
     fi
-    say 'skip: installer does not explicitly enable or start system services (package scripts may do so)'
+    say 'skip: no services will be started explicitly (package scripts may do so)'
     say 'manual: enable Bluetooth or NetworkManager only if intended; do not enable a second network manager'
 
     # Each build owns only its private scratch directory. Never update or remove
@@ -541,9 +583,13 @@ if (( setup_packages )); then
     }
     # shellcheck disable=SC2329
     build_xwallpaper() {
-        run curl -fsSL -o release.tar.xz "$url" &&
-            run tar -xJf release.tar.xz --strip-components=1 --no-same-owner --no-same-permissions &&
-            run ./configure -q && run make -s && run sudo make -s install
+        run curl -q -fsSL --proto '=https' --proto-redir '=https' --max-time 120 -o release.tar.xz "$url" || return 1
+        if (( ! dry )) && ! sha256sum --check --status <<< 'bd1bae9d5d3a06b0ae9b7581f37acb18adb72d7a26ed0566c565b3ef2a9fb1d8  release.tar.xz'; then
+            say 'error: xwallpaper release checksum verification failed'
+            return 1
+        fi
+        run tar -xJf release.tar.xz --strip-components=1 --no-same-owner --no-same-permissions &&
+            run ./configure --prefix=/usr/local && run make -s && run sudo install -m 0755 xwallpaper /usr/local/bin/xwallpaper
     }
 
     # clipmenu 7 (text clipboard history): no distro packages it (Arch's is the
@@ -580,19 +626,14 @@ if (( setup_packages )); then
     # xwallpaper (sets the wallpaper): Fedora doesn't package it, so build the
     # release, which ships a ready configure script.
     if (( ! tx_failed )) && [[ -n $fam ]] && ! command -v xwallpaper >/dev/null; then
-        release_api=https://api.github.com/repos/stoeckmann/xwallpaper/releases/latest
-        say 'optional: build xwallpaper if still missing after packages (curl, jq, tar with xz, compiler and make needed)'
-        say 'scope: private scratch directory; sudo make install executes upstream install rules under /usr/local'
+        url=https://github.com/stoeckmann/xwallpaper/releases/download/v0.7.6/xwallpaper-0.7.6.tar.xz
+        say "optional: build missing xwallpaper from $url"
+        say 'scope: verify SHA-256 and build in private scratch; copy the built binary to /usr/local/bin with sudo'
         if (( dry )); then
-            say 'protected: separate approval required; resolve the asset at apply time'
-            run curl -fsSL "$release_api"
-            say 'would select: the first .tar.xz asset URL with jq and validate it against the upstream release path'
-            url='<upstream release URL>'
+            say 'protected: separate approval required'
             build_xwallpaper
         elif ask "Build and install xwallpaper into /usr/local?" protected; then
-            url="$(curl -fsSL "$release_api" 2>/dev/null \
-                   | jq -r 'first(.assets[] | select(.name | endswith(".tar.xz")) | .browser_download_url) // empty' 2>/dev/null || true)"
-            if [[ $url =~ ^https://github\.com/stoeckmann/xwallpaper/releases/download/[a-zA-Z0-9._-]+/xwallpaper-[a-zA-Z0-9._-]+\.tar\.xz$ ]] && build_private build_xwallpaper; then
+            if build_private build_xwallpaper; then
                 changes=1
                 ok "xwallpaper installed in /usr/local/bin (${url##*/})."
             else
@@ -949,6 +990,25 @@ step 'i3 configuration'
 if (( i3starter )); then i3_choice=starter; else i3_choice=guided; fi
 setup_integration i3 "$i3_choice" 'Set up the shown i3 config for the next login?' || summary "$?"
 check_terminal
+if (( fedora_lightdm )); then
+    step 'LightDM graphical login'
+    dm_alias=$system_root/etc/systemd/system/display-manager.service
+    if [[ ( -e $dm_alias || -L $dm_alias ) && $(readlink "$dm_alias" || true) != */lightdm.service ]]; then
+        optional_results+=('LightDM: another display manager is configured; it was left alone.')
+    elif [[ -z $i3_result ]] || ! command -v i3 >/dev/null || ! supported_quickshell ||
+        [[ ! -f $system_root/usr/share/xsessions/i3.desktop ]] ||
+        [[ ! -x $system_root/usr/lib/xorg/Xorg && ! -x $system_root/usr/bin/Xorg && ! -x $system_root/usr/libexec/Xorg ]] ||
+        ! rpm -q lightdm lightdm-gtk >/dev/null 2>&1; then
+        optional_results+=('LightDM: login not configured; verify the i3 config, Quickshell, Xorg, the i3 session entry, and LightDM packages, then rerun ./install.sh --fresh.')
+    elif { [[ $(systemctl is-enabled lightdm.service 2>/dev/null) == enabled ]] || run sudo systemctl enable lightdm.service; } &&
+        { [[ $(systemctl get-default 2>/dev/null) == graphical.target ]] || run sudo systemctl set-default graphical.target; } &&
+        [[ $(systemctl is-enabled lightdm.service 2>/dev/null) == enabled && $(systemctl get-default 2>/dev/null) == graphical.target ]]; then
+        optional_results+=('LightDM: enabled for graphical boot; not started. Select i3 at the next graphical login.')
+    else
+        fail 'LightDM boot setup could not be verified; check systemctl is-enabled lightdm.service and systemctl get-default'
+        optional_results+=('LightDM: boot setup incomplete. Check the systemctl output above and rerun ./install.sh --fresh.')
+    fi
+fi
 if (( dry )); then
     i3_result='i3 first login: readiness checks deferred until apply.'
 elif [[ -z $i3_result ]]; then
