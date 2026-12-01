@@ -641,9 +641,37 @@ check_optional_features() {
 }
 
 theme_url=https://github.com/lassekongo83/adw-gtk3
+sass_release=https://github.com/sass/dart-sass/releases/download/1.97.3
+
+gtk_build_packages() {
+    local version
+    build_pkgs=()
+    command -v git >/dev/null || build_pkgs+=(git)
+    if ! version=$(meson --version 2>/dev/null) ||
+        [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || $(printf '%s\n' 1.3.2 "$version" | sort -V | sed -n 1p) != 1.3.2 ]]; then
+        build_pkgs+=(meson)
+    fi
+    command -v ninja >/dev/null || build_pkgs+=(ninja-build)
+    if ! command -v sass >/dev/null; then
+        command -v curl >/dev/null || build_pkgs+=(curl)
+        command -v tar >/dev/null || build_pkgs+=(tar)
+    fi
+}
+
 # Invoked only after separate approval and inside the private build directory.
 # shellcheck disable=SC2329
 build_adw_gtk3() {
+    if [[ -n $sass_archive ]]; then
+        run curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --max-time 120 --output dart-sass.tar.gz "$sass_archive" || return 1
+        if ! sha256sum --check --status <<<"$sass_digest  dart-sass.tar.gz"; then
+            say 'error: Dart Sass checksum verification failed; archive was not extracted'
+            return 1
+        fi
+        run tar -xzf dart-sass.tar.gz --no-same-owner --no-same-permissions || return 1
+        [[ -x $PWD/dart-sass/sass ]] || return 1
+        export PATH="$PWD/dart-sass:$PATH"
+    fi
     run git clone -q --depth 1 "$theme_url" adw-gtk3 &&
     run meson setup build adw-gtk3 --prefix=/usr --datadir=share --wrap-mode=nodownload &&
     run meson install -C build --destdir "$PWD/stage" &&
@@ -651,7 +679,8 @@ build_adw_gtk3() {
 }
 
 check_gtk3() {
-    local themes="${XDG_DATA_HOME:-$HOME/.local/share}/themes" theme system base pkg policy tool
+    local themes="${XDG_DATA_HOME:-$HOME/.local/share}/themes" theme system base pkg policy
+    local sass_arch='' sass_archive='' sass_digest='' build_pkgs=()
     local reason='' next_theme="Install adw-gtk3-dark from your distro or follow $theme_url; then re-apply your theme in Settings → Themes & wallpapers → Colours."
     theme=$themes/adw-gtk3-dark
     system=$system_root/usr/share/themes/adw-gtk3-dark
@@ -663,7 +692,7 @@ check_gtk3() {
     elif (( dry )); then
         gtk_result='GTK3 palette switching: dark base theme not detected; readiness deferred.'
         if (( setup_packages )) && [[ $fam == apt ]]; then
-            say "would check configured APT repositories first, then offer $theme_url if no candidate exists (separate approval; staged user-only install)"
+            say "would check configured APT repositories first, then offer $theme_url and any missing build tools if no candidate exists (separate approval)"
         fi
     elif (( ! packages )); then reason='packages and downloads disabled (--no-packages)'
     elif (( ! fresh )); then reason='theme installation is not part of i3-only setup'
@@ -697,13 +726,35 @@ check_gtk3() {
         done
         if [[ -z $reason && -z $gtk_result ]]; then
             say "APT has no candidate for the dark base; source: $theme_url"
-            say "Build in private scratch and install only adw-gtk3-dark to $themes (no sudo or new repository)."
-            if ask 'Build and install the user base theme for GTK3 palette switching?' protected; then
-                for tool in git meson ninja sass; do
-                    command -v "$tool" >/dev/null || reason="build prerequisite missing: $tool"
-                done
-                if [[ -n $reason ]]; then
-                    next_theme='Install git, Meson 1.3.2+ and Ninja (Debian/Ubuntu: sudo apt install git meson ninja-build), put Dart Sass on PATH as sass (https://sass-lang.com/install/), then rerun ./install.sh --fresh.'
+            say "Build in private scratch and install only adw-gtk3-dark to $themes (no new APT source)."
+            next_theme='Install Git, Meson 1.3.2+ and Ninja (Debian/Ubuntu: sudo apt install git meson ninja-build), put Dart Sass on PATH as sass (https://sass-lang.com/install/), then rerun ./install.sh --fresh.'
+            if ! command -v sass >/dev/null; then
+                case $(uname -m) in
+                    x86_64) sass_arch=x64; sass_digest=049bb0a0171a776b82cbd1b0a644e43fbeafe8a67e851c077e2f0d1da6f28a86 ;;
+                    aarch64) sass_arch=arm64; sass_digest=bcf342ebf1fcaa7e2132b9494724074217bc34eda83cd541d6bdab973c36285d ;;
+                    *) reason='no bundled Dart Sass download for this architecture' ;;
+                esac
+                if [[ -n $sass_arch ]]; then
+                    sass_archive="$sass_release/dart-sass-1.97.3-linux-$sass_arch.tar.gz"
+                    say "Dart Sass not found: download $sass_archive, verify its SHA-256, and use it only in scratch."
+                fi
+            fi
+            if [[ -z $reason ]]; then
+                gtk_build_packages
+                if (( ${#build_pkgs[@]} )); then
+                    say "Missing build tools from configured APT repositories: ${mgr[*]} ${build_pkgs[*]}"
+                fi
+            fi
+            if [[ -n $reason ]]; then
+                say "skip: $reason"
+            elif ask 'Provision any listed build tools and install the user base theme for GTK3 palette switching?' protected; then
+                if (( ${#build_pkgs[@]} )) && ! run "${mgr[@]}" "${build_pkgs[@]}"; then
+                    reason='APT could not install the build tools'
+                fi
+                gtk_build_packages
+                if [[ -n $reason || ${#build_pkgs[@]} != 0 ]]; then
+                    reason=${reason:-"build prerequisites still unavailable: ${build_pkgs[*]} (Meson must be at least 1.3.2)"}
+                    fail "$reason; GTK3 theme build was not attempted"
                 elif build_private build_adw_gtk3; then
                     changes=1
                     gtk_result="GTK3 palette switching: installed the user dark base theme at $theme."
@@ -711,7 +762,10 @@ check_gtk3() {
                     fail 'Building or publishing the dark base theme failed; see the build output.'
                     reason='source install failed'
                 fi
-            else reason='upstream build not approved'; fi
+            else
+                reason='upstream build not approved'
+                next_theme='Rerun ./install.sh --fresh and approve the GTK3 base theme step, or install the base theme manually.'
+            fi
         fi
     fi
     if [[ -n $reason ]]; then

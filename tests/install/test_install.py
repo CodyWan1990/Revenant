@@ -415,8 +415,9 @@ esac''')
 else exec /usr/bin/git "$@"; fi''')
         self.fake('sass', 'echo "unexpected sass invocation" >> "$LOG"; exit 91')
         self.fake('ninja', 'echo "unexpected ninja invocation" >> "$LOG"; exit 91')
-        self.fake('meson', '''echo "meson $*" >> "$LOG"
+        self.fake('meson', '''[ "$*" = --version ] || echo "meson $*" >> "$LOG"
 case "$*" in
+  --version) echo 1.7.0;;
   'setup build adw-gtk3 --prefix=/usr --datadir=share --wrap-mode=nodownload') [ -d adw-gtk3 ];;
   'install -C build --destdir '*'/stage')
     theme="$5/usr/share/themes/adw-gtk3-dark"
@@ -459,6 +460,58 @@ for css in gtk.css gtk-dark.css; do echo packaged > "$theme/$css"; done''')
         self.assertIn('GTK3 palette switching: installed adw-gtk3', out)
         self.assertIn('install theme package', self.log.read_text())
         self.assertNotIn('theme clone', self.log.read_text())
+
+    def test_fresh_apt_theme_provisions_missing_build_tools_after_opt_in(self):
+        env = self.theme_fixture() | {'PATH': str(self.bin)}
+        for name in ('bash', 'dirname', 'readlink', 'python3', 'sed', 'sort', 'grep', 'head',
+                     'mktemp', 'rm', 'mkdir', 'tar', 'gzip'):
+            path = shutil.which(name, path='/usr/bin:/bin')
+            assert path is not None
+            (self.bin / name).symlink_to(path)
+        (self.bin / 'sass').unlink()
+        (self.bin / 'ninja').unlink()
+        self.fake('uname', 'echo x86_64')
+        self.fake('kitty', 'echo unexpected >> "$LOG"; exit 91')
+        archive = self.root / 'sass-fixture.tar.gz'
+        sass = self.root / 'dart-sass/sass'
+        sass.parent.mkdir()
+        sass.write_text('#!/bin/sh\necho "scratch sass" >> "$LOG"\n')
+        sass.chmod(0o755)
+        subprocess.run(['tar', '-czf', str(archive), '-C', str(self.root), 'dart-sass'], check=True)
+        self.fake('curl', '''for arg; do url=$arg; done
+[ "$url" = 'https://github.com/sass/dart-sass/releases/download/1.97.3/dart-sass-1.97.3-linux-x64.tar.gz' ] || exit 91
+echo 'download Dart Sass' >> "$LOG"
+/bin/cp "$SASS_FIXTURE" dart-sass.tar.gz''')
+        self.fake('sha256sum', '''[ "$*" = '--check --status' ] || exit 91
+read -r expected file
+[ "$expected" = 049bb0a0171a776b82cbd1b0a644e43fbeafe8a67e851c077e2f0d1da6f28a86 ] &&
+[ "$file" = dart-sass.tar.gz ] && /usr/bin/cmp -s "$file" "$SASS_FIXTURE" &&
+[ "${REJECT_CHECKSUM:-0}" = 0 ]''')
+        self.fake('sudo', '''[ "$*" = 'apt-get install -y -q --no-remove ninja-build' ] || exit 91
+echo 'install ninja-build' >> "$LOG"
+/bin/cp /bin/true "${0%/*}/ninja"''')
+        meson = self.bin / 'meson'
+        meson.write_text(meson.read_text().replace('[ -d adw-gtk3 ];;',
+                                                  '[ -d adw-gtk3 ] && sass;;'))
+        env['SASS_FIXTURE'] = str(archive)
+
+        code, out = self.terminal('--fresh', '--yes', env=env, reply=['n', 'n'])
+        self.assertEqual(code, 0, out)
+        self.assertNotRegex(self.log.read_text() if self.log.exists() else '',
+                            r'install ninja-build|download Dart Sass|theme clone')
+        code, out = self.terminal('--fresh', '--yes', env=env | {'REJECT_CHECKSUM': '1'}, reply=['n', 'y'])
+        self.assertEqual(code, 1, out)
+        self.assertIn('Dart Sass checksum verification failed', out)
+        self.assertNotIn('theme clone', self.log.read_text())
+        code, out = self.terminal('--fresh', '--yes', env=env, reply=['n', 'y'])
+        self.assertEqual(code, 0, out)
+        self.assertIn('GTK3 palette switching: installed the user dark base theme', out)
+        effects = self.log.read_text()
+        self.assertIn('install ninja-build', effects)
+        self.assertIn('download Dart Sass', effects)
+        self.assertIn('scratch sass', effects)
+        self.assertFalse((self.bin / 'sass').exists())
+        self.assertFalse(list(self.root.glob('revenant-build.*')))
 
     def test_fresh_apt_theme_source_does_not_replace_competing_path(self):
         env = self.theme_fixture() | {'THEME_RACE': '1'}
