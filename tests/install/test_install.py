@@ -612,8 +612,8 @@ echo 'install ninja-build' >> "$LOG"
         self.assertTrue(calls[0].startswith('sudo dnf install '), calls)
         self.assertNotIn('copr enable', calls[0])
 
-    def fedora_boot_fixture(self):
-        env = self.package_env('fedora')
+    def lightdm_boot_fixture(self, distro='fedora'):
+        env = self.package_env(distro)
         sysroot = Path(env['REVENANT_SYSTEM_ROOT'])
         (sysroot / 'etc/X11/default-display-manager').unlink()
         (sysroot / 'etc/systemd/system').mkdir(parents=True)
@@ -636,6 +636,15 @@ esac''')
   '-q lightdm lightdm-gtk'|'-q lightdm'|'-q lightdm-gtk') [ -f "$HOME/lightdm" ];;
   *) exit 1;;
 esac''')
+        self.fake('pacman', '''case "$*" in
+  '-Si '*) exit 0;;
+  '-Q lightdm'|'-Q lightdm-gtk-greeter'|'-Q lightdm lightdm-gtk-greeter') [ -f "$HOME/lightdm" ];;
+  '-Q '*) exit 0;;
+  *) exit 91;;
+esac''')
+        self.fake('dpkg-query', '''for arg; do pkg=$arg; done
+case "$pkg" in lightdm|lightdm-gtk-greeter) [ -f "$HOME/lightdm" ] || exit 1;; esac
+printf installed''')
         self.fake('systemctl', '''case "$*" in
   'is-enabled lightdm.service') [ -L "$REVENANT_SYSTEM_ROOT/etc/systemd/system/display-manager.service" ] && echo enabled;;
   get-default) if [ -f "$HOME/graphical" ]; then echo graphical.target; else echo multi-user.target; fi;;
@@ -644,6 +653,7 @@ esac''')
         self.fake('sudo', '''echo "sudo $*" >> "$LOG"
 case "$*" in
   'dnf install -y --skip-unavailable '*) case " $* " in *' lightdm lightdm-gtk '*) touch "$HOME/lightdm";; esac;;
+  'pacman -Syu --needed --noconfirm lightdm lightdm-gtk-greeter'|'apt-get install -y -q --no-remove lightdm lightdm-gtk-greeter') touch "$HOME/lightdm";;
   'dnf install -y dnf5-plugins') touch "$HOME/plugin";;
   'dnf -y copr enable errornointernet/quickshell') [ -f "$HOME/plugin" ] && touch "$HOME/copr";;
   'dnf upgrade -y quickshell') [ -f "$HOME/copr" ] && touch "$HOME/quickshell";;
@@ -655,7 +665,7 @@ esac''')
         return env
 
     def test_fedora_copr_and_lightdm_after_explicit_approval(self):
-        env = self.fedora_boot_fixture()
+        env = self.lightdm_boot_fixture()
         code, out = self.install('--fresh', '--dry-run', '-y', env=env)
         self.assertEqual(code, 0, out)
         self.assertIn('would offer https://copr.fedorainfracloud.org/coprs/errornointernet/quickshell/', out)
@@ -674,7 +684,7 @@ esac''')
                                      'sudo systemctl set-default graphical.target'])
 
     def test_fedora_yes_does_not_enable_copr_or_replace_display_manager(self):
-        env = self.fedora_boot_fixture()
+        env = self.lightdm_boot_fixture()
         alias = Path(env['REVENANT_SYSTEM_ROOT']) / 'etc/systemd/system/display-manager.service'
         alias.symlink_to('/usr/lib/systemd/system/gdm.service')
         code, out = self.install('--fresh', '-y', env=env)
@@ -682,6 +692,52 @@ esac''')
         self.assertIn('Revenant is not ready to run.', out)
         self.assertEqual(str(alias.readlink()), '/usr/lib/systemd/system/gdm.service')
         self.assertNotRegex(self.log.read_text(), r'copr enable|dnf5-plugins|lightdm|systemctl')
+
+    def test_lightdm_boot_parity_on_arch_debian_and_ubuntu(self):
+        for distro in ('arch', 'debian', 'ubuntu'):
+            with self.subTest(distro=distro):
+                for path in (self.root / 'system', self.home, self.config):
+                    shutil.rmtree(path, ignore_errors=True)
+                self.home.mkdir()
+                self.log.unlink(missing_ok=True)
+                env = self.lightdm_boot_fixture(distro)
+                (self.home / 'quickshell').touch()
+                code, out = self.terminal('--fresh', '-y', env=env, reply=['y', 'n'], width=160)
+                self.assertEqual(code, 0, out)
+                self.assertIn('LightDM: enabled for graphical boot; not started.', out)
+                calls = self.log.read_text().splitlines()
+                expected = ('sudo pacman -Syu --needed --noconfirm' if distro == 'arch'
+                            else 'sudo apt-get install -y -q --no-remove')
+                self.assertEqual(calls[0], f'{expected} lightdm lightdm-gtk-greeter')
+                self.assertTrue(calls[1].startswith('i3 -C '), calls)
+                self.assertEqual(calls[2:], ['sudo systemctl enable lightdm.service',
+                                             'sudo systemctl set-default graphical.target'])
+
+    def test_arch_repair_enables_existing_lightdm_without_replacing_i3(self):
+        env = self.lightdm_boot_fixture('arch')
+        (self.home / 'quickshell').touch()
+        (self.home / 'lightdm').touch()
+        code, out = self.install('--fresh', '--no-packages', '-y', env=env)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn('systemctl', self.log.read_text())
+        main = self.config / 'i3/config'
+        original = main.read_text() + '\n# Keep this customization\n'
+        main.write_text(original)
+        self.log.unlink()
+        code, out = self.terminal('--fresh', '-y', env=env | {'REJECT_I3': '1'},
+                                  reply=['y', 'n'], width=160)
+        self.assertEqual(code, 1, out)
+        self.assertIn('existing i3 config could not be validated', out)
+        self.assertNotIn('sudo systemctl', self.log.read_text())
+        self.log.unlink()
+        code, out = self.terminal('--fresh', '-y', env=env, reply=['y', 'n'], width=160)
+        self.assertEqual(code, 0, out)
+        self.assertIn('LightDM: enabled for graphical boot; not started.', out)
+        self.assertEqual(main.read_text(), original)
+        calls = self.log.read_text().splitlines()
+        self.assertTrue(calls[0].startswith('i3 -C '), calls)
+        self.assertEqual(calls[1:], ['sudo systemctl enable lightdm.service',
+                                     'sudo systemctl set-default graphical.target'])
 
     def test_fedora_wallpaper_bad_archive_is_not_extracted(self):
         env = self.terminal_fixture()

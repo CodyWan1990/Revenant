@@ -316,7 +316,37 @@ Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg'
 
 # The package implementation is deliberately reachable only from --fresh.
 setup_packages=0
-fedora_lightdm=0
+configure_lightdm=0
+lightdm_boot_ready=0
+dm_alias=$system_root/etc/systemd/system/display-manager.service
+dm_default=$system_root/etc/X11/default-display-manager
+
+lightdm_is_default() {
+    local unit
+    unit=$(readlink -- "$dm_alias") && [[ ${unit##*/} == lightdm.service ]]
+}
+
+lightdm_allowed() {
+    local chosen
+    if [[ -e $dm_alias || -L $dm_alias ]]; then lightdm_is_default || return 1; fi
+    if [[ -e $dm_default || -L $dm_default ]]; then
+        [[ -f $dm_default ]] && chosen=$(<"$dm_default") && [[ ${chosen##*/} == lightdm ]] || return 1
+    fi
+}
+
+lightdm_packages_installed() {
+    local pkg
+    case $fam in
+        apt)
+            for pkg in "${dm_pkgs[@]}"; do
+                [[ $(dpkg-query -W -f='${db:Status-Status}' "$pkg" 2>/dev/null) == installed ]] || return 1
+            done ;;
+        pacman) pacman -Q "${dm_pkgs[@]}" >/dev/null 2>&1 ;;
+        dnf) rpm -q "${dm_pkgs[@]}" >/dev/null 2>&1 ;;
+        *) return 1 ;;
+    esac
+}
+
 quickshell_hint='See https://quickshell.org for manual installation.'
 if (( fresh && ! packages )); then
     say 'skip: packages (--no-packages)'
@@ -413,13 +443,10 @@ if (( setup_packages )); then
     add_dm=0
     if [[ -n $fam ]]; then
         [[ -x $system_root/usr/lib/xorg/Xorg || -x $system_root/usr/bin/Xorg || -x $system_root/usr/libexec/Xorg ]] || pkgs+=("${xorg_pkgs[@]}")
-        if [[ ( ! -e $system_root/etc/systemd/system/display-manager.service &&
-              ! -L $system_root/etc/systemd/system/display-manager.service &&
-              ! -e $system_root/etc/X11/default-display-manager &&
-              ! -L $system_root/etc/X11/default-display-manager ) ||
-              ( $fam == dnf && -L $system_root/etc/systemd/system/display-manager.service &&
-              $(readlink "$system_root/etc/systemd/system/display-manager.service") == */lightdm.service ) ]]; then
+        if lightdm_allowed; then
             add_dm=1
+        else
+            say 'keep: existing display manager; LightDM setup not offered'
         fi
     fi
 
@@ -428,12 +455,8 @@ if (( setup_packages )); then
     dm_approved=0
     if (( add_dm )); then
         say "optional: ${dm_pkgs[*]} (package scripts may enable or start LightDM)"
-        dm_prompt='Include LightDM in the package transaction?'
-        if [[ $fam == dnf ]]; then
-            dm_prompt='Install and configure LightDM for graphical login on next boot?'
-            say 'scope: after i3 setup, enable lightdm.service and set graphical.target; no immediate start or reboot'
-        fi
-        if (( ! dry )) && ask "$dm_prompt" protected; then
+        say 'scope: after i3 validation, enable lightdm.service and set graphical.target; no explicit start or reboot'
+        if (( ! dry )) && ask 'Install and configure LightDM for graphical login on next boot?' protected; then
             pkgs+=("${dm_pkgs[@]}")
             dm_approved=1
         fi
@@ -460,7 +483,7 @@ if (( setup_packages )); then
             pending+=("$p")
         done
     }
-    tx_failed=0 tx_done=0 skip_apt_quickshell=0 apt_refreshed=0
+    tx_failed=0 skip_apt_quickshell=0 apt_refreshed=0
     if [[ -z $fam ]]; then
         warn "Unsupported distro ($ID): install dependencies manually (see README)."
     else
@@ -505,7 +528,6 @@ if (( setup_packages )); then
                 say "plan: ${command% }"
                 if ask "$prompt"; then
                     if run "${mgr[@]}" "${pending[@]}"; then
-                        tx_done=1
                         say 'applied: package transaction completed'
                         if [[ $fam == dnf ]]; then
                             skipped=()
@@ -555,13 +577,10 @@ if (( setup_packages )); then
         fi
     fi
 
-    if [[ $fam == dnf ]] && (( dm_approved && ! tx_failed )); then
-        fedora_lightdm=1
-    elif [[ $fam == dnf ]] && (( add_dm && ! dry )); then
+    if (( dm_approved && ! tx_failed )); then
+        configure_lightdm=1
+    elif (( add_dm && ! dry )); then
         optional_results+=('LightDM: setup not approved or the package stage failed. Rerun ./install.sh --fresh to configure it, or use an existing X11 login method.')
-    elif (( dm_approved && tx_done )); then
-        say 'manual: if LightDM was installed and is your intended login screen, check its status before changing the boot target'
-        say 'manual: sudo systemctl enable lightdm.service; sudo systemctl set-default graphical.target'
     fi
     say 'skip: no services will be started explicitly (package scripts may do so)'
     say 'manual: enable Bluetooth or NetworkManager only if intended; do not enable a second network manager'
@@ -990,19 +1009,25 @@ step 'i3 configuration'
 if (( i3starter )); then i3_choice=starter; else i3_choice=guided; fi
 setup_integration i3 "$i3_choice" 'Set up the shown i3 config for the next login?' || summary "$?"
 check_terminal
-if (( fedora_lightdm )); then
+if (( configure_lightdm )); then
     step 'LightDM graphical login'
-    dm_alias=$system_root/etc/systemd/system/display-manager.service
-    if [[ ( -e $dm_alias || -L $dm_alias ) && $(readlink "$dm_alias" || true) != */lightdm.service ]]; then
+    if ! lightdm_allowed; then
         optional_results+=('LightDM: another display manager is configured; it was left alone.')
-    elif [[ -z $i3_result ]] || ! command -v i3 >/dev/null || ! supported_quickshell ||
+    elif ! command -v i3 >/dev/null || ! supported_quickshell ||
         [[ ! -f $system_root/usr/share/xsessions/i3.desktop ]] ||
         [[ ! -x $system_root/usr/lib/xorg/Xorg && ! -x $system_root/usr/bin/Xorg && ! -x $system_root/usr/libexec/Xorg ]] ||
-        ! rpm -q lightdm lightdm-gtk >/dev/null 2>&1; then
+        ! lightdm_packages_installed; then
+        fail 'LightDM boot setup skipped: the i3 session or required packages are not ready'
         optional_results+=('LightDM: login not configured; verify the i3 config, Quickshell, Xorg, the i3 session entry, and LightDM packages, then rerun ./install.sh --fresh.')
+    elif [[ $i3_result != 'i3: config installed and validated with i3 -C; not activated' ]] &&
+        ! (cd "$config/i3" && [[ -f config ]] && i3 -C -c "$config/i3/config") 2>&1 | quote; then
+        fail 'LightDM boot setup skipped: the existing i3 config could not be validated'
+        optional_results+=('LightDM: validate the existing i3 config, then rerun ./install.sh --fresh.')
     elif { [[ $(systemctl is-enabled lightdm.service 2>/dev/null) == enabled ]] || run sudo systemctl enable lightdm.service; } &&
+        lightdm_is_default &&
         { [[ $(systemctl get-default 2>/dev/null) == graphical.target ]] || run sudo systemctl set-default graphical.target; } &&
         [[ $(systemctl is-enabled lightdm.service 2>/dev/null) == enabled && $(systemctl get-default 2>/dev/null) == graphical.target ]]; then
+        lightdm_boot_ready=1
         optional_results+=('LightDM: enabled for graphical boot; not started. Select i3 at the next graphical login.')
     else
         fail 'LightDM boot setup could not be verified; check systemctl is-enabled lightdm.service and systemctl get-default'
@@ -1025,7 +1050,7 @@ elif [[ ! -x $system_root/usr/lib/xorg/Xorg && ! -x $system_root/usr/bin/Xorg &&
     esac
 else
     i3_result+='; i3, Xorg and Quickshell detected (login was not tested).'
-    if [[ -e $system_root/etc/systemd/system/display-manager.service ||
+    if (( lightdm_boot_ready )) || [[ -e $system_root/etc/systemd/system/display-manager.service ||
           -s $system_root/etc/X11/default-display-manager ]]; then
         i3_next='At your next X11 login, select i3 if offered by your login manager.'
     else
