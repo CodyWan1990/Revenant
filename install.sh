@@ -906,6 +906,8 @@ check_terminal() {
         fi
         if (( binding_absent )); then
             say 'No global Open terminal binding was found; add a binding before login.'
+        elif [[ $status == 'missing kitty' ]]; then
+            say 'The current shortcut already selects Kitty; installing it does not require editing the binding.'
         elif [[ $status == 'missing wrapper-with-kitty' ]]; then
             say 'No terminal emulator was found by i3-sensible-terminal.'
         else
@@ -936,6 +938,8 @@ check_terminal() {
         if (( installed_kitty )); then terminal_result+=' Kitty package transaction completed.'
         else terminal_result+=" Kitty: $reason."; fi
         terminal_next="Before login: $manual if needed. Add 'bindsym Mod4+Return exec --no-startup-id kitty' outside any mode block in $config/i3/config (use your modifier and installed terminal if different), then validate with: i3 -C -c $(printf '%q' "$config/i3/config")"
+    elif [[ $status == 'missing kitty' ]]; then
+        terminal_next="Before login: $manual. The existing binding already selects Kitty."
     else
         terminal_next="Before login: $manual if needed, then use 'exec --no-startup-id kitty' in your existing terminal binding, or substitute your installed terminal. In the starter, edit modules/keys/10-apps.config under the i3 config directory."
     fi

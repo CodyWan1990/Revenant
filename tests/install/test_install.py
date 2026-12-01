@@ -897,8 +897,12 @@ echo 'install kitty' >> "$LOG"
         kitty.chmod(0o755)
         return env | {'PATH': str(self.bin), 'KITTY_FIXTURE': str(kitty)}
 
-    def prepare_starter_terminal(self):
+    def prepare_starter_terminal(self, *, legacy_wrapper=False):
         env = self.terminal_fixture()
+        if legacy_wrapper:
+            apps = self.src / 'i3/starter/modules/keys/10-apps.config'
+            apps.write_text(apps.read_text().replace('exec --no-startup-id kitty',
+                                                     'exec --no-startup-id i3-sensible-terminal'))
         code, out = self.install('--fresh', '--no-packages', '-y')
         self.assertEqual(code, 0, out)
         shutil.rmtree(self.config / 'i3')  # Exercise creation, not replacement.
@@ -913,7 +917,7 @@ echo 'install kitty' >> "$LOG"
     def test_commented_starter_still_resolves_terminal(self):
         env = self.prepare_starter_terminal()
         self.use_real_i3_validation()
-        (self.bin / 'x-terminal-emulator').symlink_to(env['KITTY_FIXTURE'])
+        (self.bin / 'kitty').symlink_to(env['KITTY_FIXTURE'])
         code, out = self.install('--i3-starter', '--no-packages', '-y', env=env)
         self.assertEqual(code, 0, out)
         main = self.config / 'i3/config'
@@ -923,7 +927,7 @@ echo 'install kitty' >> "$LOG"
         self.assertEqual(checked.returncode, 0, checked.stderr)
         code, out = self.install('--fresh', '--no-packages', '-y', env=env)
         self.assertEqual(code, 0, out)
-        self.assertIn('Open terminal: resolves to x-terminal-emulator', out)
+        self.assertIn('Open terminal: resolves to kitty', out)
 
     def test_guided_append_checks_global_terminal_outside_resize_mode(self):
         env = self.prepare_starter_terminal()
@@ -967,7 +971,7 @@ echo 'install kitty' >> "$LOG"
         main = self.config / 'i3/config'
         apps = main.parent / 'modules/keys/10-apps.config'
         original = apps.read_text().replace(
-            'bindsym $mod+Return exec --no-startup-id i3-sensible-terminal',
+            'bindsym $mod+Return exec --no-startup-id kitty',
             'bindsym $mod+F12 exec --no-startup-id ghostty')
         apps.write_text(original)
         checked = subprocess.run([str(self.bin / 'i3'), '-C', '-c', str(main)], cwd=main.parent,
@@ -1082,6 +1086,8 @@ esac''')
         self.assertEqual(code, 0, out)
         self.assertIn('Install Kitty', out)
         self.assertIn('Open terminal: resolves to kitty', out)
+        binding = self.config / 'i3/modules/keys/10-apps.config'
+        self.assertIn('bindsym $mod+Return exec --no-startup-id kitty\n', binding.read_text())
         self.assertEqual(self.log.read_text().count('install kitty'), 1)
         self.assertNotIn('unexpected', self.log.read_text())
 
@@ -1094,14 +1100,15 @@ esac''')
                 self.assertEqual(code, 0, out)
                 self.assertIn(reason, out)
                 self.assertIn('sudo apt install kitty', out)
+                self.assertIn('The existing binding already selects Kitty.', out)
                 self.assertEqual('Install Kitty for' in out, not args)
         self.assertNotIn('install kitty', self.log.read_text())
         self.assertNotIn('unexpected', self.log.read_text())
         binding = self.config / 'i3/modules/keys/10-apps.config'
         self.assertEqual(binding.read_bytes(), (ROOT / 'i3/starter/modules/keys/10-apps.config').read_bytes())
 
-    def test_starter_alternatives_preserve_working_terminal_without_launch(self):
-        env = self.prepare_starter_terminal()
+    def test_legacy_starter_alternatives_preserve_working_terminal_without_launch(self):
+        env = self.prepare_starter_terminal(legacy_wrapper=True)
         (self.bin / 'x-terminal-emulator').symlink_to(env['KITTY_FIXTURE'])
         code, out = self.terminal('--i3-starter', '-y', env=env)
         self.assertEqual(code, 0, out)
@@ -1110,7 +1117,7 @@ esac''')
         self.assertNotIn('unexpected', self.log.read_text())
 
     def test_starter_terminal_override_is_one_executable(self):
-        env = self.prepare_starter_terminal()
+        env = self.prepare_starter_terminal(legacy_wrapper=True)
         selected = self.root / 'user terminal'
         selected.symlink_to(env['KITTY_FIXTURE'])
         (self.bin / 'x-terminal-emulator').symlink_to(env['KITTY_FIXTURE'])
@@ -1124,7 +1131,7 @@ esac''')
         self.assertNotIn('unexpected', self.log.read_text())
 
     def test_starter_does_not_verify_recursive_terminal_override(self):
-        env = self.prepare_starter_terminal()
+        env = self.prepare_starter_terminal(legacy_wrapper=True)
         alias = self.bin / 'wrapper-alias'
         alias.symlink_to('i3-sensible-terminal')
         (self.bin / 'x-terminal-emulator').symlink_to(env['KITTY_FIXTURE'])
