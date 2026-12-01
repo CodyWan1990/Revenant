@@ -27,6 +27,8 @@ import subprocess
 import sys
 import tempfile
 
+import touchpad
+
 # key: (default, minimum, maximum) for numbers; tuples of choices otherwise.
 SPEC = {
     "KEY_REPEAT": ("on", ("on", "off")),
@@ -192,17 +194,23 @@ def main(action="get", *args):
         apply(values)
     elif action == "apply":
         apply(values)
-    elif action == "login":
+    elif action in ("start", "login"):
+        apply_error = None
         try:
             apply(values)
-        finally:
-            set_login_volume(values)
-    elif action == "start":
+        except (OSError, subprocess.SubprocessError) as error:
+            apply_error = error
         try:
-            apply(values)
-        finally:
-            if not volume_marker().exists():
+            if action == "login" or not volume_marker().exists():
                 set_login_volume(values)
+        except (OSError, subprocess.SubprocessError) as error:
+            if apply_error is None:
+                raise
+            print(f"Login volume: {error}", file=sys.stderr)
+        finally:
+            touchpad.restore(config_file().with_name("touchpad.json"))
+        if apply_error is not None:
+            raise apply_error
     elif action != "get":
         raise ValueError(f"Unknown action {action}.")
     return {"values": values, "live": live()}

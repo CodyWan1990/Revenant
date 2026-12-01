@@ -66,6 +66,7 @@ for path in sys.argv[1:]:
 EOF
 
 python3 -B -m unittest discover -s "$root/tests/install" -v
+python3 -B -m unittest discover -s "$root/tests/system" -v
 
 bash "$root/scripts/dev/run-qs-tests.sh"
 

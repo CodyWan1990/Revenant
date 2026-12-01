@@ -25,6 +25,7 @@ singleton Cava Cava.qml
 singleton WidgetCatalog WidgetCatalog.qml
 singleton Apps Apps.qml
 singleton Session Session.qml
+singleton Touchpad Touchpad.qml
 singleton Polkit Polkit.qml
 singleton ClipImages ClipImages.qml
 singleton Wifi Wifi.qml

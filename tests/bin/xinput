@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Sandbox XInput; no fallback to the system command."""
+import json
+import os
+from pathlib import Path
+import sys
+import time
+
+fixture = Path.home() / ".touchpad-fixture.json"
+tap = "libinput Tapping Enabled"
+natural = "libinput Natural Scrolling Enabled"
+state = json.loads(fixture.read_text()) if fixture.exists() else {
+    "devices": {"14": ["Test Touchpad", {tap: 0, natural: 1}],
+                "12": ["Test Mouse", {natural: 0}]},
+}
+devices = state["devices"]
+
+
+def resolve(selector):
+    if selector.isascii() and selector.isdecimal():
+        return devices.get(str(int(selector)))
+    matches = [(name, props) for name, props in devices.values()
+               if selector in (name, "pointer:" + name)]
+    return matches[0] if len(matches) == 1 else None
+
+
+def replace_devices(replacement):
+    if replacement is not None:
+        devices.clear()
+        devices.update(replacement)
+        fixture.write_text(json.dumps(state))
+
+
+operation, *args = sys.argv[1:]
+if operation == "list" and args == ["--short"]:
+    print("⎡ Virtual core pointer                    \tid=2\t[master pointer  (3)]")
+    for device_id, (name, _) in devices.items():
+        print(f"⎜   ↳ {name:40}\tid={device_id}\t[slave  pointer  (2)]")
+elif operation == "list-props":
+    if (device := resolve(args[0])) is None:
+        print(f"unable to find device {args[0]}", file=sys.stderr)
+        sys.exit(0)  # xinput list-props can exit successfully with no stdout.
+    name, props = device
+    print(f"Device '{name}':")
+    for atom, (prop, value) in enumerate(props.items(), 200):
+        print(f"\t{prop} ({atom}):\t{value}")
+    if state.get("replaceAfterProbe", [None])[0] == args[0]:
+        _, replacement = state.pop("replaceAfterProbe")
+        replace_devices(replacement)
+elif operation == "set-prop":
+    selector, prop, value = args
+    replace_devices(state.pop("replaceBeforeWrite", None))
+    if (device := resolve(selector)) is None:
+        sys.exit("ambiguous or missing device")
+    name, props = device
+    with (Path.home() / ".touchpad-writes").open("a") as log:
+        print(json.dumps([name, prop, value]), file=log)
+    if signal := os.environ.get("TOUCHPAD_DELAY_WRITE") or state.get("delayWrite"):
+        marker = Path(signal)
+        marker.touch()
+        deadline = time.monotonic() + 3
+        while not marker.with_suffix(".release").exists():
+            if time.monotonic() >= deadline:
+                sys.exit("fixture timed out waiting to release write")
+            time.sleep(0.01)
+    if state.get("failure") == "reject" or prop not in props:
+        sys.exit("fixture rejected this property write")
+    if state.get("failure") != "ignore":
+        props[prop] = int(value)
+        fixture.write_text(json.dumps(state))
+    replace_devices(state.pop("replaceAfterWrite", None))
+else:
+    sys.exit(f"unexpected xinput invocation: {[operation, *args]}")

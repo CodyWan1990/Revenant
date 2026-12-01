@@ -58,7 +58,10 @@ QtObject {
             { id: "monitors", text: "Monitors", nerd: "", material: "brightness_high",
               source: "settings/pages/MonitorsPage.qml" },
             { id: "keyboard", text: "Keyboard", nerd: "", material: "keyboard",
-              source: "settings/pages/KeyboardPage.qml" }
+              source: "settings/pages/KeyboardPage.qml" },
+            { id: "touchpad", text: "Touchpad", nerd: "󰟸", material: "tune",
+              keywords: ["trackpad", "tap to click", "natural scrolling", "disable while typing"],
+              source: "settings/pages/TouchpadPage.qml" }
         ] },
         { separator: true },
         { id: "wm", text: "Window manager", nerd: "", material: "web_asset", children: [

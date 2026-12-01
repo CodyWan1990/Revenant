@@ -51,6 +51,11 @@ trap 'rm -rf "$work" "$run"' EXIT
 # Run one test to completion; leaves its cleaned log in $work/<name>.log.
 run_one() {
     local name="$1" box="$work/$1"
+    local -a fixture_env=()
+    if [[ $name == touchpad ]]; then
+        # The fake xinput needs a nonempty DISPLAY, not a connection to X.
+        fixture_env=(DISPLAY=:fixture)
+    fi
     mkdir -p "$box/cfg" "$box/home"
     mkdir -m 700 "$run/$name"
     cp -a "$root"/{assets,components,lib,panels,scripts,services,widgets} "$box/cfg/"
@@ -62,7 +67,7 @@ run_one() {
         XDG_CACHE_HOME="$box/home/.cache" XDG_STATE_HOME="$box/home/.state" \
         XDG_RUNTIME_DIR="$run/$name" PATH="$root/tests/bin:$PATH" I3SHELL_TEST=1 \
         QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
-        setsid "${dbus[@]}" qs -p "$box/cfg" >"$box/raw.log" 2>&1 &
+        env "${fixture_env[@]}" setsid "${dbus[@]}" qs -p "$box/cfg" >"$box/raw.log" 2>&1 &
     local pid=$!
     await_result "$pid" "$box/raw.log" "$timeout_s"
     stop_group "$pid"
