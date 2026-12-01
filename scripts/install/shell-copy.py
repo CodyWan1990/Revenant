@@ -157,8 +157,13 @@ def record(fd, name, mount, *, owned=False):
         current = os.fstat(obj)
         if current != st or mount_id(obj) != mount:
             raise Blocked('changed during inspection or crosses a mount')
-        if owned and (st.st_uid != os.getuid() or os.listxattr(obj)):
-            raise Blocked('has foreign ownership or extended metadata')
+        if owned:
+            if st.st_uid != os.getuid():
+                raise Blocked(f'has foreign owner (UID {st.st_uid}; expected {os.getuid()})')
+            # SELinux labels come from policy; never read or copy their values.
+            attrs = set(os.listxattr(obj)) - {'security.selinux'}
+            if attrs:
+                raise Blocked('has unsupported extended attributes: ' + ', '.join(map(display, sorted(attrs))))
         data = b''
         if kind == 'f':
             with os.fdopen(os.dup(obj), 'rb') as stream:
@@ -390,10 +395,15 @@ def inactive(target):
 
 
 def safe_target(path, st, is_dir):
-    if st.st_uid != os.getuid() or st.st_mode & 0o7000 or not st.st_mode & 0o200:
-        raise Blocked(f'unsafe owner or permissions: {display(path)}')
+    if st.st_uid != os.getuid():
+        raise Blocked(f'{display(path)}: has foreign owner (UID {st.st_uid}; expected {os.getuid()})')
+    if st.st_mode & 0o7000 or not st.st_mode & 0o200:
+        raise Blocked(f'unsafe permissions: {display(path)}')
     with directories(path.parent) as (parent, _):
-        row, contents = record(parent, path.name, mount_id(parent), owned=True)
+        try:
+            row, contents = record(parent, path.name, mount_id(parent), owned=True)
+        except Blocked as exc:
+            raise Blocked(f'{display(path)}: {exc}') from None
     if (row[0] == 'd') != is_dir:
         raise Blocked(f'unexpected target type: {display(path)}')
     return row, contents
@@ -570,8 +580,10 @@ def write_tree(path, payload):
 
 def verify_tree(name, parent, payload):
     rows, data, issues = tree(name, owned=True, parent=parent)
+    if issues:
+        raise OSError('staged tree verification failed: ' + '; '.join(issues))
     expected, contents = payload
-    if (issues or data != contents or rows != {name: row if row[0] == 'd' else
+    if (data != contents or rows != {name: row if row[0] == 'd' else
         ['f', row[1], digest(contents[name])] for name, row in expected.items()}):
         raise OSError('staged tree verification failed')
 
@@ -598,10 +610,16 @@ def publish(target, root, payload, backup, recheck, validate=None):
                 if now != chain:
                     raise Blocked('destination parent replaced during setup')
 
+        def inspect(entry):
+            try:
+                return record(fd, entry, mount, owned=True)
+            except Blocked as exc:
+                raise Blocked(f'{display(target.with_name(entry))}: {exc}') from None
+
         def verify(staged):
             if identity(os.stat(staged, dir_fd=fd, follow_symlinks=False)) != stage_inode:
                 raise Blocked('staged file was replaced during setup')
-            row, contents = record(fd, staged, mount, owned=True)
+            row, contents = inspect(staged)
             if row[1] != (root[1] if root else (0o755 if is_dir else 0o644)):
                 raise OSError('staged mode verification failed')
             if is_dir:
@@ -611,7 +629,7 @@ def publish(target, root, payload, backup, recheck, validate=None):
 
         def stamp_original(entry):
             st = os.stat(entry, dir_fd=fd, follow_symlinks=False)
-            row, _ = record(fd, entry, mount, owned=True)
+            row, _ = inspect(entry)
             if row[0] == 'd':
                 rows, _, issues = tree(entry, owned=True, parent=fd)
                 if issues:

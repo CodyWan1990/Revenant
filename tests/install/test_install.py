@@ -1,5 +1,6 @@
 import errno
 import fcntl
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,7 @@ import tempfile
 import termios
 import time
 import unittest
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -79,6 +81,13 @@ esac''')
         code, out = self.install('--fresh', '--no-packages', '--yes')
         self.assertEqual(code, 0, out)
         self.assertTrue((self.target / '.installed-from.json').is_file(), out)
+
+    def copy_helper(self):
+        spec = importlib.util.spec_from_file_location('shell_copy', self.src / 'scripts/install/shell-copy.py')
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
 
     def package_env(self, distro):
         release = self.root / 'os-release'
@@ -266,6 +275,92 @@ esac''')
         self.assertEqual(code, 0, out)
         self.assertIn('unchanged', out)
         self.assertEqual({p.name: p.stat().st_ino for p in self.target.parent.iterdir()}, snapshot)
+
+    def test_selinux_labels_allow_preview_and_atomic_update(self):
+        self.fresh()
+        self.put('shell.qml', '// incoming\n')
+        helper = self.copy_helper()
+        entries = ('.', 'i3', 'shell.qml', '.installed-from.json')
+        old = {entry: (self.target / entry).stat().st_ino for entry in entries}
+        inspected = {}
+
+        def labelled(fd):
+            path = Path(os.readlink(f'/proc/self/fd/{fd}'))
+            inspected.setdefault(path, set()).add(os.fstat(fd).st_ino)
+            return ['security.selinux']
+
+        # Simulate SELinux's mandatory label without setting it on this host.
+        with (patch.dict(os.environ, self.env, clear=True),
+              patch.object(os, 'listxattr', side_effect=labelled),
+              patch.object(os, 'getxattr', side_effect=AssertionError('read xattr value')),
+              patch.object(os, 'setxattr', side_effect=AssertionError('wrote xattr')),
+              patch.object(os, 'removexattr', side_effect=AssertionError('removed xattr'))):
+            kind, _, plan = helper.shell_plan(self.src, self.target, 'update')
+            self.assertEqual(kind, 'change')
+            for entry in entries:
+                self.assertEqual(inspected[self.target / entry], {old[entry]})
+            self.assertEqual(list(self.target.parent.iterdir()), [self.target])
+            backup = helper.shell_apply(self.src, self.target, 'update', plan[0])
+
+        self.assertEqual((backup / 'shell.qml').read_text(), '// first version\n')
+        self.assertEqual((self.target / 'shell.qml').read_text(), '// incoming\n')
+        self.assertEqual(list(self.target.parent.glob('.revenant.recovery-*')), [])
+        stages = [path for path in inspected if path.parent == self.target.parent
+                  and path.name.startswith('.revenant.recovery-')]
+        stage, = stages
+        for entry in entries:
+            with self.subTest(entry=entry):
+                self.assertEqual((backup / entry).stat().st_ino, old[entry])
+                new = (self.target / entry).stat().st_ino
+                self.assertNotEqual(new, old[entry])
+                self.assertIn(new, inspected[stage / entry])
+                self.assertIn(new, inspected[self.target / entry])
+
+    def test_selinux_does_not_exempt_other_xattrs(self):
+        self.fresh()
+        self.put('shell.qml', '// incoming\n')
+        helper = self.copy_helper()
+        cases = (('.', ['user.local', 'user.note']), ('i3', ['system.posix_acl_access']),
+                 ('.installed-from.json', ['user.marker']), ('shell.qml', ['security.capability']))
+        with patch.dict(os.environ, self.env, clear=True):
+            for entry, attrs in cases:
+                path = self.target / entry
+                inode = path.stat().st_ino
+
+                def labelled(fd):
+                    return ['security.selinux', *attrs] if os.fstat(fd).st_ino == inode else ['security.selinux']
+
+                with self.subTest(entry=entry), patch.object(os, 'listxattr', side_effect=labelled):
+                    with self.assertRaises(helper.Blocked) as refusal:
+                        helper.shell_plan(self.src, self.target, 'update')
+                    message = str(refusal.exception)
+                    self.assertIn(path.name, message)
+                    for attr in attrs:
+                        self.assertIn(attr, message)
+                    self.assertNotIn('security.selinux', message)
+        self.assertEqual(list(self.target.parent.iterdir()), [self.target])
+        self.assertEqual((self.target / 'shell.qml').read_text(), '// first version\n')
+
+    def test_selinux_does_not_exempt_staged_xattr(self):
+        self.fresh()
+        self.put('shell.qml', '// incoming\n')
+        helper = self.copy_helper()
+        old = self.target.stat().st_ino
+
+        def labelled(fd):
+            path = Path(os.readlink(f'/proc/self/fd/{fd}'))
+            if path.name == 'shell.qml' and path.parent.name.startswith('.revenant.recovery-'):
+                return ['security.selinux', 'user.staged']
+            return ['security.selinux']
+
+        with patch.dict(os.environ, self.env, clear=True), patch.object(os, 'listxattr', side_effect=labelled):
+            plan = helper.shell_plan(self.src, self.target, 'update')[2]
+            with self.assertRaisesRegex(OSError, r'shell\.qml: .*user\.staged'):
+                helper.shell_apply(self.src, self.target, 'update', plan[0])
+
+        self.assertEqual(list(self.target.parent.iterdir()), [self.target])
+        self.assertEqual(self.target.stat().st_ino, old)
+        self.assertEqual((self.target / 'shell.qml').read_text(), '// first version\n')
 
     def test_local_edits_collision_and_active_copy_are_blocked(self):
         self.fresh()
