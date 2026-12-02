@@ -2,19 +2,53 @@
 # Guided setup and offline, managed-copy updates for the current user.
 set -euo pipefail
 
+accent='' off=''
+if [[ -t 1 && -z ${NO_COLOR:-} && -n ${TERM:-} && $TERM != dumb ]]; then
+    accent=$'\e[36m' off=$'\e[0m'
+fi
+
+banner() {
+    local size cols
+    if [[ -t 1 ]]; then
+        # Read the stdout terminal, not stdin (which may be redirected).
+        { size=$(stty size <&3 2>/dev/null) || size=''; } 3<&1
+        cols=${size#* }
+        if [[ $cols =~ ^[0-9]{1,5}$ ]] && (( 10#$cols >= 58 )); then
+            printf '\n%s%s%s\n\n' "$accent" '  ####   #####  #   #  #####  #   #   ###   #   #  #####
+  #   #  #      #   #  #      ##  #  #   #  ##  #    #
+  ####   ####   #   #  ####   # # #  #####  # # #    #
+  #  #   #       # #   #      #  ##  #   #  #  ##    #
+  #   #  #####    #    #####  #   #  #   #  #   #    #' "$off"
+            printf 'Revenant installer\n\n'
+            return
+        fi
+        printf '%sRevenant installer%s\n\n' "$accent" "$off"
+    else
+        printf 'Revenant installer\n'
+    fi
+}
+
+step() {
+    if [[ -t 1 ]]; then printf '\n%s[ %s ]%s\n' "$accent" "$1" "$off"
+    else printf '\n%s\n' "$1"; fi
+}
+
 usage() {
+    if [[ -t 1 ]]; then banner; fi
     printf '%s\n' \
         'Usage: ./install.sh [--fresh] [--i3-starter] [--no-packages] [-n] [-y]' \
         '       ./install.sh -h | --help' \
         '' \
-        'Default: preview an update for a managed copy of this checkout.' \
+        'Default: preview an update for a managed copy of this checkout.'
+    if [[ -t 1 ]]; then step 'Options'; fi
+    printf '%s\n' \
         '--fresh       Guide first-time setup without resetting existing files.' \
         '--i3-starter  Set up the i3 starter and offer Kitty if needed (also works with --fresh).' \
         '--no-packages Skip system packages and downloads.' \
         '-n, --dry-run Plan only; never write or prompt.' \
-        '-y, --yes     Approve eligible actions; protected edits still ask.' \
-        '' \
-        'Examples:' \
+        '-y, --yes     Approve eligible actions; protected edits still ask.'
+    if [[ -t 1 ]]; then step 'Examples'; else printf '\nExamples:\n'; fi
+    printf '%s\n' \
         '  ./install.sh --dry-run' \
         '  ./install.sh --fresh --no-packages --dry-run' \
         '  ./install.sh --i3-starter'
@@ -45,10 +79,6 @@ elif (( i3starter )); then
     mode=i3 title='i3 starter' scope='i3 config and optional Kitty; no reload'
 fi
 if (( dry )); then title+=' (dry run)'; fi
-bold='' off=''
-if [[ -t 1 && -z ${NO_COLOR:-} && -n ${TERM:-} && $TERM != dumb ]]; then
-    bold=$'\e[1m' off=$'\e[0m'
-fi
 ID='' ID_LIKE='' VERSION_ID='' VERSION_CODENAME=''
 os_release=${REVENANT_OS_RELEASE:-/etc/os-release}
 if [[ -f $os_release && -r $os_release ]]; then
@@ -68,9 +98,11 @@ for path in "$config/i3" "$HOME/.i3"; do
         break
     fi
 done
-printf '%sRevenant installer%s\nDistro: %s %s%s\nMode: %s\nSource: %q\nTarget: %q\nScope: %s\ni3: %s\n\n%sPlan%s\n' \
-    "$bold" "$off" "${ID:-unknown}" "$VERSION_ID" "${VERSION_CODENAME:+ ($VERSION_CODENAME)}" \
-    "$title" "$src" "$dest" "$scope" "$i3_existing" "$bold" "$off"
+banner
+printf 'Distro: %s %s%s\nMode: %s\nSource: %q\nTarget: %q\nScope: %s\ni3: %s\n' \
+    "${ID:-unknown}" "$VERSION_ID" "${VERSION_CODENAME:+ ($VERSION_CODENAME)}" \
+    "$title" "$src" "$dest" "$scope" "$i3_existing"
+step 'Plan'
 
 partial=0 changes=0 backups=() next='' quickshell_unverified=0
 i3_result='' i3_next='' terminal_result='' terminal_next='' gtk_result='' gtk_next=''
@@ -85,7 +117,12 @@ summary() {
         elif (( changes )); then message='approved changes applied'
         else message='no changes made'; fi
     fi
-    printf '\n%sSummary:%s %s\n' "$bold" "$off" "$message"
+    if [[ -t 1 ]]; then
+        step 'Summary'
+        printf '%s\n' "$message"
+    else
+        printf '\nSummary: %s\n' "$message"
+    fi
     for kept in "${backups[@]}"; do printf 'Retained %s\n' "$kept"; done
     for kept in "$i3_result" "$i3_next" "$terminal_result" "$terminal_next" "$gtk_result" "$gtk_next" "${optional_results[@]}"; do
         if [[ -n $kept ]]; then printf '%s\n' "$kept"; fi
@@ -97,7 +134,6 @@ summary() {
     if [[ -n $next ]]; then printf 'Next: %s\n' "$next"; fi
     exit "$code"
 }
-step() { printf '\n%s%s%s\n' "$bold" "$1" "$off"; }
 say() { printf '  %s\n' "$*"; }
 ok() { say "$*"; }
 warn() { say "note: $*"; }

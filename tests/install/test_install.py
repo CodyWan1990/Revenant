@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import pty
+import re
 import select
 import shutil
 import signal
@@ -1687,6 +1688,59 @@ while [ ! -e "$RELEASE" ]; do sleep 0.02; done''')
                 if p.poll() is None:
                     os.killpg(p.pid, signal.SIGKILL)
                 os.close(master)
+
+    def test_terminal_banner_fits_width(self):
+        for width in (0, 40, 80):
+            with self.subTest(width=width):
+                code, out = self.terminal('--fresh', '--no-packages', '--dry-run',
+                                          width=width, env={'TERM': 'xterm', 'LC_ALL': 'C'})
+                self.assertEqual(code, 0, out)
+                plain = re.sub(r'\x1b\[[0-9;]*m', '', out)
+                banner = plain.split('Distro:', 1)[0]
+                lines = [line for line in banner.splitlines() if line]
+                self.assertEqual(lines[-1], 'Revenant installer')
+                self.assertEqual(len(lines) > 1, width == 80, banner)
+                self.assertLessEqual(max(map(len, lines)), width or 40)
+                self.assertIn('[ Plan ]', plain)
+                self.assertIn('[ Summary ]\nno changes made (dry run)', plain)
+                self.assertNotIn('[y/N]', plain)
+                self.assertFalse(self.target.exists())
+
+    def test_terminal_accent_does_not_style_action_output(self):
+        unstyled = None
+        for env in ({'TERM': 'xterm'}, {'TERM': 'xterm', 'NO_COLOR': '1'}, {'TERM': 'dumb'}):
+            with self.subTest(env=env):
+                code, out = self.terminal('--fresh', '--no-packages', '--dry-run', width=80, env=env)
+                self.assertEqual(code, 0, out)
+                if unstyled is None:
+                    self.assertRegex(out, r'\x1b\[3[0-7]m\[ Plan \]\x1b\[0m')
+                    unstyled = re.sub(r'\x1b\[[0-9;]*m', '', out)
+                else:
+                    self.assertNotIn('\x1b', out)
+                    self.assertEqual(out, unstyled)
+                details = 'Distro:' + out.split('Distro:', 1)[1]
+                for line in details.splitlines():
+                    if '\x1b' in line:
+                        self.assertRegex(line, r'^\x1b\[3[0-7]m\[ [^\x1b]+ \]\x1b\[0m$')
+
+    def test_redirected_output_keeps_plain_log_labels(self):
+        code, out = self.install('--fresh', '--no-packages', '--dry-run', env={'TERM': 'xterm'})
+        self.assertEqual(code, 0, out)
+        self.assertNotIn('\x1b', out)
+        self.assertNotIn('##', out)
+        self.assertTrue(out.startswith('Revenant installer\nDistro: '), out)
+        self.assertIn('\nPlan\n', out)
+        self.assertIn('\nSummary: no changes made (dry run)\n', out)
+
+    def test_terminal_help_groups_options_without_setup(self):
+        code, out = self.terminal('--help', env={'TERM': 'xterm', 'NO_COLOR': '1'})
+        self.assertEqual(code, 0, out)
+        self.assertTrue(out.startswith('Revenant installer\n'), out)
+        self.assertIn('[ Options ]\n--fresh', out)
+        self.assertIn('[ Examples ]\n  ./install.sh --dry-run', out)
+        self.assertNotIn('[ Plan ]', out)
+        self.assertFalse(self.target.exists())
+        self.assertFalse(self.log.exists())
 
     def test_terminal_dry_run_no_prompt_and_blank_declines(self):
         self.fresh()
