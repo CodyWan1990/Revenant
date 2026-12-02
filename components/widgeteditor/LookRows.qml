@@ -23,11 +23,14 @@ Column {
     signal patched(var patch)
 
     readonly property string defaultDecoration: Services.Settings.defaultStyleFor(widget?.type)
-    readonly property bool hasOverrides: rows.some(row => valueOf(row) !== row.fallback)
+    readonly property bool hasOverrides: rows.some(row => (row.key !== "iconSet" || flags.icon !== false)
+        && valueOf(row) !== row.fallback)
 
     /// Back to the bar's look (what "Match the bar again" and Reset all write).
     function resetPatch() {
-        return { surface: "inherit", style: defaultDecoration, color: "auto", iconSet: "auto" };
+        const patch = { surface: "inherit", style: defaultDecoration, color: "auto" };
+        if (flags.icon !== false) patch.iconSet = "auto";
+        return patch;
     }
 
     readonly property var surfaceChoices: [

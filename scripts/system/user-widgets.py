@@ -92,7 +92,8 @@ def check_row(row, kind, where, seen):
     if kind in ("preset", "choice", "enum") and not isinstance(row.get("choices"), list):
         return f"{where}: a {kind} row needs \"choices\""
     if kind == "format":
-        if row.get("engine", "template") not in ENGINES:
+        engine = row.get("engine", "template")
+        if not isinstance(engine, str) or engine not in ENGINES:
             return f"{where}: engine must be one of {', '.join(sorted(ENGINES))}"
         tokens = row.get("tokens", [])
         if not isinstance(tokens, list) or not all(isinstance(t, dict) and isinstance(t.get("token"), str) for t in tokens):
@@ -132,7 +133,8 @@ def check_row(row, kind, where, seen):
         if row.get("direction", "up") not in ("up", "down"):
             return f"{where}: direction must be \"up\" or \"down\""
     if kind == "action":
-        if row.get("gesture") not in GESTURES:
+        gesture = row.get("gesture")
+        if not isinstance(gesture, str) or gesture not in GESTURES:
             return f"{where}: gesture must be one of {', '.join(sorted(GESTURES))}"
         if "fallback" in row and not check_action_value(row["fallback"]):
             return f"{where}: fallback must be \"none\", a builtin id or start with cmd:, panel: or page:"
@@ -149,7 +151,7 @@ def check_options(options):
         where = f"options[{i}]"
         if not isinstance(row, dict):
             return None, f"{where} must be an object"
-        if "group" in row and row["group"] not in GROUPS:
+        if "group" in row and (not isinstance(row["group"], str) or row["group"] not in GROUPS):
             return None, f"{where}: group must be one of {', '.join(sorted(GROUPS))}"
         if "advanced" in row and not isinstance(row["advanced"], bool):
             return None, f"{where}: advanced must be true or false"
@@ -160,7 +162,7 @@ def check_options(options):
         if problem:
             return None, problem
         kind = row.get("type")
-        if kind not in ROW_TYPES:
+        if not isinstance(kind, str) or kind not in ROW_TYPES:
             return None, f"{where}: type {kind!r} is not one of {', '.join(sorted(ROW_TYPES))}"
         problem = check_show_if(row.get("showIf"), where)
         if problem:
@@ -194,7 +196,8 @@ def check_options(options):
 
 def check_entry(spec):
     """Entry-level optional fields. None or a message."""
-    if spec.get("preview", "drawn") not in PREVIEWS:
+    preview = spec.get("preview", "drawn")
+    if not isinstance(preview, str) or preview not in PREVIEWS:
         return f"preview must be one of {', '.join(sorted(PREVIEWS))}"
     for key in ("previewSample", "clickHint"):
         if not isinstance(spec.get(key, ""), str):

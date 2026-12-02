@@ -6,9 +6,11 @@ Open **Settings → Bar → Widgets → Options** on the widget you want to chan
 
 The header and preview stay in place while the cards scroll. **Main** controls what's shown; **Appearance** contains widget-specific styling and any applicable Background, Decoration, Colour and Icon overrides; **Click & scroll** configures supported gestures or describes fixed behaviour; **Advanced** starts collapsed and remembers its state per widget type. An empty spacer has no Appearance controls.
 
+The shared **Icon** row is hidden for Workspaces, System tray, Audio visualiser, Running apps, Spacer / Separator and Custom because those renderers do not use that selector. Hiding it preserves any saved `iconSet`, including during appearance and widget resets. Custom still has its own **Icon** text field in Appearance for a symbol or emoji.
+
 Changed rows show a default caption and a keyboard-reachable **↺**. Use it, Delete, or `x` in Vim NORMAL mode to reset the row. A reset removes the stored override, including the row's legacy key if it has one. **Match the bar again** resets only shared appearance. Confirming **Reset all…** resets the current widget, including hidden declared options and shared appearance, but skips options marked `resettable: false`. The confirmation appears when a visible resettable row or shared look differs. **Undo** restores the pre-reset values while the editor stays open. For dividers, **Change every divider at once** can apply individual edits to the bar's dividers; Reset all and Undo only affect the selected one.
 
-The preview follows the current settings (the separate format example uses sample data or a date/time formatter, not live widget readings). Click or scroll over it to see a description instead of running the gesture. A widget with nothing to display can fall back to a dimmed picture and a reason. The strip is not a keyboard stop. Use Back or Esc to leave; Esc first exits a field or dismisses a pending reset confirmation. See [Settings UI](settings-ui.md) and [Vim mode](vim-mode.md).
+The preview follows the current settings. A Classic sample uses the bar's spacing and draws the Bubble decoration as a rounded fill with no border when it applies. The separate format example uses sample data or a date/time formatter, not live widget readings. Click or scroll over the preview to see a description instead of running the gesture. A widget with nothing to display can fall back to a dimmed picture and a reason. The strip is not a keyboard stop. Use Back or Esc to leave; Esc first exits a field or dismisses a pending reset confirmation. See [Settings UI](settings-ui.md) and [Vim mode](vim-mode.md).
 
 ## Built-in options
 
@@ -18,9 +20,11 @@ The preview follows the current settings (the separate format example uses sampl
 | Media player, Network speed, Workspaces | Template presets and token chips for the track, transfer rates or workspace labels. Media's controls beside the track keep their own jobs. Workspaces still uses left click to switch to that workspace and has switches for scroll-to-switch and its direction. |
 | Uptime, Weather | Uptime offers display presets; Weather groups what to show into part toggles. |
 | System monitor | Choose devices and readings independently. Usage and temperature warning colours are per instance. Custom text under Advanced replaces that device's part switches; clear it to use the switches again. The editor carries a migrated CPU/Memory widget's legacy `format` into `cpuCustom` or `memCustom` on first edit when it recognizes the old layout. |
-| Disks, Temperature, Battery | Select drives and per-drive readings; pick a CPU/GPU or other detected sensor; or toggle battery readings and hide a full plugged-in battery. Warning colours are per widget, with Battery reaching them as charge falls. Temperature and System monitor heat use Weather's °C/°F display preference; thresholds remain stored in °C. Disks still reads legacy `path` and `format`. |
+| Disks, Temperature, Battery | Select drives and per-drive readings; pick a CPU/GPU or other detected sensor; or toggle battery readings and hide a full plugged-in battery. Warning colours are per widget, with Battery reaching them as charge falls. Temperature and System monitor heat use Weather's °C/°F display preference; thresholds remain stored in °C. Disks still reads legacy `format`; see below for old drive selections. |
 | Audio, Brightness, Media player, Clock, System monitor, Control Center, Notifications, Keyboard, Custom and other widgets with gesture rows | Each offered gesture has its own choice. Default restores the widget's normal behaviour; Nothing overrides it. For example, Audio starts with left-click mute, right-click device controls and scroll volume; Control Center and Notifications default to right-click Do Not Disturb. Keyboard's layout actions need two or more configured layouts. Custom still reads its old plain `onClick` command when `onLeftClick` is unset. |
 | Control Center, Quick theme, Privacy indicator, System tray, Spacer / Separator | Grouped controls for indicators or dropdown sections, tray icon visibility/spacing, or divider width and symbol. Control Center only offers the Wi-Fi name while its network indicator is on. |
+
+**Old Disks selections:** Opening Options shows the saved drive selection without rewriting it. An existing `mounts` list wins, even if empty; otherwise the widget uses the legacy `path` (or `/` if unset or empty). The first edit carries a nonempty legacy `path` forward into `mounts` if there is no newer selection, then drops `path`. Resetting Drives clears both overrides.
 
 **Polling presets** are in **Advanced** except for the Custom widget’s **Run again every** interval, which is in **Main**. **Custom…** in the interval picker exposes the numeric control, not a second interval setting.
 
@@ -32,11 +36,13 @@ The preview follows the current settings (the separate format example uses sampl
 | Headset | 30 s, 1 min, 5 min | `intervalSec`: `60` |
 | Custom | 1 s, 5 s, 30 s, 1 min | `intervalMs`: `5000`; the picker shows seconds and saves integer milliseconds |
 
-These are examples of the options, not a separate settings schema. See the [catalog](../services/WidgetCatalog.qml) for each widget's rows and fallbacks, and [legacy handling](../lib/LegacyOptions.js) for the Clock and System monitor conversions.
+These are examples of the options, not a separate settings schema. See the [catalog](../services/WidgetCatalog.qml) for each widget's rows and fallbacks, and [legacy handling](../lib/LegacyOptions.js) for the Clock, System monitor and Disks conversions.
 
 ## Declaring options for your own widget
 
 Put `widget.json` next to `Widget.qml` in `~/.config/revenant/widgets/<id>/` (or under `$XDG_CONFIG_HOME/revenant/widgets/`). The widget appears as `user:<id>`. The JSON describes controls and stored values; your QML decides what they do. Read a value with `Services.WidgetCatalog.valueOf(instance, key)` or bind the map from `Services.WidgetCatalog.values(type, instance)`. Direct `instance.<key>` reads still work if you supply your own fallback. See the [example widget](../examples/widgets/hello/) and the [manifest parser](../scripts/system/user-widgets.py).
+
+An invalid manifest is reported for its own folder and does not prevent valid widgets in other folders from appearing.
 
 - Use unique stored keys, including keys nested in parts or thresholds. Don't reuse `id`, `type`, `style`, `color`, `iconSet` or `surface`.
 - A keyed row can include `description`, `fallback` (alias `default`), `hidden`, `legacyKey` and `resettable`. With `resettable: false`, both row reset and Reset all skip it. A hidden row can still keep a key in storage. A `legacyKey` reference alone does **not** keep that old key through normalization; declare a hidden row for it if it must survive.
@@ -57,6 +63,8 @@ These row types require a current shell; older manifest parsers reject them.
 | `action` | One string per `gesture`: `left`, `middle`, `right`, `scroll` or `doubleLeft`. Specify `fallback`, `builtins: [{value, label}]` and optionally `allow` (kinds offered: `none`, `builtin`, `panel`, `page`, `command`). Values are `"none"`, a bare built-in ID, `"panel:<name>"`, `"page:<id>"` or `"cmd:<command>"`. Older `builtin:` and `settings:` spellings are accepted. An action's `legacyKey` reads a plain command as `cmd:`. Choosing Default clears the current override, so a saved legacy command can still apply. Row reset clears both keys; selecting Nothing explicitly stores `none`. Clearing the command field does not replace the saved action: choose Default or Nothing instead. |
 
 ## Wiring gestures and previews
+
+Unknown template tokens are omitted in the format example and in built-in template renderers. A warning does not rewrite the saved format. User widgets decide how to render the string; use [`Fmt.fill`](../services/Fmt.qml) to get the same omission behaviour.
 
 An `action` row alone does not handle input. Use [`BarUi.WidgetActions`](../components/bar/WidgetActions.qml) over the area that takes the gestures; pass `bar` and `instance`, plus a `builtins` map of callbacks. It reads `WidgetCatalog.actionsFor(instance.type)` unless you supply `rows`. `WidgetCatalog.action()` uses `onLeftClick`, `onMiddleClick`, `onRightClick` and `onScroll` for the four built-in gestures it generates. For `doubleLeft`, declare the row and its key yourself; while a double-left binding is set, the single left action waits out the double-click interval.
 

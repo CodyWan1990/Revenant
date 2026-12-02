@@ -90,10 +90,12 @@ SettingsUi.SettingsPage {
 
         Components.StatusLine {
             kind: "warn"
-            text: root.dexInstalled ? "" : "dex isn't installed, so these don't start. Install dex and add "
+            text: root.dexInstalled ? "" : "Startup apps need dex (the dex-autostart package on Fedora). "
+                + "After installing it, use the command name your package provides: dex or dex-autostart. "
                 + (Services.Wm.has("i3Config")
-                    ? "`exec --no-startup-id dex --autostart --environment " + root.dexEnvironment + "` to your i3 config."
-                    : "`dex --autostart --environment " + root.dexEnvironment + "` to your window manager's startup.")
+                    ? "In your i3 config, add an `exec --no-startup-id` line with that command. "
+                    : "Add that command to your window manager's startup. ")
+                + "Pass `--autostart --environment " + root.dexEnvironment + "`."
         }
 
         Column {

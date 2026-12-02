@@ -43,8 +43,9 @@ SettingsUi.SettingsPage {
     /// it over); rows read their values from this.
     readonly property var options: LegacyOptions.view(optionType, widget)
     readonly property var profile: Services.Settings.barFor(layoutTarget)
-    /// Units context for rows (°C rows in °F when Weather uses °F).
-    readonly property var ctx: ({ fahrenheit: Services.Settings.weatherUnits === "imperial" })
+    /// Display context for rows: units and built-in template behaviour.
+    readonly property var ctx: ({ fahrenheit: Services.Settings.weatherUnits === "imperial",
+        omitsUnknownTokens: !Services.WidgetCatalog.isUser(optionType) })
 
     // ─── separator / spacer specifics ───
     property bool applyToAllSpacers: false
@@ -62,6 +63,7 @@ SettingsUi.SettingsPage {
     readonly property int defaultSeparatorWidth: Services.Settings.separatorWidth({ type: widget?.type ?? "separator" })
 
     readonly property var rows: Services.WidgetCatalog.rows(optionType)
+    readonly property var lookFlags: Services.WidgetCatalog.look(optionType)
     /// Cards to draw: the groups that have rows, plus Appearance always (the
     /// look rows) and Click & scroll when the type has a click hint.
     readonly property var cards: {
@@ -73,7 +75,7 @@ SettingsUi.SettingsPage {
             const hit = found.find(f => f.id === g.id);
             if (hit)
                 out.push(hit);
-            else if (g.id === "appearance" && Object.values(Services.WidgetCatalog.look(optionType)).some(on => on))
+            else if (g.id === "appearance" && Object.values(lookFlags).some(on => on))
                 out.push({ id: g.id, title: g.title, rows: [] });
             else if (g.id === "actions" && Services.WidgetCatalog.clickHint(optionType))
                 out.push({ id: g.id, title: g.title, rows: [] });
@@ -168,7 +170,8 @@ SettingsUi.SettingsPage {
     // ─── Reset all… and its undo ───
     readonly property bool lookChanged: (widget?.surface ?? "inherit") !== "inherit"
         || (widget?.style ?? Services.Settings.defaultStyleFor(widget?.type)) !== Services.Settings.defaultStyleFor(widget?.type)
-        || (widget?.color ?? "auto") !== "auto" || (widget?.iconSet ?? "auto") !== "auto"
+        || (widget?.color ?? "auto") !== "auto"
+        || (lookFlags.icon && (widget?.iconSet ?? "auto") !== "auto")
     /// Something that shows differs from its default (a row hidden by its
     /// condition, like a separator's unused symbol, doesn't count).
     readonly property bool anyChanged: lookChanged
@@ -183,8 +186,9 @@ SettingsUi.SettingsPage {
         for (const row of rows)
             Object.assign(patch, rowResetPatch(row));
         Object.assign(patch, {
-            surface: "inherit", style: Services.Settings.defaultStyleFor(widget?.type), color: "auto", iconSet: "auto"
+            surface: "inherit", style: Services.Settings.defaultStyleFor(widget?.type), color: "auto"
         });
+        if (lookFlags.icon) patch.iconSet = "auto";
         const full = LegacyOptions.upgrade(optionType, widget, patch);
         const before = {};
         for (const key in full)
@@ -305,7 +309,7 @@ SettingsUi.SettingsPage {
         LookRows {
             widget: root.widget
             profile: root.profile
-            flags: Services.WidgetCatalog.look(root.optionType)
+            flags: root.lookFlags
             onPatched: patch => root.applyPatch(patch)
         }
     }

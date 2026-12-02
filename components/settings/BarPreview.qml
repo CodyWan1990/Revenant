@@ -62,6 +62,8 @@ Item {
     component BarPreviewSection: Row {
         id: sectionRow
         required property string section
+        // Classic spacing follows TopBar's BarSections (4/4/0).
+        readonly property int polybarSpacing: section === "right" ? 0 : 4
         readonly property var model: root.profile[section] ?? []
         readonly property var roles: BarStyle.resolveRoles(
             model.map(w => !BarStyle.isBreaker(w.type) && BarStyle.effectiveSurface(root.widgetStyle, w.surface ?? "inherit") === "pill"),
@@ -94,7 +96,7 @@ Item {
                 readonly property string role: sectionRow.roles[index] ?? "solo"
                 readonly property int pad: !breaker && (kind === "pill" || kind === "plain") ? root.profile.pillPadding : 0
                 readonly property int leadingGap: index === 0 || (root.duxStyle && modelData.type === "separator") ? 0
-                    : !root.duxStyle ? 4 : (role === "middle" || role === "last") ? 2 : root.profile.widgetGap
+                    : !root.duxStyle ? sectionRow.polybarSpacing : (role === "middle" || role === "last") ? 2 : root.profile.widgetGap
                 readonly property color accent: Services.Colors.byKey(modelData.color, Services.Colors.foreground)
                 readonly property string decoration: kind === "polybar" && !breaker
                     ? (modelData.style ?? Services.Settings.defaultStyleFor(modelData.type)) : "none"
@@ -118,12 +120,14 @@ Item {
                     // Polybar decorations, as BarItem draws them.
                     Rectangle {
                         anchors.fill: parent
-                        anchors.margins: 1
+                        anchors.topMargin: 1
+                        anchors.bottomMargin: 1
                         visible: cell.decoration === "box" || cell.decoration === "pill"
                         radius: cell.decoration === "pill" ? height / 2 : 4
-                        color: "transparent"
-                        border.color: cell.accent
-                        border.width: 1
+                        color: cell.decoration === "pill"
+                            ? Qt.rgba(cell.accent.r, cell.accent.g, cell.accent.b, 0.25) : "transparent"
+                        border.color: cell.decoration === "box" ? cell.accent : "transparent"
+                        border.width: cell.decoration === "box" ? 1 : 0
                     }
                     Rectangle {
                         anchors.bottom: parent.bottom
@@ -145,7 +149,8 @@ Item {
                             const w = cell.modelData;
                             if (cell.breaker)
                                 return w.hideGlyph ? "" : Services.Icons.esc((w.glyph ?? "").trim());
-                            const icon = Services.Icons.markup(Services.WidgetCatalog.icon(w.type), w.iconSet ?? "auto", cell.accent);
+                            const iconSet = Services.WidgetCatalog.look(w.type).icon ? w.iconSet ?? "auto" : "auto";
+                            const icon = Services.Icons.markup(Services.WidgetCatalog.icon(w.type), iconSet, cell.accent);
                             const sample = Services.WidgetCatalog.sample(w.type) ?? (icon ? "" : Services.WidgetCatalog.name(w.type));
                             return icon + (icon && sample ? " " : "") + Services.Icons.esc(sample);
                         }

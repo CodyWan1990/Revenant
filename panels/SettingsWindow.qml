@@ -23,7 +23,6 @@ Components.OverlayPanel {
     readonly property bool vimPassthrough: pageItem?.recordingShortcut ?? false
 
     property string pageId: "bar_appearance"
-    property bool showDefaultAppKeybinds: false
     readonly property var page: Services.SettingsTabs.pageById(pageId)
         ?? Services.SettingsTabs.pages[0]
     /// "sidebar" | "page"
@@ -65,9 +64,10 @@ Components.OverlayPanel {
     /// Open a page by id, or by an alias in SettingsTabs.aliases (a part of a
     /// page: "wallpapers" is the Wallpapers part of the theme page).
     property string pendingSection: ""
-    function openPage(id) {
+    function openPage(id, fromAction = false) {
         const alias = Services.SettingsTabs.aliases[id];
         if (alias) {
+            if (fromAction && alias.clearSearchOnAction) search.text = "";
             id = alias.page;
             pendingSection = alias.section;
         }
@@ -491,29 +491,24 @@ Components.OverlayPanel {
                         id: pageLoader
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        source: win.page ? win.page.source : ""
+                        readonly property string pageSource: win.page?.source ?? ""
+                        property bool completed: false
+                        function loadPage() {
+                            // Completion handlers must see the real state, even while closed.
+                            setSource(pageSource, { pageShown: Qt.binding(() => win.isOpen) });
+                        }
+                        onPageSourceChanged: if (completed) loadPage()
+                        Component.onCompleted: {
+                            completed = true;
+                            loadPage();
+                        }
                         // A new page starts with no row cursor; the sidebar keeps focus.
                         onLoaded: {
                             win.zone = "sidebar";
-                            if ("pageShown" in item) item.pageShown = Qt.binding(() => win.isOpen);
                             if (win.pendingSection && "section" in item) {
                                 item.section = win.pendingSection;
                                 win.pendingSection = "";
                             }
-                            if (win.pageId === "keybinds" && win.showDefaultAppKeybinds) {
-                                item.section = "Default Apps";
-                                win.showDefaultAppKeybinds = false;
-                            }
-                        }
-                    }
-
-                    Connections {
-                        target: win.pageId === "apps" ? pageLoader.item : null
-                        ignoreUnknownSignals: true
-                        function onKeybindsRequested() {
-                            search.text = "";
-                            win.showDefaultAppKeybinds = true;
-                            win.openPage("keybinds");
                         }
                     }
                 }

@@ -136,7 +136,8 @@ QtObject {
     }
 
     readonly property var entries: [
-        { type: "workspaces", name: "Workspaces", icon: "window", file: "Workspaces.qml", preview: "sample", clickHint: { left: "Go to that workspace", scroll: "Switch workspace, when Scroll to switch is on" }, requires: "workspaces", options: [
+        { type: "workspaces", name: "Workspaces", icon: "window", file: "Workspaces.qml", preview: "sample", clickHint: { left: "Go to that workspace", scroll: "Switch workspace, when Scroll to switch is on" }, requires: "workspaces",
+          look: { icon: false }, options: [
             { key: "format", label: "Label", type: "format", fallback: "{indicator} {name}",
               tokens: [{ token: "name", label: "Workspace name (its number if it has none)", sample: "web" },
                        { token: "index", label: "Workspace number", sample: "1" },
@@ -404,7 +405,8 @@ QtObject {
               description: "How often it counts the copied items." }
         ] },
 
-        { type: "visualizer", name: "Audio visualiser", icon: "music", file: "Visualizer.qml", preview: "sample", clickHint: {}, options: [
+        { type: "visualizer", name: "Audio visualiser", icon: "music", file: "Visualizer.qml", preview: "sample", clickHint: {},
+          look: { icon: false }, options: [
             { key: "bars", label: "Number of bars", type: "int", from: 4, to: 32, fallback: 12, group: "main" },
             { key: "alwaysOn", label: "Keep running when nothing plays", type: "bool", fallback: false, group: "main",
               description: "Uses a little more power. Off: it takes no room while nothing plays." },
@@ -450,7 +452,8 @@ QtObject {
             root.action("scroll", "none", [{ value: "cycle", label: "Switch layout (down: next, up: previous)" }])
         ] },
 
-        { type: "runningApps", name: "Running apps", icon: "window", file: "RunningApps.qml", preview: "sample", clickHint: { left: "Go to that window" }, requires: "windows", options: [
+        { type: "runningApps", name: "Running apps", icon: "window", file: "RunningApps.qml", preview: "sample", clickHint: { left: "Go to that window" }, requires: "windows",
+          look: { icon: false }, options: [
             { key: "scope", label: "Which apps", type: "choice", choices: [{ value: "workspace", label: "This workspace" }, { value: "output", label: "This monitor" }, { value: "all", label: "Everywhere" }], fallback: "workspace",
               group: "main", description: "Which open windows get an icon." },
             { key: "iconSize", label: "Icon size", type: "int", from: 12, to: 28, unit: "px", fallback: 18, group: "appearance" },

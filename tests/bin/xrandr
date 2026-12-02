@@ -3,6 +3,11 @@
 # else (a layout change) is only logged, so no test touches the real screens.
 case "$*" in
     *--query*|"")
+        if [ -f "$HOME/xrandr-fail-readback" ]; then
+            rm "$HOME/xrandr-fail-readback"
+            echo 'RandR readback failed' >&2
+            exit 1
+        fi
         cat <<'EOF'
 Screen 0: minimum 320 x 200, current 6000 x 1440, maximum 16384 x 16384
 DP-0 connected primary 3440x1440+2560+0 (normal left inverted right x axis y axis) 797mm x 333mm
@@ -13,5 +18,17 @@ DP-1 connected 2560x1440+0+0 (normal left inverted right x axis y axis) 597mm x 
 HDMI-0 disconnected (normal left inverted right x axis y axis)
 EOF
         ;;
-    *) echo "$*" >> "$HOME/xrandr.log" ;;
+    *)
+        echo "$*" >> "$HOME/xrandr.log"
+        case "$*" in
+            *'--rate 165.00 '*)
+                if [ -f "$HOME/xrandr-fail-rollback" ]; then
+                    echo 'fixture rollback refused' >&2
+                    exit 1
+                fi ;;
+            --dryrun*) ;;
+            *'--rate 144.00 '*) touch "$HOME/xrandr-fail-readback" ;;  # devicepages Apply readback test
+            *'--rate 60.00 '*) touch "$HOME/xrandr-fail-readback" "$HOME/xrandr-fail-rollback" ;;
+        esac
+        ;;
 esac

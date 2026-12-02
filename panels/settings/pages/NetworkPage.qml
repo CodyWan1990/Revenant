@@ -116,7 +116,7 @@ SettingsUi.SettingsPage {
     })[connectivity] ?? { title: "Checking…", kind: "loading", text: "" }
 
     // Keep it current while shown (cable plugged, DHCP lease, …).
-    Timer { interval: 5000; repeat: true; running: root.pageShown; onTriggered: details.run("details") }
+    Timer { interval: 5000; repeat: true; running: root.watching; onTriggered: details.run("details") }
 
     Lib.JsonScript {
         id: details
@@ -166,7 +166,7 @@ SettingsUi.SettingsPage {
 
     Timer {
         interval: 5000; repeat: true
-        running: root.pageShown && savedCard.expanded && !root.busy
+        running: root.watching && savedCard.expanded && !root.busy
         onTriggered: saved.run("connections")
     }
 
@@ -189,7 +189,9 @@ SettingsUi.SettingsPage {
         }
     }
 
-    // ─── Wi-Fi scanning: only while the window shows this page ───
+    // ─── Background scans: only while the window shows this page ───
+    property bool loaded: false
+    readonly property bool watching: loaded && pageShown
     // holdScan counts holders, so setHold() takes or releases exactly one.
     property bool holding: false
     function setHold(on) {
@@ -197,12 +199,14 @@ SettingsUi.SettingsPage {
         holding = on;
         Services.Wifi.holdScan(on);
     }
-    onPageShownChanged: setHold(pageShown)
-    Component.onCompleted: {
-        setHold(pageShown);
-        details.run("details");
-        if (savedCard.expanded) run("connections");
+    onWatchingChanged: {
+        setHold(watching);
+        if (watching) {
+            details.run("details");
+            if (savedCard.expanded && !busy) run("connections");
+        }
     }
+    Component.onCompleted: loaded = true
     Component.onDestruction: setHold(false)
 
     /// Everything but the connected network (pinned above them), strongest first.

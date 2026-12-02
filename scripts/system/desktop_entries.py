@@ -96,7 +96,7 @@ def set_key(text, key, value):
     return "\n".join(out) + "\n"
 
 
-def write_atomically(path, contents):
+def write_atomically(path, contents, *, replace=True):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent,
@@ -106,7 +106,10 @@ def write_atomically(path, contents):
             handle.write(contents)
             handle.flush()
             temporary.chmod(0o644)
-            temporary.replace(path)
+            if replace:
+                temporary.replace(path)
+            else:
+                os.link(temporary, path)
         finally:
             temporary.unlink(missing_ok=True)
 

@@ -2,6 +2,7 @@
 import QtQuick
 import Quickshell
 import "services" as Services
+import "components/bar" as BarUi
 import "components/settings" as SettingsUi
 import "panels/settings/pages" as Pages
 
@@ -44,6 +45,36 @@ ShellRoot {
     }
     SettingsUi.BarMonitorPicker { id: picker; width: 600 }
     SettingsUi.BarPreview { id: preview; width: 200; profile: Services.Settings.sharedBar }
+    SettingsUi.BarPreview {
+        id: fixedIconPreview
+        width: 1000
+        profile: Object.assign({}, Services.Settings.sharedBar, {
+            left: ["workspaces", "visualizer", "runningApps"].map(type => ({ type, iconSet: "none" })),
+            center: [], right: [{ type: "clock", iconSet: "none" }]
+        })
+    }
+    readonly property var classicWidgets: [
+        { type: "clock", style: "pill", color: "cyan" },
+        { type: "clock", style: "box", color: "cyan" },
+        { type: "clock", style: "underline", color: "cyan" },
+        { type: "clock", surface: "pill", color: "cyan" }
+    ]
+    SettingsUi.BarPreview {
+        id: classicPreview
+        width: 1600
+        profile: Object.assign({}, Services.Settings.sharedBar, {
+            widgetStyle: "polybar", height: 36, padding: 13, pillRadius: 0, pillTint: 24,
+            left: root.classicWidgets, center: root.classicWidgets, right: root.classicWidgets
+        })
+    }
+    // TopBar uses these BarSections with 4/4/0 spacing. Only run clocks here.
+    BarUi.BarSection {
+        id: classicLive
+        width: implicitWidth
+        height: classicPreview.profile.height
+        hostBar: ({ profile: classicPreview.profile, preview: true })
+        model: root.classicWidgets
+    }
     SettingsUi.ThemeHookRow {
         id: brokenHook
         width: 600
@@ -58,6 +89,36 @@ ShellRoot {
             if (hit) return hit;
         }
         return null;
+    }
+    function classicCases() {
+        const live = classicLive.children.filter(i => i.modelData !== undefined);
+        const liveDecorations = live.slice(0, 3).map((cell, index) =>
+            find(cell, i => i.effectiveStyle === root.classicWidgets[index].style)?.children.find(i => i.visible && i.color !== undefined));
+        check(liveDecorations.length === 3 && liveDecorations.every(i => !!i), "classic bar fixture has live Bubble, Box and Underline");
+        for (const section of ["left", "center", "right"]) {
+            const row = find(classicPreview, i => i.section === section);
+            const cells = row.children.filter(i => i.modelData !== undefined);
+            const bodies = cells.map(i => i.children[0]);
+            const gaps = bodies.map((body, index) => index === 0 ? body.x :
+                cells[index].x + body.x - cells[index - 1].x - bodies[index - 1].x - bodies[index - 1].width);
+            const gap = section === "right" ? 0 : 4;
+            check(gaps.length === 4 && gaps[0] === 0 && gaps.slice(1).every(n => n === gap),
+                section + " classic preview gaps are 0 then " + gap + " px (" + gaps + ")");
+            for (const [index, name] of ["Bubble", "Box", "Underline"].entries()) {
+                const rect = bodies[index]?.children.find(i => i.visible && i.border !== undefined);
+                const reference = liveDecorations[index];
+                check(rect && reference && rect.x === 0 && rect.width === bodies[index].width
+                    && rect.y === reference.parent.y + reference.y && rect.height === reference.height
+                    && rect.radius === reference.radius && rect.color === reference.color
+                    && rect.border.width === reference.border.width
+                    && (rect.border.width === 0 || rect.border.color === reference.border.color),
+                    section + " preview " + name + " matches live geometry, fill and border");
+            }
+            const surface = find(bodies[3], i => i.cornerRadius !== undefined);
+            const tint = Services.Colors.blend(Services.Colors.background, Services.Colors.foreground, 0.24);
+            check(surface?.visible && surface.children[0].radius === 0 && surface.fill === tint,
+                section + " surface Bubble still uses the configured square corner and tint");
+        }
     }
     /// The Move-strip button of widget `id` for `action`, as a stop index.
     function stopOf(id, action) {
@@ -95,7 +156,9 @@ ShellRoot {
             check(T.pageById("desktop_appearance") === null, "Icons & cursor is no longer its own page");
             check(T.aliases.desktop_appearance?.page === "fonts" && T.aliases.desktop_appearance?.section === "desktop",
                 "desktop_appearance opens fonts at its desktop part");
-            check(Object.keys(T.aliases).every(id => T.pageById(T.aliases[id].page) !== null),
+            const pageIds = T.structure.reduce((ids, entry) => ids.concat(
+                (entry.children ?? (entry.source ? [entry] : [])).map(page => page.id)), []);
+            check(Object.values(T.aliases).every(alias => pageIds.includes(alias.page)),
                 "every alias points at a real page");
 
             console.warn("— Move strip");
@@ -171,6 +234,16 @@ ShellRoot {
             check(preview.naturalWidth > preview.width && preview.fit < 1, "a wide bar is scaled down to fit");
             check(preview.implicitHeight <= settings.sharedBar.height && preview.implicitHeight > 0,
                 "and its height scales with it (" + preview.implicitHeight + ")");
+            for (const type of ["workspaces", "visualizer", "runningApps"]) {
+                const icon = Services.Icons.markup(Services.WidgetCatalog.icon(type), "auto", Services.Colors.foreground);
+                const sample = Services.WidgetCatalog.sample(type);
+                const expected = icon + (sample ? " " + sample : "");
+                check(icon !== "" && find(fixedIconPreview, i => i.text === expected) !== null,
+                    type + " sample uses the default marker rather than its saved None icon choice");
+            }
+            check(find(fixedIconPreview, i => i.text === Services.WidgetCatalog.sample("clock")) !== null,
+                "the sample still respects the Clock's saved None icon choice");
+            classicCases();
 
             console.warn("— theme hook rows");
             check(brokenHook.runnable === false && find(brokenHook, i => i.kind === "warn" && i.text !== "") !== null,

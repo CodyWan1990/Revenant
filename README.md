@@ -16,8 +16,8 @@ rofi:
   area, draw arrows and boxes, then copy or save
 - an app launcher, Alt+Tab window switcher, power menu, Task Manager,
   keybind cheat sheet and notepad
-- a Settings window that also edits your i3 keybinds, window options and
-  monitor layout (each change checked with `i3 -C`), autostart, default apps,
+- a Settings window that also edits your i3 keybinds and window options
+  (checked with `i3 -C`), X11 monitor layout, autostart, default apps,
   Wi-Fi, Bluetooth, polkit prompts, and the theme of i3, kitty, GTK and Qt
 
 > [!NOTE]
@@ -90,18 +90,27 @@ supported distro. Installing it does not switch an existing working i3
 terminal shortcut. See [terminal checks and first-login recovery](docs/installer.md#terminal-and-first-login-readiness).
 The GTK3 dark base
 also has a [separate approval and prerequisites](docs/installer.md#gtk3-palette-switching).
+The optional [Clipmenu 7 and xwallpaper builds](docs/installer.md#optional-clipmenu-and-xwallpaper-builds)
+each preview their build prerequisites and require separate approval, even
+with `--yes`. The builds run as your user; only verified staged files are
+copied into `/usr/local` with administrator privileges.
 
 On Debian 13 (`trixie`), fresh package setup can offer to add the official
 Backports source if needed for Quickshell 0.3+. The preview shows the permanent
 APT source before any change. Adding it requires typing exact uppercase `YES`
 in a terminal, even with `--yes`. See [Debian 13 Backports](docs/installer.md#debian-13-backports)
-for how the installer handles existing sources, packages and removal.
+for source reuse and removal. If the index refresh succeeds but the targeted
+Quickshell install fails, the normal bundle can still run with its own
+approval, without Quickshell or a Backports target suite in that request. A
+failed index refresh blocks later package installs in that run.
 
 Review the [installer guide](docs/installer.md) for approvals, backup paths
 and recovery. Read the summary before logging in: config validation and
-dependency detection aren't a login test. The installer doesn't restart i3 or Quickshell, set up services
-itself, or apply a theme. Finish any manual login/service setup, then log
-into i3 when ready. With the starter config, Super+S opens Settings, Super+D
+dependency detection aren't a login test. The installer doesn't restart i3
+or Quickshell, explicitly start services, or apply a theme. Xorg is needed for either login route; `startx` is
+needed only for login from a TTY, not with a configured graphical login
+manager. Resolve any missing prerequisites before logging into i3. With the
+starter config, Super+S opens Settings, Super+D
 opens the launcher and Super+/ lists shortcuts. Apply your theme from
 **Settings → Themes & wallpapers → Colours**.
 
@@ -154,8 +163,8 @@ package availability and separate approvals for optional steps.
   (Debian, Fedora) / `i3-wm` (Arch); the tables below include it
 - **NetworkManager** (Wi-Fi, connections) and **PipeWire** (volume, OSD,
   visualiser), **BlueZ** for Bluetooth
-- **clipmenu 7** (`clipmenud`) for text history: no distro packages version 7
-  yet (Arch has 6.x); see the [upstream build instructions](https://github.com/cdown/clipmenu)
+- **clipmenu 7** (`clipmenud`) for text history: not in the normal bundle
+  (Arch's package is 6.x); see the [optional build](docs/installer.md#optional-clipmenu-and-xwallpaper-builds)
 - `xclip`, `xdotool`, `maim`, ImageMagick, `xwallpaper`, `jq`,
   `xset` / `xrandr`, `notify-send`, `xdg-open`
 - Python modules: python-xlib, PyGObject (`gi`)
@@ -166,11 +175,13 @@ package availability and separate approvals for optional steps.
 |---|---|
 | Debian / Ubuntu | `quickshell` (Debian 13: [`quickshell/trixie-backports` if needed](docs/installer.md#debian-13-backports)), `i3 xclip xdotool maim imagemagick xwallpaper jq x11-xserver-utils libnotify-bin xdg-utils network-manager pipewire-pulse python3-xlib python3-gi fonts-noto-color-emoji qml6-module-qt-labs-folderlistmodel qml6-module-qtquick-effects` |
 | Arch | `quickshell i3-wm xclip xdotool maim imagemagick xwallpaper jq xorg-xset xorg-xrandr libnotify xdg-utils networkmanager pipewire-pulse python-xlib python-gobject noto-fonts-emoji` |
-| Fedora | `quickshell` (if your Fedora package is below 0.3, see [repository options](docs/installer.md#packages-and-system-changes)), `i3 xclip xdotool maim ImageMagick jq xset xrandr libnotify xdg-utils NetworkManager pipewire-pulseaudio python3-xlib python3-gobject google-noto-color-emoji-fonts`; xwallpaper isn't packaged, so build it from its [release](https://github.com/stoeckmann/xwallpaper/releases) |
+| Fedora | `quickshell` (if your Fedora package is below 0.3, see [repository options](docs/installer.md#packages-and-system-changes)), `i3 xclip xdotool maim ImageMagick jq xset xrandr libnotify xdg-utils NetworkManager pipewire-pulseaudio python3-xlib python3-gobject google-noto-color-emoji-fonts`; `xwallpaper` is an [optional source build](docs/installer.md#optional-clipmenu-and-xwallpaper-builds), not part of the runtime bundle |
+
+For Touchpad, see the [X11 driver and manual package requirements](docs/touchpad.md#requirements-and-device-status).
 
 Optional; each feature hides or says what's missing without them:
 `cava` (audio visualiser), `brightnessctl`, `power-profiles-daemon`,
-`headsetcontrol`, `dex` (XDG autostart), `flatpak` / `snap` (update counts),
+`headsetcontrol`, `dex` (`dex-autostart` package on Fedora, for XDG autostart), `flatpak` / `snap` (update counts),
 a polkit agent such as polkit-gnome or lxpolkit (when the shell isn't the
 agent), kitty (themed whenever it is installed).
 
@@ -179,11 +190,15 @@ agent), kitty (themed whenever it is installed).
 | Where | What |
 |---|---|
 | `~/.config/quickshell/revenant/` | the shell; it never writes here |
-| `~/.config/revenant/` | your settings: `settings.json`, `session.env`, themes made in the builder (`themes/`), theme hooks (`hooks/theme.d/`), your widgets (`widgets/`), the generated `i3-colors.config` and a copy of `AGENTS.md` (your notes for agents: `AGENTS.local.md`; a `CLAUDE.md` importing both is created once for Claude Code) |
+| `~/.config/revenant/` | your settings: `settings.json`, `session.env`, `touchpad.json` (saved touchpad overrides), themes made in the builder (`themes/`), theme hooks (`hooks/theme.d/`), your widgets (`widgets/`), the generated `i3-colors.config` and a copy of `AGENTS.md` (your notes for agents: `AGENTS.local.md`; a `CLAUDE.md` importing both is created once for Claude Code) |
 | `~/.local/state/revenant/` | the active theme, wallpaper, notepad, saved monitor layout |
 | `$XDG_RUNTIME_DIR/revenant-*` | screenshots in progress, copied-image history (in RAM, gone at logout) |
 
 `XDG_CONFIG_HOME` and `XDG_STATE_HOME` are honoured.
+
+Settings changes can appear live before they reach `settings.json`. If a
+save fails, Revenant logs `Settings: save failed` and does not count the
+change as saved; a visible change alone does not mean it will survive a restart.
 
 ## What it writes outside its own directory
 
@@ -194,8 +209,10 @@ agent), kitty (themed whenever it is installed).
 | Windows & gaps | i3 `modules/window-options.config` | `scripts/i3/i3-window-options.py` |
 | Monitors | xrandr now; `monitors.json` in the state dir for later sessions | `scripts/system/monitor-layout.py` |
 | Default apps | your XDG MIME associations | `scripts/system/default-apps.py` |
+| [Touchpad](docs/touchpad.md) | applies libinput properties in X11 and saves confirmed overrides to `touchpad.json` | `scripts/system/touchpad.py` |
 | Network → Saved networks & VPNs | NetworkManager profiles (connect, auto-connect, delete; may ask via polkit) | `scripts/system/network.py` (nmcli) |
-| Autostart | `~/.config/autostart/*.desktop` (run at login by `dex --autostart`); `exec` lines in the i3 config (checked with `i3 -C`, no reload); `systemctl --user` enable/disable/start/stop | `scripts/system/autostart.py` |
+| Autostart | `~/.config/autostart/*.desktop` (the [starter](i3/starter/config) runs these via `dex` or `dex-autostart`, in that order; Settings uses the same preference for on-demand runs); `exec` lines in the i3 config (checked with `i3 -C`, no reload); `systemctl --user` enable/disable/start/stop | `scripts/system/autostart.py` |
+| Services | user units in `~/.config/systemd/user/` or system units in `/etc/systemd/system/`; user config respects `$XDG_CONFIG_HOME` | [`scripts/system/services.py`](scripts/system/services.py) |
 | Keyboard, Screen & power ▸ Display idle, Autostart ▸ At login | live X11 keyboard/display settings and login volume; preferences in `session.env` | `scripts/system/session.py` (`xset` for keyboard and display; login volume once per session) |
 | [Screen & power](docs/screen-power.md) ▸ Machine power profile / System sleep | daemon-owned machine profile; temporary sleep overrides, with sleep choices in `settings.json` | `powerprofilesctl` for profiles; logind for sleep overrides in an active local X11 session |
 
@@ -207,9 +224,52 @@ again when you switch back.
 The i3 editors share `scripts/i3/i3_config.py`: they find their module among
 the files the running i3 includes, take a lock, check the staged result with
 `i3 -C`, write atomically, and put the original back if `i3-msg reload`
-fails. A monitor change reverts itself after 15 s unless you keep it; a
-detached watchdog enforces that, so closing Settings mid-countdown still
-reverts. The saved layout is restored when the shell starts (`shell.qml`).
+fails.
+
+### Services: choose the scope before creating a unit
+
+In **Settings → System → Services**, use user scope for a program on
+your `PATH`. **Create** enables the new unit; **Start it now** also starts
+it immediately. System scope requires administrator authentication and only
+accepts executables from `/usr/bin`, `/usr/sbin`, `/bin` or `/sbin`. The
+resolved executable must be in one of those directories, and it and its
+parent directories must be root-owned and not writable by group or others.
+A native executable alias keeps its invocation name; the preview shows the
+selected command and the resolved executable if they differ. System scope
+rejects aliases to scripts because the script would see the resolved name.
+A program that works in your terminal may therefore be unavailable in system
+scope. Use user scope if it only needs to run as you.
+
+If a system unit or alias already uses the name, manage the existing unit
+instead; **Create** won't replace it. If the error says the unit was created
+but reload, enable or start failed, check the list before retrying. You can
+remove units created here from the Services page.
+
+### Autostart: turn an existing entry back on
+
+In **Settings → System → Autostart**, turn on the app's existing disabled
+entry rather than using **+ Add app**. This preserves its custom command and
+options. The [autostart helper](scripts/system/autostart.py) won't overwrite
+an existing personal `.desktop` entry or a symlink in
+`~/.config/autostart/` (under `$XDG_CONFIG_HOME` if set). If the entry is a
+link, change it at its source, such as your dotfiles repository.
+
+### Monitors: check the rollback result
+
+In **Settings → Devices → Monitors**, press **Apply**, then **Yes, keep it**
+if the layout looks right. This keeps it for this session; **Use this layout
+at every login** saves it for later sessions. **No, go back** or letting the
+15-second countdown expire asks the [monitor helper](scripts/system/monitor-layout.py)
+to restore the previous layout on connected outputs. A detached watchdog
+attempts rollback even if you close Settings during the countdown. If none of the
+previously active outputs is still connected with its previous mode and refresh
+rate available, it tries to keep or enable a usable connected monitor and
+reports the fallback, not a restore.
+
+If Apply cannot verify the new layout, choose **Revert now**.
+If rollback fails, reconnect a monitor if needed and choose **Retry rollback**.
+If the page says no layout is waiting for confirmation, it is showing the
+current layout, not confirming that the old one was restored.
 
 ## X11 rules (no compositor)
 
@@ -292,20 +352,23 @@ The theme picker and builder opens from Settings → Themes & wallpapers → Col
 ## The bar
 
 Widgets are configured from **Settings → Bar → Widgets**: drag to reorder
-within and between left/center/right, and open a widget to edit its options.
+within and between left/center/right, and open a widget's **Options** to edit
+that instance. See the [widget options guide](docs/widget-options.md) for
+previews, appearance and resets.
 **Bar → Appearance** picks the widget style (`polybar` | `pills` | `segments`
-| `flat`, applied in `components/BarSection.qml` with the rules in
-`components/BarStyle.js`). With the layout mode set to separate, each monitor
+| `flat`, applied in `components/bar/BarSection.qml` with the rules in
+`lib/BarStyle.js`). With the layout mode set to separate, each monitor
 gets its own profile (`bar.monitorProfiles`); layouts can be saved as presets.
 
 Adding a widget type is two edits:
 
-1. `widgets/<Name>.qml`, usually a `Components.BarWidget`. Read per-instance
+1. `widgets/<Name>.qml`, usually a `BarUi.BarWidget` from `components/bar/`. Read per-instance
    options as `instance.<key> ?? fallback`, with the same fallback as its
    option row.
 2. `services/WidgetCatalog.qml`: one entry with its type, name, icon, file and
    options. TopBar loads the file, Settings → Bar lists and edits it, and
-   `Settings.normalizeWidget()` keeps exactly the option keys it declares.
+   `Settings.normalizeWidget()` keeps shared appearance keys as well as
+   declared option keys, even if their rows are hidden.
    `check-architecture.sh` fails if an entry's file is missing or a widget
    file has no entry.
 
@@ -317,9 +380,9 @@ and a `Widget.qml` that imports the shell as `qs.services`, `qs.components.bar`,
 `qs.lib` — the same live objects, so it themes like a built-in. They join the
 catalog as type `user:<id>` (`scripts/system/user-widgets.py` lists them;
 `services/WidgetCatalog.qml` merges them), show up in Settings → Bar → Widgets
-marked "yours", and reload on save; a `user:*` entry on the bar that the catalog hasn't seen yet makes it look again. `scripts/dev/check-widget.sh <folder>`
-checks one; `examples/widgets/hello/` is a template. Details in
-[AGENTS.md](AGENTS.md).
+marked "yours", and reload on save; a `user:*` entry on the bar that the catalog hasn't seen yet makes it look again. See the [manifest and preview guide](docs/widget-options.md#declaring-options-for-your-own-widget)
+and the [widget check](#develop). The [hello example](examples/widgets/hello/)
+is a template.
 
 ## Settings window
 
@@ -331,7 +394,13 @@ Window manager (keybinds, i3 options), System (screen & power, systemd, autostar
 default apps, updates, admin prompts), then About.
 Every page is a `SettingsUi.SettingsPage`, which gives it the keyboard row
 cursor (`check-architecture.sh` enforces this). Bar → Widgets is
-`panels/settings/pages/BarWidgetsPage.qml`, which drives `KeyNavCursor` itself.
+[`BarWidgetsPage.qml`](panels/settings/pages/BarWidgetsPage.qml), which drives
+`KeyNavCursor` itself and opens
+[`WidgetEditor.qml`](components/widgeteditor/WidgetEditor.qml) for instance options.
+
+On i3, **Default apps → Keyboard shortcuts for these apps** opens the
+**Default Apps** section of Keybinds and clears the current Settings filter.
+This link does not change a binding or a MIME association.
 
 ## Theming
 
@@ -358,6 +427,20 @@ palette and runs the **theme hooks** through `scripts/theming/theme-hooks.py`:
 **Settings → Appearance → Theme hooks** switches each one on or off
 (`theme.hooksDisabled`). `apply-theme.sh NAME BG …` runs the same hooks for
 other switchers (awesome's). See [AGENTS.md](AGENTS.md) for writing one.
+
+The [GTK hook](scripts/theming/hooks/40-gtk.sh) only replaces custom
+`gtk-3.0/gtk.css` or `gtk-4.0/gtk.css` under `~/.config` (or
+`$XDG_CONFIG_HOME`) after verifying a matching `gtk.css.nirbak` beside it.
+If it can't make the backup, or the existing backup doesn't match, it leaves
+that CSS in place and reports the error. It never overwrites the backup.
+To restore your custom CSS, turn off **GTK apps** in **Theme hooks**, then
+restore the verified backup to `gtk.css`. Turning off a hook does not undo
+changes it already made, including GTK theme selection.
+
+After 30 seconds, the [hook runner](scripts/theming/theme-hooks.py) kills
+the timed-out hook's process group (including children still in that group),
+logs the timeout and moves on to the next hook. It does not undo writes the
+hook already made.
 
 Picking colours leaves the wallpaper alone; to keep a theme and wallpapers
 together, save them as a preset (below). Older per-theme wallpapers
@@ -392,7 +475,7 @@ key. Set the city (and optionally a country name or 2-letter code) in
 ## Develop
 
 ```sh
-./scripts/dev/check.sh                   # the full gate, about 15 s — run before committing
+./scripts/dev/check.sh                  # gate for this checkout — run before committing
 ./scripts/dev/run-qs-tests.sh navcursor  # one or more QML tests by name
 ./scripts/dev/screenshots.sh nord         # retake docs/screenshots in a throwaway nested desktop
 ./scripts/dev/export-repo.sh --url URL DIR  # the shell as its own repo: one fresh commit, checked
@@ -404,11 +487,22 @@ URL, refuses if your home path, user name, git e-mail or host name appear in
 any file, runs `check.sh` in the copy, commits once and sets `origin`. It
 never pushes.
 
-`check.sh` runs qmllint (package `qt6-declarative-dev-tools`) over every
-`.qml` outside `tests/` in one pass — the shell is warning-free, so any
-warning fails (the header of `check.sh` says how to handle the few that are
-Quickshell type-info gaps) — then `check-architecture.sh`, `bash -n` on the
-shell scripts, a compile check of the Python helpers, and the QML tests.
+Run the gate from the Revenant checkout you want to check. It needs Bash,
+Python 3, Perl, `qmllint` with Quickshell's QML modules, and, for runtime
+coverage, `qs`, `jq` and `setsid`. Install `dbus-run-session` for a private
+D-Bus session per QML test or widget check. The gate uses fixtures and
+temporary paths; it does not install the shell, packages or services. The
+QML runners stop their own test groups and remove their temporary directories
+on exit; there is no deployment to undo.
+
+[`check.sh`](scripts/dev/check.sh) lints the shell's `.qml` files except
+`tests/` and `examples/`; warnings fail the gate. It then checks architecture
+rules, Bash syntax and Python compilation, runs both Python unittest suites
+([installer](tests/install/) and [system helpers](tests/system/)), runs the
+QML suite, and checks each example widget. If `qs` is absent, the QML runner
+exits successfully without running tests and the widget checker validates
+only the manifest. Some Python tests also skip when their tools are missing.
+Read the skip messages before treating a passing gate as runtime coverage.
 
 Dev/test tools (not needed to run the shell):
 
@@ -420,6 +514,8 @@ Dev/test tools (not needed to run the shell):
 
 Without QtTest, `tests/vimkeys.qml` skips its real-key checks and prints a
 `skip:` line; the rest still runs.
+
+Selected checks (the gate runs all discovered suites, not just this list):
 
 | Check | Enforces |
 |---|---|
@@ -443,12 +539,14 @@ Without QtTest, `tests/vimkeys.qml` skips its real-key checks and prints a
 | `tests/userwidgets.qml` | user widgets: catalog merge, option keys kept before the scan, broken folders reported, reload on save |
 | `check-widget.sh examples/widgets/*` | the example user widgets load in a sandbox (and so the `qs.*` imports work) |
 
-`run-qs-tests.sh` stages each test as `shell.qml` beside copies of the shell's
-dirs, gives it its own HOME and D-Bus session (so it can't collide with the
-live shell's notifications or tray) and logging stand-ins from `tests/bin` (`xset`, `pactl`, a canned `nmcli`, and an `i3-msg` that
-passes queries through but never runs commands) (so no test changes your real key repeat, blanking or volume),
-runs them all in parallel, and stops each
-one at its `RESULT:` line. A new test is a `tests/<name>.qml` that prints
+[`run-qs-tests.sh`](scripts/dev/run-qs-tests.sh) stages each test as
+`shell.qml` beside copies of this checkout's shell directories. Each runs
+in parallel with temporary HOME/XDG directories, offscreen rendering, and
+stand-ins from `tests/bin` (including `xset`, `pactl`, `nmcli` and `i3-msg`).
+It gives each run a private D-Bus session only when `dbus-run-session` is
+available; otherwise it inherits the bus environment. Use the private bus
+when running alongside a desktop session. Each test stops at its `RESULT:`
+line. A new test is a `tests/<name>.qml` that prints
 `  ok: …` per assertion and ends with `RESULT: all … passed` (or any other
 `RESULT:` line on failure — catch exceptions so a crash still prints one);
 `TEST_TIMEOUT` (default 60 s) bounds a hang.
@@ -457,9 +555,24 @@ one at its `RESULT:` line. A new test is a `tests/<name>.qml` that prints
 for a `RESULT:` line, the process exiting or the timeout, then TERM the
 sandboxed `qs` process group and KILL it 3 s later.
 
-Widget files loaded by path aren't hot-reloaded. Close only the Revenant
-instance you are developing against, then start it again. See
-[how to stop the targeted instance](docs/installer.md#updates-and-rollback).
+To check a widget without adding it to your bar, run this from the Revenant
+checkout:
+
+```sh
+./scripts/dev/check-widget.sh examples/widgets/hello
+```
+
+[`check-widget.sh`](scripts/dev/check-widget.sh) uses the same runtime tools
+and temporary setup. It validates the selected manifest and, with `qs`,
+loads the widget offscreen using fallback values. `shows "…"`, when present,
+is a snapshot after the settle delay (`CHECK_SETTLE`, default 2 s), not proof
+that a poll succeeded. It does not test real bar layout or click the widget.
+Test only QML you trust: it can still execute commands, and cleanup does not
+undo arbitrary widget side effects.
+
+Built-in widget components and extra imports in user widget folders may
+need a restart; user `Widget.qml` and `widget.json` changes are watched.
+See [how to stop and restart only the targeted instance](docs/installer.md#stop-or-restart-one-instance).
 
 ## Layout
 

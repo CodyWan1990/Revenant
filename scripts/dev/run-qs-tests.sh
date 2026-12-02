@@ -59,6 +59,13 @@ run_one() {
     mkdir -p "$box/cfg" "$box/home"
     mkdir -m 700 "$run/$name"
     cp -a "$root"/{assets,components,lib,panels,scripts,services,widgets} "$box/cfg/"
+    case "$name" in
+        network|settingssearch|settingslifecycle)
+            cp "$root/tests/fixtures/network/Wifi.qml" "$box/cfg/services/Wifi.qml" ;;
+        defaultappshandoff)
+            cp -a "$root/i3/starter" "$box/home/i3-fake"
+            fixture_env=(I3SOCK=fixture) ;;
+    esac
     cp "$root/tests/$name.qml" "$box/cfg/shell.qml"
 
     # setsid: qs and its D-Bus daemon share one new process group, so a single

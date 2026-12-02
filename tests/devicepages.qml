@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import "lib" as Lib
 import "panels/settings/pages" as Pages
 import "services" as Services
 
@@ -8,11 +9,14 @@ import "services" as Services
 /// never switched or scanned): Monitors counts unapplied changes, labels
 /// rates as "165 Hz" (whole Hz on the map tiles), walks monitors with
 /// Left/Right on the map, and offers "at every login" whenever nothing is
-/// pending (no unapplied edits, no countdown); Keyboard's Reset goes back to
-/// session.py's defaults. Run with scripts/dev/run-qs-tests.sh.
+/// pending. Failed Apply and rollback use the real 15-second deadline.
+/// Keyboard's Reset goes back to session.py's defaults.
+/// Run with scripts/dev/run-qs-tests.sh.
 ShellRoot {
     id: root
     property int failures: 0
+    property int recoveryFailures: 0
+    property bool rollbackReleased: false
     function check(cond, what) {
         if (!cond) { console.warn("FAIL: " + what); failures++; }
         else console.warn("  ok: " + what);
@@ -22,6 +26,14 @@ ShellRoot {
         for (const child of item.children ?? []) out = out.concat(named(child, name));
         return out;
     }
+    function button(item, text) {
+        if (item.keyActivate && item.text === text) return item;
+        for (const child of item.children ?? []) {
+            const found = button(child, text);
+            if (found) return found;
+        }
+        return null;
+    }
 
     FloatingWindow {
         implicitWidth: 900; implicitHeight: 900
@@ -29,6 +41,20 @@ ShellRoot {
         Pages.KeyboardPage { id: keyboard; x: 450; width: 440; height: 450 }
         // pageShown false: no Bluetooth discovery hold.
         Pages.BluetoothPage { id: bluetooth; x: 450; y: 450; width: 440; height: 450; pageShown: false }
+    }
+
+    Connections {
+        target: monitors
+        function onMessageChanged() {
+            if (monitors.message.includes("fixture rollback refused")) root.recoveryFailures++;
+        }
+    }
+    Lib.QueuedProcess {
+        id: releaseRollback
+        onFinished: code => {
+            root.check(code === 0, "the rollback fixture was released");
+            root.rollbackReleased = true;
+        }
     }
 
     property int step: 0
@@ -77,12 +103,78 @@ ShellRoot {
             if (Services.Session.script.running || Object.keys(Services.Session.pending).length) return false;
             check(Services.Session.values.KEY_REPEAT_DELAY === 200 && Services.Session.values.KEY_REPEAT_RATE === 35,
                   "the reset is what session.py saved");
-            console.warn(failures === 0 ? "RESULT: all device-page tests passed"
-                                        : "RESULT: " + failures + " device-page test(s) FAILED");
-            poll.stop();
-            return true;
+            monitors.deadline = Date.now() + 60000;
+            monitors.run("revert");
+            break;
+        case 2:
+            if (!monitors.message) return false;
+            check(!monitors.awaitingConfirmation && monitors.messageKind === "warn"
+                  && monitors.message.includes("No layout is waiting"),
+                  "a stale revert reports the current layout, not a successful rollback");
+            monitors.outputName = "DP-0";
+            monitors.update({ rate: "144.00" });  // the fake fails the post-apply query
+            monitors.run("apply");
+            break;
+        case 3: {
+            if (!monitors.message) return false;
+            check(monitors.messageKind === "error" && monitors.message.includes("RandR readback failed"),
+                  "a failed Apply readback reports the actual error");
+            const restore = button(monitors, "Revert now");
+            check(monitors.awaitingConfirmation && restore?.visible && restore.enabled,
+                  "failed Apply readback shows an immediate recovery button");
+            check(!button(monitors, "Yes, keep it")?.enabled && !monitors.canSaveForLogin,
+                  "an unverified layout cannot be kept or saved");
+            break;
+        }
+        case 4:
+            if (monitors.awaitingConfirmation && Date.now() < monitors.deadline + 3000) return false;
+            check(!monitors.awaitingConfirmation && monitors.messageKind === "ok"
+                  && !monitors.message.includes("RandR readback failed"),
+                  "the stale failed-Apply banner clears at the deadline without a click");
+            if (monitors.awaitingConfirmation) return finish();
+            monitors.outputName = "DP-0";
+            monitors.update({ rate: "60.00" });
+            monitors.run("apply");
+            break;
+        case 5:
+            if (!monitors.message) return false;
+            monitors.run("read");  // the same helper read a newly opened page makes
+            break;
+        case 6:
+            if (!button(monitors, "Revert now")?.enabled) return false;
+            check(monitors.awaitingConfirmation && monitors.rollbackOnly && !monitors.message
+                  && !button(monitors, "Yes, keep it")?.enabled,
+                  "reading before expiry restores the rollback-only banner without the local Apply error");
+            break;
+        case 7:
+            if (!monitors.message || Date.now() < monitors.deadline + 1500) return false;
+            check(monitors.awaitingConfirmation && recoveryFailures === 1 && monitors.messageKind === "error",
+                  "one deadline reconciliation reports failed rollback without spinning");
+            check(button(monitors, "Retry rollback")?.enabled && !button(monitors, "Yes, keep it")?.enabled,
+                  "failed automatic rollback leaves manual Retry but not Keep enabled");
+            releaseRollback.run(["rm", "-f", Quickshell.env("HOME") + "/xrandr-fail-rollback"]);
+            break;
+        case 8: {
+            if (!rollbackReleased) return false;
+            const retry = button(monitors, "Retry rollback");
+            if (!retry?.enabled) return finish();
+            retry.keyActivate();
+            break;
+        }
+        case 9:
+            if (!monitors.message) return false;
+            check(!monitors.awaitingConfirmation && monitors.messageKind === "ok",
+                  "manual Retry clears the transaction after recovery succeeds");
+            return finish();
         }
         step++;
+        return true;
+    }
+
+    function finish() {
+        console.warn(failures === 0 ? "RESULT: all device-page tests passed"
+                                    : "RESULT: " + failures + " device-page test(s) FAILED");
+        poll.stop();
         return true;
     }
 
@@ -93,7 +185,7 @@ ShellRoot {
         running: true
         property int ticks: 0
         onTriggered: {
-            if (++ticks > 150) { console.warn("RESULT: device-page tests FAILED — timed out at step " + root.step); stop(); return; }
+            if (++ticks > 280) { console.warn("RESULT: device-page tests FAILED — timed out at step " + root.step); stop(); return; }
             try { root.advance(); }
             catch (error) { console.warn("RESULT: device-page tests FAILED with " + error); stop(); }
         }

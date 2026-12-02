@@ -17,7 +17,8 @@ Flickable {
     readonly property int rowWidth: width - horizontalPadding * 2
     /// The Settings window is open with this page in it. A page stays loaded
     /// while the window is hidden, so scans and polls should follow this, not
-    /// the page's lifetime. panels/SettingsWindow.qml binds it.
+    /// the page's lifetime. SettingsWindow binds it at creation; a standalone
+    /// page is shown by default.
     property bool pageShown: true
 
     contentHeight: contentColumn.implicitHeight + trailingScrollPadding

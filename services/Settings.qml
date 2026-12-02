@@ -603,14 +603,18 @@ QtObject {
         // Every setting saves the same way, so wire the change signals in a
         // loop rather than writing eighteen identical handlers.
         for (const p in schema)
-            root[p + "Changed"].connect(internal.scheduleSave);
+            root[p + "Changed"].connect(() => internal.scheduleSave(p));
     }
 
     readonly property QtObject internal: QtObject {
         id: internal
         property string settingsPath: Services.Paths.settingsPath
         property bool loaded: false
-        property bool saving: false
+        property string diskText: ""
+        property string pendingText: ""
+        property bool saveQueued: false
+        property bool reading: true  // FileView preloads the initial settings
+        property bool reloadRequested: false
         /// prop -> JSON of its compiled default (Component.onCompleted).
         property var defaults: ({})
         /// Props whose key settings.json held at the last load or save. Only
@@ -618,42 +622,50 @@ QtObject {
         /// load must not touch settings the file never had, nor break their
         /// bindings.
         property var inFile: ({})
+        // Local edits not yet covered by a successful write, even while debouncing.
+        property var dirty: ({})
 
         property FileView fileView: FileView {
-            path: Qt.resolvedUrl("file://" + internal.settingsPath)
+            path: internal.settingsPath
             watchChanges: true
             preload: true
-            atomicWrites: true
             // No settings.json on a first run is normal (defaults apply);
             // any other read error is still reported.
             printErrors: false
             onLoadFailed: error => {
                 if (error !== FileViewError.FileNotFound)
                     console.warn("Settings: could not read", internal.settingsPath + ":", FileViewError.toString(error));
+                internal.finishRead("");
             }
-            onTextChanged: {
-                // setText() fires this on our own save. Re-loading it would hand
-                // loadFromText a fresh copy of what we just wrote — see the
-                // identity note there for why that is not harmless.
-                if (internal.saving) {
-                    internal.loaded = true;
-                    return;
-                }
-                internal.loadFromText(this.text());
-                internal.loaded = true;
+            onLoaded: internal.finishRead(this.text())
+            onFileChanged: internal.requestReload()
+        }
+
+        function requestReload() {
+            reloadRequested = true;
+            Qt.callLater(reloadFile);
+        }
+
+        function reloadFile() {
+            if (!reloadRequested || reading || pendingText) return;
+            reloadRequested = false;
+            reading = true;
+            fileView.reload();
+        }
+
+        function finishRead(text) {
+            reading = false;
+            if (reloadRequested || pendingText) {
+                requestReload();
+                return;
             }
-            onFileChanged: {
-                // Ignore file changes triggered by our own save
-                if (internal.saving) return;
-                this.reload();
-                internal.loadFromText(this.text());
+            // A missing or unreadable file is not a new persisted snapshot.
+            if (text && text !== diskText) {
+                loadFromText(text);
+                diskText = text;
             }
-            // Clear the saving guard once our own write lands (was the saveProc callback).
-            onSaved: internal.savingClearTimer.start()
-            onSaveFailed: function (error) {
-                console.warn("Settings: save failed:", error);
-                internal.saving = false;
-            }
+            loaded = true;
+            if (saveQueued && !saveTimer.running) saveToFile();
         }
 
         property Timer saveTimer: Timer {
@@ -661,8 +673,9 @@ QtObject {
             onTriggered: internal.saveToFile()
         }
 
-        function scheduleSave() {
+        function scheduleSave(prop) {
             if (!loaded || loading) return;
+            if (prop) dirty[prop] = true;
             saveTimer.restart();
         }
 
@@ -686,6 +699,8 @@ QtObject {
                 const present = {};
                 for (const prop in root.schema) {
                     let v = dig(j, root.schema[prop]);
+                    if (v !== undefined) present[prop] = true;
+                    if (dirty[prop]) continue;
                     if (v === undefined) {
                         // A key deleted by hand means "back to the default".
                         // Keeping the old value would also write it straight
@@ -693,7 +708,6 @@ QtObject {
                         if (inFile[prop]) root.restoreDefault(prop);
                         continue;
                     }
-                    present[prop] = true;
                     if (root.sectionProps.indexOf(prop) >= 0) {
                         // normalizeSection mints new objects every call, and `var`
                         // properties compare by reference — so assigning an equal
@@ -743,18 +757,85 @@ QtObject {
             return JSON.stringify(out, null, 2);
         }
 
-        property Timer savingClearTimer: Timer {
-            // Delay clearing the saving flag so FileView's onFileChanged can check it first.
-            interval: 200
-            onTriggered: internal.saving = false
+        // FileView 0.3 caches attempted text on failure and can even signal
+        // saved() when QSaveFile::commit() fails. Use the atomic rename's exit
+        // status for writes; FileView only ever reads bytes from disk.
+        property Process writer: Process {
+            command: ["python3", "-c", `
+import json, os, stat, sys, tempfile
+from pathlib import Path
+
+path = Path(sys.argv[1]).resolve()
+path.parent.mkdir(parents=True, exist_ok=True)
+mode = None
+if path.exists():
+    info = path.stat()
+    if not stat.S_ISREG(info.st_mode) or not os.access(path, os.W_OK):
+        raise OSError(f"not a writable regular file: {path}")
+    mode = info.st_mode & 0o777
+
+payload = sys.stdin.buffer.read()
+json.loads(payload)  # Never publish a partial payload if its pipe closes early.
+fd, temp = tempfile.mkstemp(dir=path.parent)
+try:
+    with os.fdopen(fd, "wb") as stream:
+        if mode is not None:
+            os.fchmod(stream.fileno(), mode)
+        stream.write(payload)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(temp, path)
+finally:
+    Path(temp).unlink(missing_ok=True)
+`, internal.settingsPath]
+            stderr: StdioCollector {}
+            onStarted: {
+                this.write(internal.pendingText);
+                this.stdinEnabled = false;
+            }
+            onExited: (code, status) => internal.finishSave(code === 0 && status === 0, this.stderr.text.trim()) // qmllint disable signal-handler-parameters
+            // 0.3 reports failed starts via runningChanged, without exited.
+            onRunningChanged: if (!this.running && internal.pendingText)
+                internal.finishSave(false, "could not start settings writer")
         }
 
         function saveToFile() {
-            saving = true;
-            const all = {};
-            for (const prop in root.schema) all[prop] = true;
-            inFile = all;   // toJson() writes every key
-            fileView.setText(toJson());  // native atomic write; onSaved clears `saving`
+            // Let any pending readback adopt unrelated external edits before
+            // serializing the next whole-file write.
+            if (pendingText || reading || reloadRequested) {
+                saveQueued = true;
+                return;
+            }
+            saveQueued = false;
+            pendingText = toJson();
+            writer.stdinEnabled = true;
+            writer.running = true;
+        }
+
+        function finishSave(success, error) {
+            if (success) {
+                const saved = JSON.parse(pendingText);
+                const present = {};
+                for (const prop in root.schema) {
+                    const value = dig(saved, root.schema[prop]);
+                    if (value !== undefined) present[prop] = true;
+                    if (!dirty[prop]) continue;
+                    // A legacy default is encoded by omission, not presence.
+                    const written = value === undefined && root.legacyProps.includes(prop)
+                        ? defaults[prop] : JSON.stringify(value);
+                    if (written !== undefined && written === JSON.stringify(root[prop]))
+                        delete dirty[prop];
+                }
+                inFile = present;
+                diskText = pendingText;
+            } else {
+                console.warn("Settings: save failed:", error || "settings writer exited unsuccessfully");
+            }
+            pendingText = "";
+            // Re-read even if no watcher event arrived. An external atomic
+            // replacement can land between our rename and the completion. Any
+            // queued save runs after that readback.
+            requestReload();
         }
     }
 

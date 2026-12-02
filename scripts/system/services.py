@@ -6,7 +6,7 @@
     services.py start|stop|restart user|system <unit>
     services.py enable|disable user|system <unit>  start automatically or not
     services.py log user|system <unit>           its last log lines
-    services.py which <name>                     the program a new service would run
+    services.py which <name> [user|system]        the program a new service would run
     services.py remove user|system <unit>        only services created here
 
 `list` prints {"user": [...], "system": [...]}: per scope, the running
@@ -16,7 +16,7 @@ inactive, failed, …), sub (running, exited, dead, …), enabled (enabled,
 disabled, static, …), created, transient (started on the fly by an app),
 essential (your session needs it), about (a plain explanation, or "") }.
 Every action prints the new list, except log ({"log": text}) and which
-({"which": path or ""}); errors print {"error": "..."}.
+({"which": path or "", "resolved": executable if distinct}); errors print {"error": "..."}.
 
 `create` makes <name>.service running the program <name> (found on PATH)
 with the optional arguments, restarted if it fails, wanted by the scope's
@@ -35,9 +35,9 @@ from pathlib import Path
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
-import tempfile
 
 MARKER = "# Created in Revenant's Settings → Systemd"
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@-]*")
@@ -104,6 +104,41 @@ ABOUT = {
 
 USER_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "systemd" / "user"
 SYSTEM_DIR = Path("/etc/systemd/system")
+SYSTEM_PATH = "/usr/bin:/usr/sbin:/bin:/sbin"
+
+# Run the manager checks after authentication, immediately before publication.
+# Write the literal unit text in a root-created file, not via a user temp path.
+PUBLISH_SYSTEM_UNIT = r'''
+set -eu
+PATH=/usr/bin:/usr/sbin:/bin:/sbin
+export PATH LC_ALL=C
+target=$1 unit=$2 start=$3 text=$4
+die() { printf '%s\n' "$1" >&2; exit 1; }
+[ ! -e "$target" ] && [ ! -L "$target" ] || die "$unit already exists."
+files=$(systemctl --system list-unit-files --type=service --no-legend --no-pager --full) ||
+    die "Could not check installed system units."
+while read -r name rest; do
+    [ "$name" != "$unit" ] || die "$unit already exists."
+done <<EOF
+$files
+EOF
+state=$(systemctl --system show --property=LoadState --property=ActiveState -- "$unit") ||
+    die "Could not check the system manager for $unit."
+case "$state" in
+    "LoadState=not-found
+ActiveState=inactive"|"ActiveState=inactive
+LoadState=not-found") ;;
+    *) die "$unit already exists or its manager state is unknown." ;;
+esac
+stage=$(mktemp "${target%/*}/.revenant-unit.XXXXXXXX")
+trap 'rm -f -- "$stage"' EXIT
+printf '%s' "$text" > "$stage"
+chmod 644 -- "$stage"
+ln -T -- "$stage" "$target" || die "Could not publish $unit without overwriting an existing entry."
+systemctl --system daemon-reload || die "Created $unit, but the system manager could not reload."
+if [ "$start" = 1 ]; then set -- --now; else set --; fi
+systemctl --system enable "$@" -- "$unit" || die "Created $unit, but enabling or starting it failed."
+'''
 
 
 def systemctl(scope, *args, check=True, timeout=30):
@@ -175,12 +210,49 @@ def checked_unit(unit):
     return unit
 
 
+def system_program(name):
+    candidate = shutil.which(name, path=SYSTEM_PATH)
+    if candidate is None:
+        raise ValueError(f"There's no program called {name} in the trusted system directories.")
+    try:
+        program = Path(candidate).resolve(strict=True)
+        if program.parent not in map(Path, SYSTEM_PATH.split(os.pathsep)):
+            raise ValueError("the resolved program is outside the fixed system directories")
+        for directory in reversed(program.parents):
+            info = directory.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+                raise ValueError(f"unsafe directory: {directory}")
+        info = program.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022
+                or not info.st_mode & 0o100):
+            raise ValueError(f"unsafe executable: {program}")
+        if candidate != str(program):
+            # Linux shebang handling discards the argv[0] set by ExecStart=@.
+            with program.open("rb") as executable:
+                if executable.read(2) == b"#!":
+                    raise ValueError(f"aliases for scripts are not supported; use {program.name} directly")
+    except (OSError, RuntimeError, ValueError) as error:
+        raise ValueError(f"Cannot use {name} as a trusted system program: {error}.") from None
+    return candidate, str(program)
+
+
+def system_exec_argument(value):
+    # systemd's quoting is not shell quoting. Keep each word literal and reject
+    # line breaks/control characters and the standalone command separator.
+    if value == ";" or any(ord(char) < 32 or ord(char) == 127 for char in value):
+        raise ValueError("System service arguments cannot contain control characters or a standalone semicolon.")
+    return '"' + value.replace("%", "%%").replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 def create(scope, name, start, args=""):
     checked_scope(scope)
     name = name.strip().removesuffix(".service")
     if not NAME.fullmatch(name):
         raise ValueError("Use letters, digits, - _ . for the name.")
-    program = shutil.which(name)
+    if scope == "system":
+        selected, program = system_program(name)
+    else:
+        selected = program = shutil.which(name)
     if program is None:
         raise ValueError(f"There's no program called {name} on your PATH.")
     try:
@@ -189,15 +261,25 @@ def create(scope, name, start, args=""):
         raise ValueError(f"The arguments don't parse: {error}.") from None
     unit = name + ".service"
     target = (USER_DIR if scope == "user" else SYSTEM_DIR) / unit
-    if target.exists():
+    if target.is_symlink() or target.exists():
         raise ValueError(f"{unit} already exists.")
+    if scope == "system":
+        # Execute the validated path, but preserve the alias as argv[0].
+        prefix = ":"
+        words = [program, *extra]
+        if selected is not None and selected != program:
+            prefix += "@"
+            words.insert(1, selected)
+        command = prefix + " ".join(system_exec_argument(arg) for arg in words)
+    else:
+        command = shlex.join([program, *extra])
     text = "\n".join([
         MARKER,
         "[Unit]",
         f"Description={name}",
         "",
         "[Service]",
-        "ExecStart=" + shlex.join([program] + extra),
+        "ExecStart=" + command,
         "Restart=on-failure",
         "",
         "[Install]",
@@ -207,7 +289,8 @@ def create(scope, name, start, args=""):
     enable = ["enable", "--now", unit] if start == "1" else ["enable", unit]
     if scope == "user":
         USER_DIR.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8")
+        with target.open("x", encoding="utf-8") as handle:
+            handle.write(text)
         try:
             systemctl("user", "daemon-reload")
             systemctl("user", *enable)
@@ -216,20 +299,11 @@ def create(scope, name, start, args=""):
             systemctl("user", "daemon-reload", check=False)
             raise
         return
-    # System: write a temp file, then one pkexec does install + reload + enable.
-    with tempfile.NamedTemporaryFile("w", suffix=".service", delete=False) as handle:
-        handle.write(text)
-        staged = handle.name
-    try:
-        result = subprocess.run(
-            ["pkexec", "sh", "-c",
-             'install -m 644 "$1" "$2" && systemctl daemon-reload && systemctl "$3" ${4:+"$4"} "$5"',
-             "sh", staged, str(target), enable[0], enable[1] if len(enable) == 3 else "", unit],
-            capture_output=True, text=True, timeout=300)
-    finally:
-        os.unlink(staged)
+    result = subprocess.run(
+        ["/usr/bin/pkexec", "/bin/sh", "-c", PUBLISH_SYSTEM_UNIT, "sh", str(target), unit, start, text],
+        capture_output=True, text=True, timeout=300)
     if result.returncode:
-        raise ValueError("Not created: " + (result.stderr.strip().splitlines()[-1:] or ["authentication was cancelled"])[0])
+        raise ValueError((result.stderr.strip().splitlines()[-1:] or ["Could not create the system service."])[0])
 
 
 def remove(scope, unit):
@@ -271,7 +345,16 @@ def main(action="list", *args):
         return {"log": log(checked_scope(scope), checked_unit(unit))}
     elif action == "which":
         name = args[0].strip().removesuffix(".service") if args else ""
-        return {"which": (shutil.which(name) or "") if NAME.fullmatch(name) else ""}
+        scope = checked_scope(args[1]) if len(args) > 1 else "user"
+        if not NAME.fullmatch(name):
+            return {"which": ""}
+        if scope == "system":
+            try:
+                selected, program = system_program(name)
+            except ValueError:
+                return {"which": ""}
+            return {"which": selected, "resolved": program} if selected != program else {"which": selected}
+        return {"which": shutil.which(name) or ""}
     elif action == "remove":
         remove(*args)
     elif action != "list":

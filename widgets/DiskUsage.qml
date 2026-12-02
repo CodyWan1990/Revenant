@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import "../services" as Services
 import "../components" as Components
 import "../components/bar" as BarUi
+import "../lib/LegacyOptions.js" as LegacyOptions
 import "../lib/Thresholds.js" as Thresholds
 
 /// Disks: one widget for any number of drives (Services.Disks). Each drive
@@ -15,11 +16,7 @@ Item {
     property var instance: ({})
     readonly property color accent: Services.Colors.byKey(instance.color, Services.Colors.diskUnderline)
 
-    /// The chosen mount points; `path` was the old single-drive option.
-    // Array.from, not Array.isArray: a list inside the saved instance can
-    // reach QML as a list-like object rather than a JS array.
-    readonly property var targets: instance.mounts?.length !== undefined ? Array.from(instance.mounts)
-        : [instance.path || "/"]
+    readonly property var targets: LegacyOptions.diskMounts(instance)
     readonly property var shown: targets.map(target => Services.Disks.byTarget(target)).filter(Boolean)
     readonly property var opts: Services.WidgetCatalog.values("diskUsage", instance)
     readonly property string labelStyle: opts.labelStyle

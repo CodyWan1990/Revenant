@@ -168,6 +168,10 @@ def is_running(command):
 
 # ─── xdg login items ───
 
+def dex_executable():
+    return shutil.which("dex") or shutil.which("dex-autostart")
+
+
 def user_dir():
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "autostart"
 
@@ -328,31 +332,43 @@ def xdg_remove(name):
 
 def xdg_add_app(app_id):
     path = xdg_target(app_id)
-    if path.exists() and read_entry(path).get("Hidden", "").lower() != "true":
-        raise ValueError("That app already starts at login.")
+    if path.is_symlink():
+        raise ValueError(linked_message(path))
+    if path.exists():
+        if read_entry(path).get("Hidden", "").lower() == "true":
+            raise ValueError("That app has a disabled entry. Enable the existing entry instead.")
+        raise ValueError("That app already has an autostart entry.")
     source = applications().get(app_id)
     if source is None:
         raise ValueError("That app is no longer installed.")
     text = entry_group(source.read_text(encoding="utf-8"))
     for key in ("Hidden", "OnlyShowIn", "NotShowIn", "NoDisplay", "X-GNOME-Autostart-enabled"):
         text = set_key(text, key, None)
-    write_atomically(path, text)
+    try:
+        write_atomically(path, text, replace=False)
+    except FileExistsError:
+        raise ValueError("An autostart entry appeared. Refresh and use the existing entry.") from None
 
 
 def xdg_add_custom(label, command):
+    label, command = label.strip(), command.strip()
+    if not label or not command:
+        raise ValueError("Enter a name and a command.")
+    text = ("[Desktop Entry]\nType=Application\n"
+            f"Name={escape(label)}\nExec={wrapped(command, 0)}\n"
+            f"{COMMAND_KEY}={escape(command)}\n")
     slug = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-") or "command"
     name, n = f"custom-{slug}", 2
-    while xdg_target(name).exists():
-        name, n = f"custom-{slug}-{n}", n + 1
-    if not label.strip() or not command.strip():
-        raise ValueError("Enter a name and a command.")
-    write_atomically(xdg_target(name), "[Desktop Entry]\nType=Application\nName=x\nExec=true\n")
-    try:
-        xdg_edit(name, label, command, 0)
-    except ValueError:
-        xdg_target(name).unlink(missing_ok=True)
-        raise
-    return xdg_target(name)
+    while True:
+        path = xdg_target(name)
+        try:
+            write_atomically(path, text, replace=False)
+        except FileExistsError as error:
+            if error.filename2 != str(path):  # only retry a collision at the final link
+                raise
+            name, n = f"custom-{slug}-{n}", n + 1
+        else:
+            return path
 
 
 # ─── i3 exec lines ───
@@ -529,7 +545,7 @@ def find(entry_id):
 
 def listing():
     # dex runs the login items; without it they're listed but never start.
-    return {"entries": entries(), "dex": shutil.which("dex") is not None, "environment": ENVIRONMENT}
+    return {"entries": entries(), "dex": dex_executable() is not None, "environment": ENVIRONMENT}
 
 
 def main(action="list", *args):
@@ -559,7 +575,13 @@ def main(action="list", *args):
             if source == "systemd":
                 systemd("start", key)
             else:
-                argv = ["dex", entry["file"]] if source == "xdg" else ["sh", "-c", entry["command"]]
+                if source == "xdg":
+                    executable = dex_executable()
+                    if executable is None:
+                        raise ValueError("Neither dex nor dex-autostart is installed.")
+                    argv = [executable, entry["file"]]
+                else:
+                    argv = ["sh", "-c", entry["command"]]
                 subprocess.Popen(argv, start_new_session=True,
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         elif action in ("start", "stop", "restart") and source == "systemd":

@@ -21,8 +21,7 @@ ShellRoot {
 
     FloatingWindow {
         implicitWidth: 900; implicitHeight: 900
-        // pageShown false: no Wi-Fi scan and no polling during the test.
-        Pages.NetworkPage { id: page; width: 900; height: 900; pageShown: false }
+        Pages.NetworkPage { id: page; width: 900; height: 900 }
     }
     // Read on demand only. A watchChanges reload is asynchronous: when one was
     // still running as logged() asked, text() returned the file from before

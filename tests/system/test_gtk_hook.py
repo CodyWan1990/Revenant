@@ -69,6 +69,46 @@ class GtkHookTest(unittest.TestCase):
         self.assertIn('Net/ThemeName "X11ThemeA"', settings)
         return settings
 
+    def unmanaged_css(self):
+        css = self.config / "gtk-4.0/gtk.css"
+        css.parent.mkdir(parents=True)
+        css.write_bytes(b"/* fresh personal CSS */\n\n")
+        return css, css.with_suffix(".css.nirbak")
+
+    def test_refuses_to_replace_css_when_legacy_backup_differs(self):
+        css, backup = self.unmanaged_css()
+        backup.write_bytes(b"/* older personal CSS */\n")
+        result = self.run_command("bash", HOOK)
+        self.assertEqual(css.read_bytes(), b"/* fresh personal CSS */\n\n")
+        self.assertEqual(backup.read_bytes(), b"/* older personal CSS */\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("backup", result.stderr)
+
+    def test_refuses_to_replace_css_when_backup_cannot_be_created(self):
+        css, backup = self.unmanaged_css()
+        commands = Path(self.env["PATH"].split(os.pathsep)[0])
+        for name in ("cp", "ln"):
+            command = commands / name
+            command.write_text("#!/bin/sh\nexit 1\n")
+            command.chmod(0o755)
+        result = self.run_command("bash", HOOK)
+        self.assertEqual(css.read_bytes(), b"/* fresh personal CSS */\n\n")
+        self.assertFalse(backup.exists())
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("backup", result.stderr)
+
+    def test_replaces_css_only_after_current_bytes_are_in_backup(self):
+        for existing in (False, True):
+            with self.subTest(existing=existing):
+                css, backup = self.unmanaged_css()
+                if existing:
+                    backup.write_bytes(css.read_bytes())
+                result = self.run_command("bash", HOOK)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("/* nirishell theme:", css.read_text())
+                self.assertEqual(backup.read_bytes(), b"/* fresh personal CSS */\n\n")
+                shutil.rmtree(css.parent)
+
     def test_first_apply_seeds_defaults_without_gnome_schema(self):
         probe = self.run_command("gsettings", "get", SCHEMA, "icon-theme")
         self.assertNotEqual(probe.returncode, 0)

@@ -101,6 +101,15 @@ ShellRoot {
         check(disk.textFor(Services.Disks.mounts[0]) === "120/500GB", "an old format template still shows");
         disk.instance = { format: "{used}/{total}GB", custom: "", showFree: true, showPercent: false };
         check(disk.textFor(Services.Disks.mounts[0]) === "380G free", "…but an emptied Your own text means the switches");
+        Services.Disks.mounts = ["/", "/home", "/var"].map(target => Object.assign({}, Services.Disks.mounts[0], { target }));
+        for (const [options, want] of [[{ path: "/home" }, ["/home"]],
+                                       [{ path: "/home", mounts: ["/var"] }, ["/var"]],
+                                       [{ path: "/home", mounts: [] }, []],
+                                       [{ path: "/home", mounts: { 0: "/var", length: 1 } }, ["/var"]],
+                                       [{ path: "" }, ["/"]], [{}, ["/"]]]) {
+            disk.instance = options;
+            check(eq(disk.shown.map(m => m.target), want), "Disks renders " + JSON.stringify(want) + " from " + JSON.stringify(options));
+        }
     }
 
     function temperatureCases() {

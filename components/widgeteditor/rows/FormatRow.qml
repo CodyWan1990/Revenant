@@ -24,6 +24,8 @@ Column {
     property var value: ""
     /// The widget's own values for the example (its optional `formatValues[key]`).
     property var values: undefined
+    /// Built-in templates drop unknown tokens; user widgets control their own rendering.
+    property bool omitsUnknownTokens: false
     signal valueEdited(var value)
 
     readonly property string text: value ?? ""
@@ -138,7 +140,7 @@ Column {
         kind: "warn"
         text: root.unknown.length
             ? root.unknown.map(t => "{" + t + "}").join(" ") + (root.unknown.length > 1 ? " aren't" : " isn't")
-              + " one of this widget's values; shown as written."
+              + " listed for this format" + (root.omitsUnknownTokens ? "; omitted from the bar." : ".")
             : ""
     }
 

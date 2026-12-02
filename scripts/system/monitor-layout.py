@@ -82,7 +82,8 @@ def apply_layout(current, draft):
     try:
         xrandr(*args)
     except subprocess.SubprocessError:
-        xrandr(*layout_args(current, current))
+        if any(output["enabled"] for output in current):
+            xrandr(*layout_args(current, current))
         raise
     return read_outputs(xrandr("--query"))
 
@@ -114,24 +115,37 @@ def main(operation="read", path="", request=""):
 
 def update_layout(operation, path, request, transaction):
     pending = json.loads(transaction.read_text()) if transaction.exists() else None
-    if operation == "watchdog" and (not pending or pending["deadline"] != int(request)):
+    deadline = pending["deadline"] if pending else 0
+    if operation == "watchdog" and (not pending or deadline != int(request)):
         return {}
-    current = read_outputs(xrandr("--query"))
+    rollback_only = bool(pending) and pending.get("verified") is not True
+    if rollback_only and operation == "keep":
+        return {"deadline": deadline, "rollbackOnly": True,
+                "error": "The monitor change was not verified. It can only be reverted."}
+    reverting = pending and operation == "revert" and deadline == int(request)
+    try:
+        current = read_outputs(xrandr("--query"))
+        if pending and (reverting or time.time() * 1000 >= deadline):
+            if not rollback_only:
+                # A failed rollback may have partially changed the live layout.
+                write_json(transaction, dict(pending, verified=False))
+                rollback_only = True
+            current, status = rollback_layout(current, pending["previous"])
+            transaction.unlink()
+            return {"outputs": current, "status": status}
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        if not pending:
+            raise
+        detail = (getattr(error, "stderr", None) or str(error)).strip()
+        rollback_failed = bool(reverting) or time.time() * 1000 >= deadline
+        return {"deadline": deadline, "rollbackOnly": rollback_only, "rollbackFailed": rollback_failed,
+                "error": f"Monitor rollback did not finish: {detail}" if rollback_failed else detail}
     if pending:
-        expired = time.time() * 1000 >= pending["deadline"]
-        if operation == "keep" and not expired and pending["deadline"] == int(request):
+        if operation == "keep" and deadline == int(request):
             transaction.unlink()
             return {"outputs": current, "status": "kept"}
-        if expired or (operation == "revert" and pending["deadline"] == int(request)):
-            previous = {output["name"]: output for output in pending["previous"]}
-            rollback = [previous.get(output["name"], output) for output in current]
-            try:
-                current = apply_layout(current, rollback)
-            finally:
-                transaction.unlink()
-            return {"outputs": current, "status": "reverted"}
         if operation in ("read", "restore"):
-            return {"outputs": current, "deadline": pending["deadline"]}
+            return {"outputs": current, "deadline": deadline, "rollbackOnly": rollback_only}
         raise ValueError("Confirm or revert the pending monitor layout first.")
     if operation in ("keep", "revert"):
         return {"outputs": current, "status": "expired"}
@@ -154,7 +168,10 @@ def update_layout(operation, path, request, transaction):
         draft = changes["draft"]
         layout_args(current, draft)
         deadline = int(time.time() * 1000) + 15_000
-        write_json(transaction, {"deadline": deadline, "previous": current})
+        # Publish rollback-only intent before any live mutation. A crash or failed
+        # promotion must not turn an unverified change into a keepable one.
+        pending = {"deadline": deadline, "previous": current, "verified": False}
+        write_json(transaction, pending)
         try:
             subprocess.Popen([sys.executable, __file__, "watchdog", str(path), str(deadline)],
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -162,16 +179,66 @@ def update_layout(operation, path, request, transaction):
         except OSError:
             transaction.unlink(missing_ok=True)
             raise
-        current = apply_layout(current, draft)
-        return {"outputs": current, "deadline": deadline}
+        try:
+            changed = apply_layout(current, draft)
+            if not matches_layout(current, draft, changed):
+                raise ValueError("RandR did not report the expected layout after applying.")
+            write_json(transaction, dict(pending, verified=True))
+        except (ValueError, OSError, subprocess.SubprocessError) as error:
+            detail = (getattr(error, "stderr", None) or str(error)).strip()
+            return {"deadline": deadline, "rollbackOnly": True,
+                    "error": f"Could not verify the monitor change: {detail}"}
+        return {"outputs": changed, "deadline": deadline, "rollbackOnly": False}
     return {"outputs": current}
+
+
+def rollback_layout(current, previous):
+    by_name = {output["name"]: output for output in previous}
+    draft = []
+    restoring_active = False
+    for output in current:
+        saved = by_name.get(output["name"])
+        if saved is not None and not saved["enabled"]:
+            draft.append(saved)
+        elif saved is not None and saved["rate"] in output["modes"].get(saved["mode"], []):
+            draft.append(saved)
+            restoring_active = True
+        else:
+            draft.append(output)
+    if restoring_active:
+        status = "reverted"
+    else:
+        usable = [item for item in current if item["rate"] in item["modes"].get(item["mode"], [])]
+        if any(item["enabled"] for item in usable):
+            return current, "fallback"
+        if not usable:
+            raise ValueError("No usable connected monitor was found.")
+        first = usable[0]
+        draft = [dict(item, enabled=item is first, primary=item is first, x=0, y=0, rotation="normal")
+                 for item in current]
+        status = "fallback"
+    restored = apply_layout(current, draft)
+    if not matches_layout(current, draft, restored):
+        raise ValueError("RandR did not report the expected layout after rollback.")
+    return restored, status
+
+
+def matches_layout(current, draft, reported):
+    reported_by_name = {item["name"]: item for item in reported}
+    names = [item["name"] for item in draft]
+    # layout_args can choose a default primary for a request, not for readback.
+    primary_count = sum(1 for item in reported if item["enabled"] and item["primary"])
+    return (reported_by_name.keys() == set(names) and primary_count == 1
+            and layout_args(reported, [reported_by_name[name] for name in names]) == layout_args(current, draft))
 
 
 if __name__ == "__main__":
     try:
         if len(sys.argv) > 3 and sys.argv[1] == "watchdog":
             time.sleep(max(0, int(sys.argv[3]) / 1000 - time.time()))
-        print(json.dumps(main(*sys.argv[1:])))
+        result = main(*sys.argv[1:])
+        print(json.dumps(result))
+        sys.exit(1 if "error" in result else 0)
     except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print(json.dumps({"error": (getattr(error, "stderr", None) or str(error)).strip()}))
         sys.exit(1)

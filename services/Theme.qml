@@ -38,9 +38,11 @@ QtObject {
     }
 
     /// Re-scan the themes folder.
-    function refresh() { internal.listProc.running = true; }
-    /// The themes folders are being read (Colours shows skeleton cards).
-    readonly property bool loading: internal.listProc.running
+    function refresh() { internal.listProc.run(internal.listCommand); }
+    /// A theme scan is running or queued (Colours shows skeleton cards).
+    readonly property bool loading: internal.listProc.busy
+
+    Component.onCompleted: root.refresh()
 
     /// Save a theme (name + palette) to the user's themes dir as <slug>.json,
     /// then apply it. A name that matches a shipped theme gets a suffix
@@ -164,13 +166,13 @@ QtObject {
         // shipped one. Quickshell has no reliable N-file reader for a
         // non-visual singleton (Instantiator+FileView didn't populate; Qt
         // blocks file:// XHR), so this small shell read is the robust path.
-        property Process listProc: Process {
-            running: true
-            command: ["sh", "-c",
-                "for f in \"$1\"/*.json \"$2\"/*.json; do [ -e \"$f\" ] || continue; " +
-                "case \"$f\" in \"$1\"/*) k=s ;; *) k=u ;; esac; " +
-                "printf '\\n===THEME:%s:%s===\\n' \"$k\" \"$(basename \"$f\" .json)\"; cat \"$f\"; done",
-                "sh", root.themesDir, root.userThemesDir]
+        readonly property var listCommand: ["sh", "-c",
+            "for f in \"$1\"/*.json \"$2\"/*.json; do [ -e \"$f\" ] || continue; " +
+            "case \"$f\" in \"$1\"/*) k=s ;; *) k=u ;; esac; " +
+            "printf '\\n===THEME:%s:%s===\\n' \"$k\" \"$(basename \"$f\" .json)\"; cat \"$f\"; done",
+            "sh", root.themesDir, root.userThemesDir]
+
+        property Lib.QueuedProcess listProc: Lib.QueuedProcess {
             stdout: StdioCollector {
                 onStreamFinished: {
                     let map = {};
@@ -246,7 +248,7 @@ QtObject {
         // Writes <user themes>/<slug>.json, re-scans the list, then applies it.
         property FileView saveView: FileView {
             atomicWrites: true
-            onSaved: { internal.listProc.running = true; root.apply(internal.pendingApplySlug); }
+            onSaved: { root.refresh(); root.apply(internal.pendingApplySlug); }
             onSaveFailed: error => console.warn("Theme: save failed:", error)
         }
 

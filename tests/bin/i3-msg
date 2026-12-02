@@ -25,6 +25,10 @@ if [ -d "$fake" ]; then
             exec sleep 600 ;;
         *" -t get_workspaces "*|*" -t get_outputs "*) echo "$*" >> "$fake/queries"; echo '[]'; exit 0 ;;
         *" -t get_tree "*) echo "$*" >> "$fake/queries"; echo '{"id":1,"type":"root","window":null,"nodes":[],"floating_nodes":[]}'; exit 0 ;;
+        *" -t get_config "*)
+            [ -f "$fake/modules/keys.config" ] || exit 1
+            printf '{"included_configs":[{"path":"%s/config"},{"path":"%s/modules/keys.config"}]}\n' "$fake" "$fake"
+            exit 0 ;;
     esac
 fi
 case " $* " in

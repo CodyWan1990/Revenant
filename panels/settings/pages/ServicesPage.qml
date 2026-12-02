@@ -46,8 +46,16 @@ SettingsUi.SettingsPage {
     property string formScope: "user"
     property bool customArgs: false
     property bool startNow: true
-    property string programPath: ""
+    property var program: ({})
+    readonly property string programPath: program.which ?? ""
     property bool programChecked: false
+    onFormScopeChanged: checkProgramAgain()
+
+    function checkProgramAgain() {
+        program = {};
+        programChecked = false;
+        probeDelay.restart();
+    }
 
     /// Only your own actions make the page busy; the background refresh
     /// runs separately, so a click never lands on a disabled button.
@@ -154,7 +162,7 @@ SettingsUi.SettingsPage {
             if (operation === "create") {
                 programField.text = "";
                 argsField.text = "";
-                root.programPath = "";
+                root.program = {};
                 root.programChecked = false;
                 root.formOpen = false;
             }
@@ -170,15 +178,24 @@ SettingsUi.SettingsPage {
     Lib.JsonScript {
         id: probe
         script: "system/services.py"
-        onSucceeded: result => { root.programPath = result.which ?? ""; root.programChecked = true; }
+        property string requestedScope: ""
+        property string requestedName: ""
+        onSucceeded: result => {
+            if (requestedScope !== root.formScope || requestedName !== programField.text.trim()) return;
+            root.program = result;
+            root.programChecked = true;
+        }
     }
     Timer {
         id: probeDelay
         interval: 300
         onTriggered: {
             const name = programField.text.trim();
-            if (name === "") { root.programPath = ""; root.programChecked = false; return; }
-            if (!probe.run("which", [name])) restart();
+            if (name === "") { root.program = {}; root.programChecked = false; return; }
+            if (probe.run("which", [name, root.formScope])) {
+                probe.requestedScope = root.formScope;
+                probe.requestedName = name;
+            } else restart();
         }
     }
 
@@ -284,7 +301,7 @@ SettingsUi.SettingsPage {
                     id: programField
                     width: parent.width
                     placeholder: "The command you'd type in a terminal, e.g. syncthing"
-                    onLiveEdited: { root.programChecked = false; probeDelay.restart(); }
+                    onLiveEdited: root.checkProgramAgain()
                 }
             }
             Components.StatusLine {
@@ -294,6 +311,7 @@ SettingsUi.SettingsPage {
                 kind: !root.programChecked ? "loading" : root.programPath ? "ok" : "error"
                 text: !root.programChecked ? "Checking…"
                     : root.programPath ? "Found " + root.programPath
+                    : root.formScope === "system" ? "No trusted system executable found for \"" + programField.text.trim() + "\"."
                     : "There's no program called \"" + programField.text.trim() + "\". Check the spelling, or install it first."
             }
 
@@ -341,6 +359,7 @@ SettingsUi.SettingsPage {
                 visible: root.programPath !== ""
                 color: Services.Colors.foreground
                 text: "It will run " + root.programPath + (root.customArgs && argsField.text.trim() ? " " + argsField.text.trim() : "")
+                    + (root.program.resolved ? " (resolved executable: " + root.program.resolved + ")" : "")
                     + " " + (root.formScope === "user" ? "whenever you log in" : "whenever the computer starts")
                     + (root.startNow ? ", starting now" : "") + "."
             }

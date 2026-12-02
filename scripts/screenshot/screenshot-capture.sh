@@ -11,9 +11,30 @@
 # screenshot-deliver.sh after the selection.
 set -uo pipefail
 
-# The shell's directory: the nearest one up from here holding shell.qml.
-shell_root() { local d; d=$(cd "$(dirname "$(readlink -f "$0")")" && pwd); while [[ ! -e $d/shell.qml && $d != / ]]; do d=$(dirname "$d"); done; printf '%s\n' "$d"; }
-shell=$(basename "$(shell_root)")   # the config name, e.g. revenant
+# Keep the launch path's symlink spelling: Quickshell IPC matches it literally.
+shell_root() {
+    local d
+    d=$(CDPATH= cd -L -- "$(dirname -- "$1")" && pwd -L) || return 1
+    [[ $d == */scripts/screenshot ]] || return 1
+    printf '%s\n' "${d%/scripts/screenshot}"
+}
+# Preserve directory aliases, but also support standalone links to the helper.
+root=$(shell_root "$0" || shell_root "$(readlink -f -- "$0")") || exit 1
+if (( $# >= 2 )); then
+    if [[ ! $2 =~ ^[1-9][0-9]*$ ]]; then
+        echo "Screenshot: invalid Quickshell process ID." >&2
+        exit 2
+    fi
+    selector=(--pid "$2")
+else
+    # Direct Print bindings use the exact entry path, never a named or ancestor config.
+    if [[ ! -f $root/shell.qml ]]; then
+        echo "Screenshot: no shell.qml at $root." >&2
+        exit 1
+    fi
+    selector=(--path "$root/shell.qml")
+fi
+shell=${root##*/}
 # Per-user and 0700, so captures aren't world-readable (Paths.runtimeDir).
 run="${XDG_RUNTIME_DIR:-/tmp/$shell-$USER}"
 [[ -d $run ]] || mkdir -p -m 700 "$run" || exit 1
@@ -121,7 +142,8 @@ case $mode in
     screen) preset=$(mouse_monitor) ;;
 esac
 
-qs -c "$shell" ipc call shell screenshotSelect "$img" "$windows" "$preset" >/dev/null || {
+env -u QS_CONFIG_PATH -u QS_CONFIG_NAME -u QS_MANIFEST qs ipc "${selector[@]}" \
+    call shell screenshotSelect "$img" "$windows" "$preset" >/dev/null || {
     rm -f -- "$img"
     notify-send -u critical Screenshot "The $shell shell isn't running."
     exit 1

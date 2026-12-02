@@ -140,10 +140,10 @@ ShellRoot {
         function onThemeSettings() { settingsWindow.openPage("theme"); }
         function onThemePicker() { themePicker.toggle(); }
         function onSettings() { settingsWindow.toggle(); }
-        function onSettingsPage(id) { settingsWindow.openPage(id); }
+        function onSettingsPage(id) { settingsWindow.openPage(id, true); }
         // Capture first, then the selector opens over IPC (screenshotSelect).
         function onScreenshot() {
-            Quickshell.execDetached(["bash", Services.Paths.script("screenshot/screenshot-capture.sh"), "region"]);
+            Quickshell.execDetached(["bash", Services.Paths.script("screenshot/screenshot-capture.sh"), "region", String(Quickshell.processId)]);
         }
         // It lists the WM's windows and focuses the one picked.
         function onWindowswitcher() {

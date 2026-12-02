@@ -9,7 +9,6 @@ SettingsUi.SettingsPage {
     id: root
     anchors.fill: parent
     horizontalPadding: 24
-    signal keybindsRequested()
 
     property var handlers: ({})
     property string updateMessage: ""
@@ -128,7 +127,7 @@ SettingsUi.SettingsPage {
                 anchors.verticalCenter: checkAgain.verticalCenter
                 visible: Services.Wm.has("i3Config")
                 text: "Keyboard shortcuts for these apps"
-                onClicked: root.keybindsRequested()
+                pageId: "keybinds_default_apps"
             }
         }
 

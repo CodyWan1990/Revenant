@@ -126,7 +126,7 @@ QtObject {
     /// null for an unknown or hidden page (SettingsWindow then shows the first one).
     function pageById(id) { return pages.find(p => p.id === id) ?? null; }
 
-    /// Old page ids that are now a part of another page: { page, section,
+    /// Ids that point to part of a page: { page, section,
     /// keywords }. SettingsWindow.openPage() follows them and sets the page's
     /// `section`; a search that finds the page only through an alias's
     /// keywords opens it at that part. On the theme page a section is a tab
@@ -144,7 +144,9 @@ QtObject {
         wifi: { page: "network", section: "wifi", keywords: ["wi-fi", "wifi", "wireless", "networks nearby"] },
         network_details: { page: "network", section: "details",
                            keywords: ["connection details", "details", "troubleshooting", "ip address", "dns"] },
-        connections: { page: "network", section: "saved", keywords: ["saved networks", "vpn", "connections"] }
+        connections: { page: "network", section: "saved", keywords: ["saved networks", "vpn", "connections"] },
+        keybinds_default_apps: { page: "keybinds", section: "Default Apps",
+                                 keywords: ["default app shortcuts"], clearSearchOnAction: true }
     })
 
     /// How the sidebar search finds `page` for `query` (trimmed, lower case):

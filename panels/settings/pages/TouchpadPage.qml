@@ -19,8 +19,7 @@ SettingsUi.SettingsPage {
         if (pageShown) touchpad.setOption(key, checked);
     }
 
-    // The Loader sets pageShown after construction, including while closed.
-    Component.onCompleted: Qt.callLater(root.refresh)
+    Component.onCompleted: refresh()
     onPageShownChanged: refresh()
 
     Components.Card {

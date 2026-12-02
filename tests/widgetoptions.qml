@@ -1,6 +1,7 @@
 //@ pragma UseQApplication
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import "services" as Services
 import "components/widgeteditor" as WidgetEditorUi
 import "components/bar" as BarUi
@@ -24,7 +25,7 @@ import "components/settings/BarLayout.js" as BarLayout
 /// edit), WidgetActions' second quick click (QtTest, skipped without it),
 /// and the inert preview (the real widget on a preview bar, sample data,
 /// nothing run).
-/// Nothing is saved: the editor only emits patches.
+/// The persistence cases apply editor patches to scratch Settings.
 /// Real key events through the Settings window: tests/widgeteditorkeys.qml.
 /// Run with scripts/dev/run-qs-tests.sh.
 ShellRoot {
@@ -116,7 +117,19 @@ ShellRoot {
     Component {
         id: editorComponent
         WidgetEditorUi.WidgetEditor {
-            onWidgetPatched: patch => root.patches.push(patch)
+            onBackRequested: {
+                loader.active = false;
+                root.page = null;
+                root.diskId = "";
+            }
+            onWidgetPatched: patch => {
+                root.patches.push(patch);
+                if (root.diskId !== "") {
+                    const settings = Services.Settings;
+                    settings.setBarValues("", BarLayout.update(settings.sharedBar, ["left"], root.diskId, patch));
+                    root.openDisk(root.diskId);
+                }
+            }
             onSpacerOptionEdited: (key, value, applyToAll) => {
                 root.patches.push({ [key]: value });
                 root.spacerCalls.push([key, value, applyToAll]);
@@ -378,6 +391,24 @@ ShellRoot {
         check(reach, "every visible row's controls are stops, on every type");
         check(keysSame, "every row saves the keys the old editor saved");
         check(resets, "every row's reset clears all its keys");
+
+        for (const type of ["workspaces", "visualizer", "runningApps"]) {
+            open({ type, iconSet: "none", surface: "polybar" });
+            const visibleRows = shells().filter(s => s.visible).map(s => s.spec.key);
+            check(!visibleRows.includes("iconSet") && ["surface", "style", "color"].every(k => visibleRows.includes(k)),
+                type + " hides only the shared Icon row");
+            patches = [];
+            walk(page.contentItem, i => i.visible && i.text === "Match the bar again", [])[0]?.clicked();
+            check(patches.length === 1 && patches[0].surface === "inherit" && !("iconSet" in patches[0]),
+                type + " Match the bar again leaves the saved icon choice alone");
+            open({ type, iconSet: "none" });
+            check(!page.anyChanged, type + " does not offer Reset all for an unused icon choice alone");
+            check(!walk(page.contentItem, i => i.visible && i.text === "Match the bar again", []).length,
+                type + " does not offer Match the bar again for an unused icon choice alone");
+            patches = [];
+            page.resetAll();
+            check(patches.length === 1 && !("iconSet" in patches[0]), type + " Reset all leaves the saved icon choice alone");
+        }
 
         // ↺ is a stop while the row is changed, and Enter on it resets.
         open({ type: "audio", scrollStep: 9 });
@@ -668,8 +699,183 @@ ShellRoot {
         const fields = walk(page.contentItem, i => i.placeholder === "a command" && i.visible, []);
         check(fields.length === 1 && fields[0].text === "notify-send x" && preview().describe("left") === "Left click \u2192 Run notify-send x",
             "Custom's older click command shows as Left click's command (" + fields.map(f => f.text) + ")");
-        root.finish();
+        formatWarningCases();
+        diskSteps.start();
     }
+
+    function formatWarningCases() {
+        const format = "{rx}[{unknownReading}]";
+        open({ type: "network", format });
+        const row = shells().find(i => i.spec.key === "format");
+        const example = walk(row, i => typeof i.text === "string" && i.text.startsWith("\u2192 "), [])[0];
+        const warning = walk(row, i => i.kind === "warn" && i.text.includes("{unknownReading}"), [])[0];
+        check(example?.text === "\u2192 " + OptionSpec.exampleFor(row.spec, format) && example.text.endsWith("[]"),
+            "the built-in format row example omits the unknown token");
+        check(preview().item?.text === Services.SystemStats.netRx + "[]", "the real Network widget omits the unknown token too");
+        check(warning?.visible && warning.text.includes("omitted"), "the built-in format warning says the unknown token is omitted");
+
+        const catalog = Services.WidgetCatalog;
+        const previous = catalog.userEntries;
+        // One discovered manifest, with no permission to load its QML in the preview.
+        catalog.userEntries = previous.concat([{
+            type: "user:format-test", name: "Format test", path: Services.Paths.configDir + "/widgets/format-test/Widget.qml",
+            options: [{ key: "format", label: "Format", type: "format", tokens: [{ token: "rx", sample: "sample" }] }]
+        }]);
+        open({ type: "user:format-test", format });
+        const userRow = shells().find(i => i.spec.key === "format");
+        const userWarning = walk(userRow, i => i.kind === "warn" && i.text.includes("{unknownReading}"), [])[0];
+        check(userWarning?.visible && !userWarning.text.includes("omitted") && !userWarning.text.includes("shown as written"),
+            "a custom format row warns without promising how a user widget renders unknown tokens");
+        open({ type: "network" });
+        catalog.userEntries = previous;
+    }
+
+    property string diskId: ""
+    readonly property string diskSeed: `{"bar":{"left":[
+        {"id":"legacy","type":"diskUsage","path":"/home","format":"{used}"},
+        {"id":"modern","type":"diskUsage","mounts":["/home"],"format":"{used}"},
+        {"id":"both","type":"diskUsage","mounts":["/var"],"path":"/home"},
+        {"id":"toggled","type":"diskUsage","mounts":["/var"],"path":"/home"},
+        {"id":"undone","type":"diskUsage","mounts":["/var"],"path":"/home"},
+        {"id":"empty","type":"diskUsage","mounts":[],"path":"/home"},
+        {"id":"fallback","type":"diskUsage","path":""},
+        {"id":"default","type":"diskUsage"},
+        {"id":"other","type":"clock","timeFormat":"HH:mm"},
+        {"id":"fixed-glyphs","type":"workspaces","iconSet":"none"}
+    ]}}`
+    FileView {
+        id: diskFile
+        path: Services.Paths.settingsPath
+        blockWrites: true
+        printErrors: false
+    }
+    function readDiskSettings() {
+        diskFile.reload();
+        diskFile.waitForJob();
+        return diskFile.text();
+    }
+    function openDisk(id) {
+        if (!page) {
+            loader.active = true;
+            page = loader.item;
+        }
+        diskId = id;
+        page.loc = BarLayout.locate(Services.Settings.sharedBar, ["left"], id);
+    }
+    function diskRow(key) { return shells().find(s => s.spec.key === key); }
+    function checkedDrives() {
+        return walk(diskRow("mounts"), i => i.modelData?.value !== undefined && i.checked === true, [])
+            .map(i => i.modelData.value);
+    }
+    Timer {
+        id: diskSteps
+        interval: 100
+        repeat: true
+        property int step: 0
+        property int ticks: 0
+        property var originalBoth
+
+        onTriggered: {
+            if (++ticks > 50) {
+                stop();
+                root.check(false, "Disks fixture did not reach step " + step);
+                root.finish();
+                return;
+            }
+            if (step === 0) {
+                // Let the initial df finish before replacing its readings with fixture data.
+                if (!Services.Settings.ready || !Services.Disks.ready) return;
+                console.warn("— legacy Disks in the editor and on disk");
+                Services.Disks.poll.running = false;
+                Services.Disks.mounts = ["/", "/home", "/var"].map(target => ({
+                    target, name: target, size: 100, used: 20, avail: 80, percent: 20, fstype: "fixture", source: "fixture"
+                }));
+                diskFile.setText(root.diskSeed);
+                Services.Settings.internal.fileView.reload();
+            } else if (step === 1) {
+                if (!Services.Settings.barLeft.some(w => w.id === "legacy")) return;
+                root.patches = [];
+                for (const [id, want] of [["legacy", ["/home"]], ["modern", ["/home"]], ["both", ["/var"]],
+                                          ["empty", []], ["fallback", ["/"]], ["default", ["/"]]]) {
+                    root.openDisk(id);
+                    root.check(root.eq(root.checkedDrives(), want), id + " Disks checks " + JSON.stringify(want));
+                }
+                root.openDisk("legacy");
+            } else if (step === 2) {
+                root.diskHeader().back();
+                ticks = 0;
+            } else if (step === 3) {
+                if (ticks < 8) return;  // Wait past Settings' save debounce after closing.
+                root.check(root.readDiskSettings() === root.diskSeed && root.patches.length === 0,
+                           "opening and closing Disks leaves the settled settings bytes unchanged");
+                for (const id of ["legacy", "modern", "empty"]) {
+                    root.openDisk(id);
+                    const parts = root.walk(root.diskRow("shown"), i => i.focusedPart !== undefined, [])[0];
+                    parts.focusIndex = parts.ordered.findIndex(p => p.key === "showFree");
+                    parts.keyActivate();
+                }
+                root.openDisk("fixed-glyphs");
+                root.diskHeader().resetAll();
+                root.diskRow("color").valueEdited("cyan");
+                root.openDisk("toggled");
+                root.diskRow("mounts").activateAt(0);
+                root.check(root.eq(root.checkedDrives(), ["/", "/var"]) && root.page.widget.path === undefined,
+                           "editing Drives keeps the modern choice and removes the stale path");
+                // Exercise Reset all and raw Undo on both keys via the header.
+                root.openDisk("undone");
+                originalBoth = root.page.widget;
+                const header = root.diskHeader();
+                header.resetAll();
+                root.check(root.eq(root.checkedDrives(), ["/"]) && root.page.widget.path === undefined
+                           && root.page.widget.mounts === undefined, "Reset all clears both mount keys");
+                header.undo();
+                root.check(root.eq(root.page.widget, originalBoth) && root.eq(root.checkedDrives(), ["/var"]),
+                           "Undo restores both raw mount keys and the modern selection");
+                root.openDisk("both");
+                const drives = root.diskRow("mounts");
+                drives.activateAt(drives.controlStops);
+                root.check(root.page.widget.path === undefined && root.page.widget.mounts === undefined
+                           && root.eq(root.checkedDrives(), ["/"]), "Drives reset clears both keys and selects only root");
+            } else if (step === 4) {
+                const text = root.readDiskSettings();
+                if (!text || text === root.diskSeed) return;
+                const config = JSON.parse(text);
+                const saved = config.bar.left;
+                const legacy = saved.find(w => w.id === "legacy");
+                const modern = saved.find(w => w.id === "modern");
+                const empty = saved.find(w => w.id === "empty");
+                const both = saved.find(w => w.id === "both");
+                const toggled = saved.find(w => w.id === "toggled");
+                root.check(legacy.showFree === true && modern.showFree === true && root.eq(legacy.mounts, ["/home"])
+                           && root.eq(legacy.mounts, modern.mounts) && !("path" in legacy) && legacy.format === "{used}",
+                           "unrelated edit saves the same modern selection for legacy and modern records");
+                root.check(empty.showFree === true && root.eq(empty.mounts, []), "an unrelated edit preserves explicit empty mounts");
+                root.check(root.eq(toggled.mounts, ["/", "/var"]) && !("path" in toggled), "Drives edit drops the stale key on disk");
+                root.check(!("path" in both) && !("mounts" in both), "Drives reset leaves neither raw key on disk");
+                root.check(root.eq(saved.find(w => w.id === "undone"), originalBoth), "Undo saves the exact original widget keys and values");
+                root.check(saved.find(w => w.id === "other").timeFormat === "HH:mm", "another widget's options are untouched");
+                const fixedGlyphs = saved.find(w => w.id === "fixed-glyphs");
+                root.check(fixedGlyphs.iconSet === "none" && fixedGlyphs.color === "cyan",
+                    "resetting and editing Workspaces saves the new colour without rewriting its unused icon choice");
+                // Change the section so Settings reloads it from disk rather than reusing its in-memory array.
+                saved.push({ id: "reloaded", type: "clock" });
+                diskFile.setText(JSON.stringify(config));
+            } else {
+                if (!Services.Settings.barLeft.some(w => w.id === "reloaded")) return;
+                root.openDisk("legacy");
+                root.check(root.eq(root.checkedDrives(), ["/home"]) && !("path" in root.page.widget)
+                           && root.diskRow("shown").value.showFree === true, "reloading saved settings retains the migrated selection and edit");
+                root.openDisk("fixed-glyphs");
+                root.check(root.page.widget.iconSet === "none" && root.diskRow("color").value === "cyan"
+                           && !root.diskRow("iconSet").visible, "reloading Workspaces retains the colour and still hides the saved icon choice");
+                stop();
+                root.finish();
+            }
+            step++;
+        }
+    }
+
+    function diskHeader() { return walk(page.contentItem, i => i.resetAll !== undefined && i.undo !== undefined, [])[0]; }
 
     function finish() {
         console.warn(failures === 0 ? "RESULT: all widget-options tests passed"

@@ -178,7 +178,8 @@ Column {
             textFormat: Text.RichText   // Icons.markup output, escaped sample
             text: {
                 const key = Services.WidgetCatalog.icon(root.type);
-                const icon = key ? Services.Icons.markup(key, root.widget?.iconSet ?? "auto",
+                const iconSet = Services.WidgetCatalog.look(root.type).icon ? root.widget?.iconSet ?? "auto" : "auto";
+                const icon = key ? Services.Icons.markup(key, iconSet,
                     Services.Colors.byKey(root.widget?.color, Services.Colors.foreground)) : "";
                 const sample = Services.WidgetCatalog.previewSample(root.type)
                     ?? (icon ? "" : Services.WidgetCatalog.name(root.type));

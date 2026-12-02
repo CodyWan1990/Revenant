@@ -56,8 +56,10 @@ ShellRoot {
             check(T.searchHit(fonts, "text size")?.alias === "", "and a page keyword");
             check(T.searchHit(fonts, "cursor")?.alias === "desktop_appearance", "a part's keyword names that part");
             check(T.searchHit(fonts, "zzz") === null, "no match is null");
-            check(Object.keys(T.aliases).every(id => T.pageById(T.aliases[id].page) !== null
-                  && (T.aliases[id].keywords ?? []).length > 0), "every alias points at a page and has keywords");
+            const pageIds = T.structure.reduce((ids, entry) => ids.concat(
+                (entry.children ?? (entry.source ? [entry] : [])).map(page => page.id)), []);
+            check(Object.keys(T.aliases).every(id => pageIds.includes(T.aliases[id].page)
+                  && (T.aliases[id].keywords ?? []).length > 0), "every alias points at a registered page and has keywords");
             win.open();
             break;
         }

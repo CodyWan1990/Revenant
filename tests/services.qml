@@ -12,6 +12,7 @@ ShellRoot {
     id: root
     property int failures: 0
     property int ticks: 0
+    property int phase: 0
     function check(cond, what) {
         if (!cond) { console.warn("FAIL: " + what); failures++; }
         else console.warn("  ok: " + what);
@@ -124,7 +125,11 @@ ShellRoot {
 
         check(page.friendlyError("Interactive authentication required.").startsWith("Nothing changed"),
               "a cancelled password prompt reads as \"nothing changed\"");
-        finish();
+        page.formOpen = true;
+        const field = findAll(page, item => item.placeholder?.startsWith("The command you'd type"), [])[0];
+        field.text = "xrandr";
+        field.liveEdited(field.text);
+        phase = 1;
     }
 
     Timer {
@@ -134,8 +139,20 @@ ShellRoot {
         running: true
         onTriggered: {
             if (++root.ticks > 400) { root.finish("RESULT: services tests FAILED — the list never loaded"); return; }
-            if (page.userServices.length + page.systemServices.length === 0) return;
-            try { root.run(); }
+            try {
+                if (root.phase === 0) {
+                    if (page.userServices.length + page.systemServices.length > 0) root.run();
+                } else if (root.phase === 1 && page.programChecked) {
+                    root.check(page.programPath.endsWith("/tests/bin/xrandr"), "user scope previews the PATH entry");
+                    page.formScope = "system";
+                    root.check(!page.programChecked && !page.programPath, "changing scope clears the stale preview");
+                    if (page.programChecked) { root.finish(); return; }
+                    root.phase = 2;
+                } else if (root.phase === 2 && page.programChecked) {
+                    root.check(!page.programPath.endsWith("/tests/bin/xrandr"), "system scope does not preview the desktop PATH entry");
+                    root.finish();
+                }
+            }
             catch (error) { root.finish("RESULT: services tests FAILED with " + error); }
         }
     }

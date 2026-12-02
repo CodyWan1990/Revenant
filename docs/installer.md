@@ -33,8 +33,12 @@ A `0` does not mean every optional step ran. Some safety checks on optional inte
 - On Fedora, if the normal package stage leaves Quickshell below 0.3 or missing, the installer offers the third-party [`errornointernet/quickshell` COPR](https://copr.fedorainfracloud.org/coprs/errornointernet/quickshell/). Separate interactive approval is required even with `--yes`. If approved, setup installs the DNF COPR plugin if needed, enables the repository if necessary, then requests installation or upgrade of Quickshell. The repository remains enabled for updates. On Debian trixie, [Backports](#debian-13-backports) has its own approval flow.
 - An Arch package transaction uses `pacman -Syu`, a repository sync and **full system upgrade**, not just a Revenant dependency install. If that's not what you want, decline or use `--no-packages` and provide the dependencies yourself.
 - On Debian, Ubuntu, Arch and Fedora, fresh setup can offer to install LightDM and its distro's GTK greeter, or finish configuring an existing LightDM installation. This separate approval also authorizes enabling `lightdm.service` and setting `graphical.target` after i3 validation and runtime checks. The installer leaves other display managers alone and does not explicitly start LightDM or reboot; package scripts can make service changes. Select i3 at the next graphical login. Enable Bluetooth or NetworkManager manually only if wanted; don't enable a second network manager.
-- If `xwallpaper` is missing after packages, the installer can build an approved, checksum-verified upstream release in scratch and install the compiled executable to `/usr/local/bin/xwallpaper`. Fedora's bundle includes its build tools and development libraries.
-- The optional clipmenu 7 build (text history) needs Git, make and a C toolchain with X11 dependencies. Its install step runs upstream install rules with `sudo`. Neither source builds nor system package changes are rolled back by restoring a Revenant backup; undo them separately.
+
+### Optional Clipmenu and xwallpaper builds
+
+If `clipmenud` is missing or found as an older script, fresh setup can build Clipmenu 7 from upstream commit `0216a931f3233588835408678505d44a6b12716a` and checks the checked-out revision before building. If `xwallpaper` is missing after the package stage, setup can download upstream `0.7.6` and verifies its SHA-256 before unpacking. Both need network access. The installer previews the exact missing build-package transaction (or says none is needed) before asking for each build's separate approval, even with `--yes`. Build tools and development libraries are not bundled with the Fedora runtime packages. On Arch, an approved prerequisite transaction also syncs repositories and upgrades the entire system. Declining a build skips its prerequisite installation and download; if the prerequisite transaction fails, that build does not download its source.
+
+The installer builds and stages both tools as the ordinary user in private scratch space. It verifies the complete stage against a fixed allowlist and snapshots the file bytes before any privileged copy. Only those bytes are passed to the privileged file copies; upstream build and install rules never run as root. The destinations under `/usr/local` are Clipmenu's six binaries (`clipctl`, `clipdel`, `clipdelmenu`, `clipmenu`, `clipmenud`, `clipserve`), their section 1 man pages, `share/man/man5/clipmenu.conf.5`, and `lib/systemd/user/clipmenud.service`; xwallpaper publishes only `bin/xwallpaper`. Before writing any artifact for a build, the publisher checks that every destination parent directory is root-owned, is not writable by group or others, and is not a symlink. It can create missing directories during these checks, so a failed check can leave directories behind without publishing any files. An existing symlink at the named file is replaced, not followed. Each file replacement is atomic, but publication is not a single transaction: if a later write fails, earlier files may already be in place. To undo, inspect those destinations, remove only files installed by this run, and restore any replaced files from your own backups. Review package changes separately in your package manager; restoring a Revenant backup undoes neither.
 
 ### GTK3 palette switching
 
@@ -58,6 +62,11 @@ If a new source is needed, the installer previews the permanent file `/etc/apt/s
 
 After approval, the installer refreshes APT indexes (not a system upgrade) and explicitly requests only `quickshell/trixie-backports`. APT may also select necessary backported dependencies. For example, an isolated Debian 13 `amd64` APT index simulation selected backported `libcpptrace1` and kept `pipewire-pulse` on stable. The remaining package bundle uses normal APT policy and its usual approval; approving the new source does not approve that bundle.
 
+- **Refresh succeeds, targeted install fails:** setup reports an error but still offers the separately approved normal bundle, without Quickshell or a Backports target suite in that request.
+- **Refresh fails:** both the Backports refresh and the standalone refresh treat any APT index error as failure. No subsequent package installations are attempted in that run, including the normal bundle, build prerequisites, GTK3 packages and the Kitty fallback. Fix the refresh error before retrying. This does not undo earlier changes.
+
+Quickshell readiness is checked separately with `qs --version`: a failed transaction does not make an already detected 0.3+ runtime unusable, and successful package actions alone do not establish readiness.
+
 A source created by the installer stays enabled even if the refresh or install fails. To undo the opt-in, remove only that installer-created source with administrator privileges and refresh the configured APT indexes. This does not uninstall or downgrade anything; review APT's transaction history before undoing package changes separately. Restoring a Revenant backup does neither. See [Debian Backports instructions](https://backports.debian.org/Instructions/) for manual source management.
 
 ## i3 and login integration
@@ -67,6 +76,8 @@ With `--fresh`, a missing or empty i3 directory can get the [starter](../i3/star
 `./install.sh --i3-starter --dry-run` previews the starter and possible Kitty offer; `./install.sh --i3-starter` applies approved changes. Use the same source checkout and XDG paths, with a usable installed shell and `i3` available for validation. An existing nonempty, different i3 tree is replaced only with the typed confirmation; the whole previous tree is retained. With `--fresh --i3-starter`, that choice applies within the larger fresh workflow. The installer checks the staged config with `i3 -C` before publication and doesn't reload i3; use the next login. Restore the [retained backup](#updates-and-rollback) to undo.
 
 Fresh setup can add only the missing `QS_ICON_THEME` and `QT_QPA_PLATFORMTHEME` defaults to a login file chosen by probing local session scripts (`~/.xsessionrc`, `~/.xprofile` or `~/.profile`). It checks all three for existing assignments, does not source them, and syntax-checks the staged result. Changes take effect at the next login if the session sources that file. Undo by removing just the marked block or restoring the backup if there are no later edits to keep.
+
+The starter runs XDG login items after waiting briefly for the tray. It uses `dex` if available, otherwise `dex-autostart` (Fedora's package is `dex-autostart`), and skips the startup line if neither is found. **Settings → Autostart** detects either executable and uses the same preference for running a login item on demand. This fallback ships in the starter; it does not rewrite a startup line in an existing i3 config. If your existing line names an executable your distro doesn't provide, adapt that line using the [starter](../i3/starter/config) as a reference, validate the edit before login, and restore your original line to undo it.
 
 ### Terminal and first-login readiness
 
@@ -85,9 +96,11 @@ Validation makes no config changes. To undo your edit, remove the new line or re
 Read the summary for i3, terminal and GTK3 results and next steps. It also flags missing optional tools:
 
 - **Clipboard text history:** If `clipmenud` is missing or the one on `PATH` is a script, follow the [clipmenu v7 build instructions](https://github.com/cdown/clipmenu) and make sure its `clipmenud` starts at the next X11 login. The starter and guided append include an autostart entry; check your own config if neither was installed.
-- **Wallpaper:** If `xwallpaper` is missing, setting and restoring wallpaper needs it. Use the printed distro package advice or the [upstream releases](https://github.com/stoeckmann/xwallpaper/releases); see [build prerequisites and rollback](#packages-and-system-changes).
+- **Wallpaper:** If `xwallpaper` is missing, setting and restoring wallpaper needs it. Use the printed distro package advice or the [upstream releases](https://github.com/stoeckmann/xwallpaper/releases); see [build prerequisites and rollback](#optional-clipmenu-and-xwallpaper-builds).
 
-Fresh apply checks `qs --version` for 0.3 or later; it can still publish the shell copy if that check fails, but reports it as not ready to run. Validation checks the i3 config, not whether Xorg or a login manager can start it, whether the login environment resolves the same terminal, or whether themes apply. Preview defers validation; apply does not log in, reload i3, or run theme hooks.
+Fresh apply checks `qs --version` for 0.3 or later; it can still publish the shell copy if that check fails, but reports it as not ready to run. Fresh package planning checks for Xorg and `startx` independently and adds their distro packages separately if missing. For login readiness, Xorg is required either way; `startx` is required only for the TTY route, not when a graphical login manager is detected. If a required component is missing, the summary lists what to install (an Arch install also upgrades the system) rather than telling you to run `startx`. Once prerequisites are detected, follow the summary for graphical login or TTY setup. For a TTY login using `startx`, back up any existing `~/.xinitrc` before configuring it to end with `exec i3`; undo by restoring your original file or removing the file if you created it just for i3.
+
+Preview defers validation; apply checks the config and detects prerequisites but does not log in, reload i3, or run theme hooks. Batch 2 verification used package-manager fixtures, restricted-`PATH` autostart tests with fake executables, real `i3 -C` validation, upstream builds in scratch, and an unprivileged copy check. It did not perform real package installs, privileged publication or a first login.
 
 ### Add Custom Apps to an existing starter
 
@@ -112,7 +125,21 @@ This creates only the comment-only module, without clobbering an existing file. 
 
 The default mode compares the installed inventory against the chosen source checkout's working tree, not a remote or just its last commit. Review local changes and nonignored additions in that checkout before installing from it. There is no `git pull`. An absent or empty target is not installed in default mode. The installer doesn't touch i3, login files, packages, themes, personal settings or state in this mode.
 
-For a changed managed copy, stop the **specific** Quickshell instance whose config resolves into the printed target. If it runs in a terminal, stop it there; if a service supervises it, stop that specific service so it doesn't relaunch during the update. Check the config path and PID in the Quickshell instance list before stopping a detached process. Don't kill every `qs` process: unrelated shells may be active. The installer blocks if the copy is running or it can't prove it is offline; it does not stop anything and can't prevent an external relaunch. After a successful update, start Revenant yourself or log in to the configured i3 session. Don't start a second instance.
+For a changed managed copy, [stop the instance using the printed target](#stop-or-restart-one-instance) before applying the update. The installer blocks if the copy is running or it can't prove it is offline. It does not stop anything and can't prevent an external relaunch. After a successful update, start Revenant yourself or log in to the configured i3 session.
+
+### Stop or restart one instance
+
+Work from the same X11 login, with Quickshell on `PATH` and the same runtime environment used to launch the shell. If Revenant is running in a terminal, stop it with Ctrl+C there. If a service supervises it, stop that specific service so it doesn't relaunch during the update. For a detached instance, list instances on this display:
+
+```sh
+qs list --all
+```
+
+The list does not stop anything or edit the shell config; Quickshell can initialize its runtime registry if absent. Find the instance whose config path resolves to your target. Use the full instance ID from that row with the `--id` option of `qs kill`. If you can't identify a unique target, stop here rather than guessing. List again to confirm it stopped. Do not stop unrelated instances.
+
+To bring back a normally installed instance, run `qs -c revenant` in the X11 session, or start its original service if supervised. For a checkout launched with `-p`, use its original absolute config path instead; `-c revenant` might start a different copy. Starting runs normal session setup and brings back the bar, tray and notifications. To stop it again, use the same targeted procedure. Don't start a second copy.
+
+### Backups and recovery
 
 | Change | Retained original at default paths |
 |---|---|
@@ -154,7 +181,13 @@ exec --no-startup-id qs --path "/home/alex/.config/quickshell/revenant/shell.qml
 set $rev qs ipc --path "/home/alex/.config/quickshell/revenant/shell.qml" call shell
 ```
 
-Substitute your actual absolute path in both lines. Replace rather than add a second startup entry. The IPC bindings need the instance started from that file to be running. To undo, restore the original i3 lines and includes from your saved config; use named lookup again only if it resolves to the intended shell.
+Substitute your actual absolute path in both lines. Replace rather than add a second startup entry. Use the same selector for startup, bindings and any IPC calls you run by hand. Quickshell matches the path literally: if you launch through a symlinked shell directory, use that same alias rather than the resolved path.
+
+When Revenant launches the [screenshot](../scripts/screenshot/screenshot-capture.sh) or [upgrade](../scripts/system/sys-updates.sh) helper from QML, it passes `Quickshell.processId`. The `screenshotSelect` and `updatesRefresh` callbacks use that PID to target the originating instance, even if it was started from an alternate QML entry file. An explicit PID never falls back to another selector. If the originating instance exits during an upgrade, the helper can report that it could not refresh it without changing the upgrade's exit status.
+
+Without an explicit PID (for example, a Print binding that runs the screenshot helper directly), the helpers target the exact local `shell.qml` path, preserving any shell-directory symlink alias. They do not look up the shell by name or search parent directories.
+
+The IPC bindings need the instance started from that file to be running. To undo, restore the original i3 lines and includes from your saved config; use named lookup again only if it resolves to the intended shell.
 
 ## Uninstall
 

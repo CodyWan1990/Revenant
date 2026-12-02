@@ -32,6 +32,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
 
@@ -194,11 +195,17 @@ def cmd_run(argv):
             print(f"theme-hooks: {hook['id']} is not executable (chmod +x {hook['path']})", file=sys.stderr)
             continue
         try:
-            code = subprocess.run([hook["path"], name, *colours], env=env,
-                                  stdin=subprocess.DEVNULL, timeout=HOOK_TIMEOUT).returncode
-        except subprocess.TimeoutExpired:
-            print(f"theme-hooks: hook {hook['id']} timed out after {HOOK_TIMEOUT}s", file=sys.stderr)
-            continue
+            with subprocess.Popen([hook["path"], name, *colours], env=env,
+                                  stdin=subprocess.DEVNULL, start_new_session=True) as process:
+                try:
+                    code = process.wait(timeout=HOOK_TIMEOUT)
+                except subprocess.TimeoutExpired:
+                    print(f"theme-hooks: hook {hook['id']} timed out after {HOOK_TIMEOUT}s", file=sys.stderr)
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass  # the entire group already exited
+                    continue
         except OSError as error:
             print(f"theme-hooks: hook {hook['id']} could not start: {error}", file=sys.stderr)
             continue

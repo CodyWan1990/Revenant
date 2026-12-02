@@ -19,6 +19,10 @@ SettingsUi.SettingsPage {
     property var draft: []
     property double deadline: 0
     property int secondsRemaining: 0
+    property bool rollbackOnly: false
+    property bool rollbackFailed: false
+    property bool deadlineReconciled: false
+    onDeadlineChanged: deadlineReconciled = false
     readonly property bool awaitingConfirmation: deadline > 0
     readonly property bool confirmingMonitorLayout: awaitingConfirmation || (worker.running && worker.operation === "apply")
     property string outputName: ""
@@ -80,13 +84,17 @@ SettingsUi.SettingsPage {
 
     function updateCountdown() {
         secondsRemaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
-        if (!secondsRemaining && !worker.running) run("revert");
+        if (!secondsRemaining && !worker.running) {
+            // The watchdog may already have finished. Read the live state either way.
+            deadlineReconciled = true;
+            run("read");
+        }
     }
 
     Timer {
         interval: 250
         repeat: true
-        running: root.awaitingConfirmation
+        running: root.pageShown && root.awaitingConfirmation && !root.deadlineReconciled
         onTriggered: root.updateCountdown()
     }
 
@@ -94,11 +102,25 @@ SettingsUi.SettingsPage {
         id: worker
         script: "system/monitor-layout.py"
         fallbackError: "Could not read the monitor layout."
-        onFailed: message => {
+        onFailed: (message, operation) => {
+            const pendingDeadline = worker.lastResult?.deadline ?? 0;
+            if (pendingDeadline > 0) {
+                root.deadline = pendingDeadline;
+                root.rollbackOnly = worker.lastResult.rollbackOnly === true;
+            }
+            if (root.awaitingConfirmation) {
+                const failedRecovery = worker.lastResult?.rollbackFailed === true;
+                if (operation === "read" && failedRecovery) root.deadlineReconciled = true;
+                if (failedRecovery || operation === "revert" || (operation === "read" && root.deadlineReconciled))
+                    root.rollbackFailed = true;
+                root.secondsRemaining = Math.max(0, Math.ceil((root.deadline - Date.now()) / 1000));
+            }
             root.messageKind = "error";
             root.message = message;
         }
         onSucceeded: (result, operation) => {
+            root.rollbackFailed = false;
+            root.rollbackOnly = result.rollbackOnly === true;
             root.deadline = result.deadline ?? 0;
             if (root.awaitingConfirmation)
                 root.secondsRemaining = Math.max(0, Math.ceil((root.deadline - Date.now()) / 1000));
@@ -106,9 +128,11 @@ SettingsUi.SettingsPage {
             root.draft = result.outputs;
             if (!root.selected)
                 root.outputName = root.active[0]?.name ?? root.draft[0]?.name ?? "";
-            root.messageKind = root.draft.length ? "ok" : "warn";
+            root.messageKind = root.draft.length && result.status !== "fallback" && result.status !== "expired" ? "ok" : "warn";
             root.message = result.status === "kept" ? "Monitor layout kept for this session."
-                : result.status === "reverted" || result.status === "expired" ? "Previous layout restored."
+                : result.status === "reverted" ? "Previous layout restored where supported."
+                : result.status === "fallback" ? "Previous layout unavailable. Using a connected monitor instead."
+                : result.status === "expired" ? "No layout is waiting for confirmation. Showing the current layout."
                 : operation === "save" ? "Layout saved for future sessions."
                 : root.draft.length ? "" : "No connected monitors found.";
         }
@@ -132,7 +156,9 @@ SettingsUi.SettingsPage {
 
             Components.StyledText {
                 width: parent.width
-                text: "Does everything look right? If you do nothing, the old setup comes back in "
+                text: root.rollbackFailed ? "Could not restore the previous layout. Reconnect a monitor if needed, then retry."
+                    : root.rollbackOnly ? "The new layout cannot be kept. You can restore the previous layout now."
+                    : "Does everything look right? If you do nothing, the shell tries to restore the old setup in "
                     + root.secondsRemaining + (root.secondsRemaining === 1 ? " second." : " seconds.")
                 color: Services.Colors.background
                 font.family: Services.Ui.uiFont
@@ -149,11 +175,11 @@ SettingsUi.SettingsPage {
                     idleColor: Services.Colors.background
                     idleBorderColor: Services.Colors.background
                     hoverColor: Services.Colors.foreground
-                    enabled: !worker.running && root.secondsRemaining > 0
+                    enabled: !worker.running && !root.rollbackOnly && !root.rollbackFailed && root.secondsRemaining > 0
                     onClicked: root.run("keep")
                 }
                 Components.TextButton {
-                    text: "No, go back"
+                    text: root.rollbackFailed ? "Retry rollback" : root.rollbackOnly ? "Revert now" : "No, go back"
                     fontFamily: Services.Ui.uiFont
                     idleColor: Services.Colors.accent
                     idleTextColor: Services.Colors.background
@@ -171,7 +197,7 @@ SettingsUi.SettingsPage {
         width: root.rowWidth
         title: "Arrange your monitors"
         description: "Drag the boxes to match where your screens sit on your desk, and click one to change it below. "
-            + "Nothing changes until you press Apply — and if the picture goes wrong, it switches back by itself."
+            + "Nothing changes until you press Apply. If you don't confirm, the shell tries to switch back."
 
         Rectangle {
             id: map

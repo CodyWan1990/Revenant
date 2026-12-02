@@ -73,7 +73,7 @@ it offers. Read the file rather than guessing:
   - Invalid JSON is logged (`Settings: failed to parse JSON`) and the shell keeps its current values. The next change made from Settings then writes the whole file back from memory, so fix a broken file before touching the UI.
   - The shell saves 500 ms after a change made in Settings.
 - **Logs**: `qs -c revenant` in a terminal shows them live (`qs log` lags behind).
-- **Restart**: `pkill -x qs; setsid -f qs -c revenant`. Run only one shell at a time.
+- **Restart**: follow [Stop or restart one instance](docs/installer.md#stop-or-restart-one-instance) in the shell folder. If reading this guide's generated copy, open that section in the actual shell checkout. Restart only the identified instance; do not start a second copy.
 - **Escape hatch**: if a setting leaves the shell unusable, move `settings.json` aside (`mv settings.json settings.json.bak`) and restart. The defaults come back, and the file holds what to restore.
 - Don't edit generated files: `i3-colors.config`, this file's copy, and what the theme hooks write (kitty `current-theme.conf`, GTK/Qt palettes, …).
 
@@ -91,6 +91,7 @@ it offers. Read the file rather than guessing:
 | `hooks/theme.d/*` | your theme hooks: scripts run on every theme switch | next switch |
 | `themes/<slug>.json` | themes made in the theme builder, or by you | live in the list |
 | `session.env` | keyboard repeat, screen blanking, login volume (Settings → Keyboard / Screen & power) | at login, and from Settings |
+| `touchpad.json` | explicit X11 libinput overrides by exact device name; back it up with personal settings | Settings switches apply immediately, then save after confirmation; manual file edits take effect at next startup (not watched) |
 | `i3-colors.config` | i3 window colours | written by the `i3` theme hook |
 | `AGENTS.md` | this file | written by the shell |
 | `AGENTS.local.md` | the person's notes for agents | never written by the shell |
@@ -162,19 +163,8 @@ It shows up in Settings → Bar → Widgets → Add, marked "yours", as type
 ```
 
 - `icon` is an `Icons` key, or `""` for none.
-- Option rows are the same as the built-ins' (see `services/WidgetCatalog.qml`):
-  - `bool`, `text`, `csv` (a comma list, stored as an array)
-  - `int` / `float` (`from`, `to`, `step`, `decimals`, `unit` or the older `suffix`)
-  - `preset` (`choices: [{value, label}]`, `allowCustom`, `hint`)
-  - `choice` / `enum` (`choices`: strings)
-  - `palette` (a colour key)
-  - `multi` (a checklist stored as an array; `choices: [{value, label}]`)
-  - `note` (text only, no key)
-  - `{ "section": "Title" }` (a heading)
-  - Planned, accepted already but with basic controls for now: `format`, `parts`, `threshold`, `action` (schema in the WidgetCatalog header). A widget.json using them fails on an older shell.
-- Each row may have a `description`, and `default` (or `fallback`, the same thing).
-- `showIf` shows a row only while another option is set: `"key"`, `"!key"`, `{"key": k, "is": v}`, `{"key": k, "in": [v, …]}` or `{"key": k, "not": v}`.
-- `"preview": "live"` in widget.json lets the options page load your widget for its preview; by default it only draws its icon (your QML may run anything).
+- See the shell's [widget options guide](docs/widget-options.md#declaring-options-for-your-own-widget) for supported rows, including `format`, `parts`, `threshold` and `action`, plus grouping, defaults and conditional visibility. Older shells may reject the rich types.
+- User widget previews are drawn by default. `"preview": "live"` and `"preview": "sample"` both load your QML; neither is a sandbox. See [Wiring gestures and previews](docs/widget-options.md#wiring-gestures-and-previews) before opting in.
 - Don't reuse the shared keys (`id`, `type`, `style`, `color`, `iconSet`, `surface`): every widget already has them, and **Colour** is already on its options page.
 
 `Widget.qml` imports the shell's own modules as `qs.<folder>`. These are the
@@ -391,18 +381,18 @@ panel), edit the shell. Its `README.md` has the full layout. The rules:
 - **Vim mode:** a new keyboard panel opts in (`keyModel`, `Keys.forwardTo: panel.vimForward`, the `vim*` members, `vimSearch()` → false without a search); see [docs/vim-mode.md](docs/vim-mode.md).
 - **New settings:** add a property *and* its key path in `services/Settings.qml`'s schema. An array or object property also goes in `objectProps`.
 - **QML naming:** don't name properties `on…`.
-- **Before you're done:** `scripts/dev/check.sh` runs qmllint (warning-free), the architecture rules, `bash -n`, the Python compile check, the QML tests in `tests/` and the example widgets, in about 15 s. Add a `tests/<name>.qml` for new logic, following the existing ones.
+- **Before you're done:** run the checkout's gate as described in [Develop](README.md#develop): lint, architecture, Bash syntax, Python compilation, Python installer and system suites, QML tests and example widget checks. A pass can include skips; without `qs` there is no QML suite or widget load, and private D-Bus sessions require `dbus-run-session`. Add a `tests/<name>.qml` for new QML logic.
 
 ## Check before you finish
 
 | You changed | Run |
 |---|---|
-| your widget | `~/.config/quickshell/revenant/scripts/dev/check-widget.sh ~/.config/revenant/widgets/<id>`: checks `widget.json`, then loads `Widget.qml` once in a sandbox and fails on any error from its folder or an `icon` that isn't an `Icons` key. Its last line says what the widget shows after its first poll (`shows "…"`): a fallback there (`0`, `--`, empty) means the data didn't arrive or was mangled, e.g. a byte count in a 32-bit `int` property (use `real`). Also **run the widget's command once in a terminal** and confirm its output is a real value. Then add it to the bar and look at it. |
+| your widget | Follow the [widget check in Develop](README.md#develop), substituting the widget's actual folder for the example. `shows "…"` is a settle-time snapshot, not proof of a successful poll. Check any external command's prerequisites and side effects before running it, then inspect the widget on the real bar. |
 | a theme hook | `theme-hooks.py list` (is it there, in order, enabled?), then switch theme (or Re-apply) and check the app and the log |
 | a theme | pick it in Settings → Themes & wallpapers → Colours |
 | a look (theme preset: theme + wallpapers) | `theme.presets` in `settings.json`, or Settings → Themes & wallpapers → Looks; apply with `ipc call shell themePreset <name>` |
 | `settings.json` | the log shows no parse error; the change is visible |
-| the shell | `scripts/dev/check.sh`, then restart and try it |
+| the shell | Follow [Develop](README.md#develop), then use the [targeted restart procedure](docs/installer.md#stop-or-restart-one-instance) if a live check is approved. |
 
 `check-widget.sh` doesn't lay the widget out on a real bar or click it, and
 a hook's success is the app changing colour. Always look at the result

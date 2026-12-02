@@ -25,7 +25,7 @@ Item {
     /// Draw the option's label (and description) above the control. The
     /// widget options editor turns it off: its rows draw the label beside.
     property bool showHeading: true
-    /// Units context (OptionSpec): { fahrenheit } shows °C rows in °F.
+    /// Display context: units (OptionSpec) and built-in template behaviour.
     property var ctx: ({ fahrenheit: Services.Settings.weatherUnits === "imperial" })
     signal valueEdited(var value)
 
@@ -258,6 +258,7 @@ Item {
                 id: formatRow
                 spec: root.spec
                 value: root.value
+                omitsUnknownTokens: root.ctx.omitsUnknownTokens === true
                 onValueEdited: value => root.valueEdited(value)
             }
         }

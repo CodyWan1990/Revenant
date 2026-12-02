@@ -1,6 +1,7 @@
 pragma Singleton
 
 import QtQuick
+import Quickshell
 import Quickshell.Io
 import "." as Services
 
@@ -98,7 +99,7 @@ QtObject {
 
         readonly property Process upgradeProc: Process {
             command: Services.DefaultApps.terminalArgv(
-                ["bash", Services.Paths.script("system/sys-updates.sh"), source.upgradeArg], "updatescratch")
+                ["bash", Services.Paths.script("system/sys-updates.sh"), source.upgradeArg, String(Quickshell.processId)], "updatescratch")
             stderr: SplitParser {
                 onRead: line => console.warn("Updates:", source.label, "terminal:", line)
             }

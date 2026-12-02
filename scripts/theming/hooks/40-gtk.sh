@@ -68,13 +68,35 @@ EOF
 #     apps on whatever palette they started with. Only the marker stays, so
 #     nirishell still recognises the file as managed.
 gtk3_css="$GTK_MARK $NAME (written by the shell's apply-theme.sh) - colours come from the X11ThemeA/B GTK theme */"
-for g in "$CFG/gtk-3.0/gtk.css" "$CFG/gtk-4.0/gtk.css"; do
-    # Keep one backup of a gtk.css none of the theme scripts wrote (same name
-    # nirishell uses, so its "off" switch restores it).
-    if [[ -f $g ]] && ! grep -qF "$GTK_MARK" "$g"; then cp -n "$g" "$g.nirbak" 2>/dev/null || true; fi
-done
-write_if_changed "$CFG/gtk-3.0/gtk.css" "$gtk3_css" || true
-write_if_changed "$CFG/gtk-4.0/gtk.css" "$gtk_css"  || true
+write_gtk_css() (
+    local file=$1 content=$2 backup=$1.nirbak stage snapshot=""
+    if [[ -e $file || -L $file ]] && [[ ! -f $file ]]; then
+        printf 'GTK: refusing to replace non-file %s\n' "$file" >&2
+        return 1
+    fi
+    [[ -f $file && ! -L $file && $(<"$file") == "$content" ]] && return 0
+    mkdir -p "${file%/*}"
+    stage=$(mktemp "${file%/*}/.gtk.css.XXXXXXXX")
+    trap 'rm -f -- "$stage" ${snapshot:+"$snapshot"}' EXIT
+    printf '%s\n' "$content" > "$stage"
+    if [[ -f $file ]] && ! grep -qF "$GTK_MARK" "$file"; then
+        # Keep nirishell's legacy restore name, but never overwrite a backup.
+        if [[ ! -e $backup && ! -L $backup ]]; then
+            if ! snapshot=$(mktemp "${file%/*}/.gtk.backup.XXXXXXXX") ||
+                ! cp -- "$file" "$snapshot" || ! ln -T -- "$snapshot" "$backup"; then
+                printf 'GTK: could not create backup %s; keeping %s\n' "$backup" "$file" >&2
+                return 1
+            fi
+        fi
+        if [[ ! -f $backup || -L $backup ]] || ! cmp -s -- "$file" "$backup"; then
+            printf 'GTK: backup %s does not match %s; keeping current CSS\n' "$backup" "$file" >&2
+            return 1
+        fi
+    fi
+    mv -fT -- "$stage" "$file"
+)
+write_gtk_css "$CFG/gtk-3.0/gtk.css" "$gtk3_css"
+write_gtk_css "$CFG/gtk-4.0/gtk.css" "$gtk_css"
 
 # GTK3 live: running GTK3 apps reload their *theme* when xsettingsd announces
 # a new theme name, but not gtk.css. So the colours also go into a tiny

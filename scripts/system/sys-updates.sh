@@ -74,14 +74,20 @@ flatpak_check() {
         | jq -Rsc '[split("\n")[] | select(length > 0) | split("\t") | {name: .[0], id: (.[1] // "")}]'
 }
 
-# The config name this copy runs as (e.g. revenant): the directory
-# above scripts/, after resolving any symlink to it.
-# The shell's directory: the nearest one up from here holding shell.qml.
-shell_root() { local d; d=$(cd "$(dirname "$(readlink -f "$0")")" && pwd); while [[ ! -e $d/shell.qml && $d != / ]]; do d=$(dirname "$d"); done; printf '%s\n' "$d"; }
-shell_name() { basename "$(shell_root)"; }
+# Keep the launch path's symlink spelling: Quickshell IPC matches it literally.
+shell_root() {
+    local d
+    d=$(CDPATH= cd -L -- "$(dirname -- "$1")" && pwd -L) || return 1
+    [[ $d == */scripts/system ]] || return 1
+    printf '%s\n' "${d%/scripts/system}"
+}
 
 run_upgrade() {
-    local status=0
+    local status=0 root origin_fd=
+    if (( explicit_callback )) && [[ $callback_pid =~ ^[1-9][0-9]*$ ]]; then
+        # The open proc file belongs to this process even if its PID is reused during the upgrade.
+        { exec {origin_fd}<"/proc/$callback_pid/stat"; } 2>/dev/null || origin_fd=
+    fi
     "$@" || status=$?
     echo
     if (( status == 0 )); then
@@ -89,7 +95,18 @@ run_upgrade() {
     else
         printf 'Update failed (exit status %d). See the output above.\n' "$status" >&2
     fi
-    qs -c "$(shell_name)" ipc call shell updatesRefresh >/dev/null 2>&1 || true
+    if (( explicit_callback )); then
+        if [[ -z $origin_fd ]] || ! read -r -u "$origin_fd" _ 2>/dev/null ||
+            ! env -u QS_CONFIG_PATH -u QS_CONFIG_NAME -u QS_MANIFEST qs ipc --pid "$callback_pid" \
+                call shell updatesRefresh >/dev/null; then
+            echo "Could not refresh the originating shell." >&2
+        fi
+        if [[ -n $origin_fd ]]; then exec {origin_fd}<&-; fi
+    # Direct CLI use: follow standalone script links only when outside the shell.
+    elif root=$(shell_root "$0" || shell_root "$(readlink -f -- "$0")") && [[ -f $root/shell.qml ]]; then
+        env -u QS_CONFIG_PATH -u QS_CONFIG_NAME -u QS_MANIFEST qs ipc --path "$root/shell.qml" \
+            call shell updatesRefresh >/dev/null 2>&1 || true
+    fi
     read -rp "Press Enter to close..." _
     return "$status"
 }
@@ -103,6 +120,8 @@ upgrade() {
     esac
 }
 
+explicit_callback=$(( $# >= 2 ))
+callback_pid=${2-}
 case "${1:-check}" in
     check) check ;;
     manager) manager ;;
