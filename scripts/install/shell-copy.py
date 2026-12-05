@@ -370,7 +370,7 @@ def inactive(target):
             raise Blocked('Quickshell registry missing or unsafe; cannot prove the copy is offline')
         try:
             result = subprocess.run([exe, 'list', '--all', '--json'], env=os.environ | {
-                'XDG_RUNTIME_DIR': str(runtime), 'LC_ALL': 'C'}, capture_output=True, text=True, timeout=5)
+                'XDG_RUNTIME_DIR': str(runtime), 'LC_ALL': 'C.UTF-8'}, capture_output=True, text=True, timeout=5)
             text = result.stdout.strip()
             if text == 'No running instances.' or (not text and result.stderr.strip() == 'No running instances.'):
                 instances = []

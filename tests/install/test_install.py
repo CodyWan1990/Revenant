@@ -59,7 +59,9 @@ class Installer(unittest.TestCase):
 esac''')
         self.fake('qs', '''case "$*" in
 --version) echo 'Quickshell 0.3.0';;
-list*) printf '%s\\n' "${QS_LIST:-[]}";;
+list*)
+    if [ "$LC_ALL" = C ]; then echo 'WARN: Qt switched from C to C.UTF-8'; fi
+    printf '%s\\n' "${QS_LIST:-[]}";;
 *) echo "unexpected qs $*" >> "$LOG"; exit 91;;
 esac''')
 
@@ -1503,6 +1505,7 @@ echo '  Candidate: 1.0' ''')
 
     def test_managed_preview_update_retains_rollback_and_noop_is_exact(self):
         self.fresh()
+        (self.root / 'runtime/quickshell').mkdir(parents=True)
         old = self.target.stat().st_ino
         self.put('shell.qml', '// second version\n')
         self.put('scripts/new.sh', '#!/bin/sh\n').chmod(0o755)

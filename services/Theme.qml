@@ -31,8 +31,11 @@ QtObject {
     readonly property var slugs: themes.map(t => t.slug)
     /// Currently applied theme slug.
     property string currentSlug: ""
+    readonly property string activeSlug: currentSlug || "dracula"
     signal themeCommitStarted()
+    signal templateSetupFinished(string id, var result)
     readonly property bool templatesRunning: internal.templateWorker.running
+    readonly property string templateSetupId: internal.setupId
     readonly property var templateResults: internal.templateResults
     readonly property string templateError: internal.templateError
 
@@ -142,8 +145,18 @@ QtObject {
 
 
     function reapplyTemplates() {
-        if (root.currentSlug)
-            internal.queueTemplates(internal.capturePalette(root.pathFor(root.currentSlug)));
+        internal.queueTemplates(internal.capturePalette(root.pathFor(root.activeSlug)));
+    }
+
+    function setupTemplate(id) {
+        if ((id !== "qt" && id !== "gtk") || root.templatesRunning || root.loading || !Services.Settings.ready)
+            return;
+        internal.setupId = id;
+        internal.setupSlug = root.activeSlug;
+        const args = [Services.Paths.configDir, JSON.stringify([id]),
+            internal.capturePalette(root.pathFor(internal.setupSlug)), JSON.stringify(Services.Settings.themeHooksDisabled)];
+        if (Services.Wm.backend === "i3") args.push("i3");
+        internal.templateWorker.run("setup", args);
     }
 
     /// Run the personal hooks again without committing a theme change.
@@ -159,6 +172,8 @@ QtObject {
         property var pendingTemplates: null
         property var templateResults: ({})
         property string templateError: ""
+        property string setupId: ""
+        property string setupSlug: ""
         // slug -> { slug, name, swatches, wallpaper }; populated by listProc below.
         property var themeMap: ({})
 
@@ -317,8 +332,30 @@ QtObject {
         property Lib.JsonScript templateWorker: Lib.JsonScript {
             script: "theming/theme-templates.py"
             onRunningChanged: if (!running) Qt.callLater(internal.pumpTemplates)
-            onSucceeded: result => internal.templateResults = result.templates
-            onFailed: message => internal.templateError = message
+            onSucceeded: (result, operation) => {
+                if (operation !== "setup") {
+                    internal.templateResults = result.templates;
+                    return;
+                }
+                const id = internal.setupId;
+                const status = result.templates[id];
+                internal.setupId = "";
+                if (!status.error) {
+                    const enabled = Services.Settings.themeTemplates;
+                    if (!enabled.includes(id)) Services.Settings.themeTemplates = enabled.concat(id);
+                    if (internal.setupSlug !== root.activeSlug) root.reapplyTemplates();
+                }
+                root.templateSetupFinished(id, status);
+            }
+            onFailed: (message, operation) => {
+                if (operation === "setup") {
+                    const id = internal.setupId;
+                    internal.setupId = "";
+                    root.templateSetupFinished(id, { error: message });
+                } else {
+                    internal.templateError = message;
+                }
+            }
         }
 
         // FileView 0.3 can report saved() even if QSaveFile's commit failed.

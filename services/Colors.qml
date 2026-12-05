@@ -146,9 +146,7 @@ QtObject {
     readonly property QtObject internal: QtObject {
         id: internal
 
-        // Single source of truth for the active slug is Theme.currentSlug
-        // (which watches the state file); fall back to Dracula pre-load.
-        readonly property string slug: root.previewSlug || Services.Theme.currentSlug || "dracula"
+        readonly property string slug: root.previewSlug || Services.Theme.activeSlug
 
         // Fallback = Dracula, so the shell is usable before any theme is applied.
         property var palette: ({

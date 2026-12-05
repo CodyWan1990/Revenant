@@ -5,6 +5,13 @@ run when you apply a theme. Choose **Apply current theme to templates** to
 generate the files for the theme already in use. Startup and previews leave
 the generated files alone.
 
+On the Qt and GTK rows, **Set up and enable** connects the current palette
+and turns on the template in one step. The row reports what is ready, any
+missing requirements, and when to reopen apps or sign back in. **Run setup
+again** checks and repairs the connections. Setup keeps unrelated settings
+and backs up changed configuration files beside their originals as
+`*.before-revenant-*`.
+
 The templates use fixed paths under Revenant’s settings directory. They
 replace their own unchanged output and leave edited or foreign files alone.
 Disabling a template stops updates and leaves the last palette available to
@@ -26,12 +33,28 @@ versions.
 
 ## Use Qt theme
 
-Enable **Qt Theme** and apply a theme. Qt apps need to start with the
-qt5ct or qt6ct platform theme for their Qt version. For a session with both
-plugins installed, set `QT_QPA_PLATFORMTHEME=qt5ct:qt6ct` in its login profile.
-In each settings app, choose Fusion and select the custom palette shown in
-Plugins. If the picker only lists its own `colors/` directory, add a symlink there to
-`integrations/qt/palette.conf` in Revenant's settings directory.
+Choose **Set up and enable** to select Fusion and the custom palette in each
+installed Qt configuration tool. Start apps with their Qt platform theme
+(`QT_QPA_PLATFORMTHEME=qt5ct` for Qt 5 or `qt6ct` for Qt 6). Fresh setup offers
+`qt5ct` as the session default. Some Qt 6 builds, including Fedora 45’s
+`qt6ct` package, also load their plugin with `qt5ct`, so both versions can use
+that session default. Set a different value for an individual app at launch
+if its Qt platform theme requires it.
+
+To configure Qt manually, enable **Qt Theme** and apply a theme. In the
+corresponding settings app, choose Fusion and select the custom
+palette shown in Plugins. If the picker only lists its own `colors/` directory,
+link the palette into that directory. For Qt 6 with the default Revenant path:
+
+```sh
+config=${XDG_CONFIG_HOME:-$HOME/.config}
+mkdir -p "$config/qt6ct/colors"
+ln -sT "$config/revenant/integrations/qt/palette.conf" "$config/qt6ct/colors/revenant.conf"
+QT_QPA_PLATFORMTHEME=qt6ct qt6ct
+```
+
+Choose **Custom → revenant** under the palette controls. For Qt 5, use
+`qt5ct` in place of `qt6ct` in the commands.
 
 When the palette changes, Revenant touches the existing qt5ct and qt6ct
 config directories to trigger their file watchers. Apps that follow the
@@ -40,8 +63,7 @@ reread it.
 
 ## Use GTK theme
 
-Enable **GTK Theme** and see [GTK setup](gtktheme/README.md) for selecting the
-generated GTK3 theme or importing the libadwaita palette.
+Choose **Set up and enable** or follow the [manual GTK setup](gtktheme/README.md).
 
 ## Use KDE theme
 

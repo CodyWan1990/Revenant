@@ -31,12 +31,91 @@ class ThemeTemplatesTest(unittest.TestCase):
                         XDG_DATA_HOME=str(self.home / "share"))
 
     def apply(self, *ids, palette=PALETTE, disabled=()):
+        return self.worker("apply", json.dumps(ids), json.dumps(palette), json.dumps(disabled))
+
+    def worker(self, operation, *args):
         result = subprocess.run(
-            [sys.executable, "-B", str(WORKER), "apply", str(self.root),
-             json.dumps(ids), json.dumps(palette), json.dumps(disabled)],
+            [sys.executable, "-B", str(WORKER), operation, str(self.root), *args],
             env=self.env, capture_output=True, text=True, check=True, timeout=10,
         )
         return json.loads(result.stdout)
+
+    def test_qt_setup_preserves_other_settings_and_is_safe_to_repeat(self):
+        tools = self.home / 'bin'
+        tools.mkdir()
+        for tool in ('qt5ct', 'qt6ct'):
+            executable = tools / tool
+            executable.write_text('#!/bin/sh\nexit 1\n')
+            executable.chmod(0o755)
+        self.env.update(PATH=str(tools), QT_QPA_PLATFORMTHEME='qt5ct')
+        config = self.root.parent / 'qt5ct/qt5ct.conf'
+        config.parent.mkdir()
+        original = b'[Appearance]\nstyle=Adwaita\n\n[Fonts]\n# personal\nfixed=Monospace\n'
+        config.write_bytes(original)
+        config.chmod(0o644)
+        args = ('["qt"]', json.dumps(PALETTE), '[]')
+        self.assertFalse(self.worker('status')['templates']['qt']['ready'])
+        result = self.worker('setup', *args)['templates']['qt']
+        self.assertTrue(result.get('ready'), result)
+        self.assertTrue(self.worker('status')['templates']['qt']['ready'])
+        self.assertIn(b'\n[Fonts]\n# personal\nfixed=Monospace\n', config.read_bytes())
+        self.assertIn(b'style=Fusion\n', config.read_bytes())
+        backup, = config.parent.glob('qt5ct.conf.before-revenant-*')
+        self.assertEqual(backup.read_bytes(), original)
+        for tool in ('qt5ct', 'qt6ct'):
+            link = self.root.parent / tool / 'colors/revenant.conf'
+            self.assertEqual(link.resolve(), self.generated / 'qt/palette.conf')
+            self.assertIn(str(link).encode(), (link.parents[1] / (tool + '.conf')).read_bytes())
+        previous = config.stat().st_ino
+        self.assertTrue(self.worker('setup', *args)['templates']['qt']['ready'])
+        self.assertEqual(config.stat().st_ino, previous)
+        self.assertEqual(list(config.parent.glob('qt5ct.conf.before-revenant-*')), [backup])
+
+    def test_gtk_setup_connects_both_versions_and_starts_xsettingsd_once(self):
+        base = self.home / 'share/themes/adw-gtk3-dark/gtk-3.0'
+        base.mkdir(parents=True)
+        for leaf in ('gtk.css', 'gtk-dark.css'):
+            (base / leaf).write_text('window {}\n')
+        gtk4 = self.root.parent / 'gtk-4.0/gtk.css'
+        gtk4.parent.mkdir()
+        original = b'@charset "UTF-8";\nwindow { margin: 1px; }\n'
+        gtk4.write_bytes(original)
+        gtk4.chmod(0o644)
+        gtk3 = self.root.parent / 'xsettingsd/xsettingsd.conf'
+        gtk3.parent.mkdir()
+        gtk3.write_bytes(b'Gtk/CursorThemeSize 24\nNet/ThemeName "Adwaita"\n')
+        gtk3.chmod(0o644)
+        active = None
+        with patch.dict(os.environ, {**self.env, 'DISPLAY': ':fixture'}, clear=True):
+            worker = runpy.run_path(str(WORKER))
+            apply = worker['apply']
+
+            def provider(_):
+                if active is None:
+                    raise worker['NoXSettingsProvider'](0)
+                return gtk3, 41, lambda: active
+
+            def start(command, **_):
+                nonlocal active
+                self.assertEqual(command, ['xsettingsd', '-s', '0', '-c', str(gtk3)])
+                active = b'RevenantGtkA'
+
+            with (patch.dict(apply.__globals__, xsettingsd_provider=provider),
+                  patch.object(subprocess, 'Popen', side_effect=start) as launch,
+                  patch.object(worker['shutil'], 'which', return_value='/bin/xsettingsd')):
+                result = apply(self.root, ['gtk'], PALETTE, [], setup=True, i3=True)['gtk']
+                self.assertTrue(result.get('ready'), result)
+                self.assertTrue(worker['setup_status'](self.root)['gtk']['ready'])
+                self.assertTrue(apply(self.root, ['gtk'], PALETTE, [], setup=True, i3=True)['gtk']['ready'])
+                self.assertEqual(launch.call_count, 1)
+        self.assertEqual(gtk3.read_bytes(), b'Gtk/CursorThemeSize 24\nNet/ThemeName "RevenantGtkA"\n')
+        self.assertEqual(gtk4.read_bytes().splitlines()[0], original.splitlines()[0])
+        self.assertEqual(gtk4.read_bytes().count(b'@import'), 1)
+        self.assertTrue(gtk4.read_bytes().endswith(original.splitlines(keepends=True)[1]))
+        backup, = gtk4.parent.glob('gtk.css.before-revenant-*')
+        self.assertEqual(backup.read_bytes(), original)
+        for slot in worker['GTK_SLOTS']:
+            self.assertEqual((base.parents[1] / slot).resolve(), self.generated / 'gtk' / slot)
 
     def test_publishes_fixed_paths_and_updates_only_managed_files(self):
         self.assertIn("error", self.apply("kitty", palette={"bg": "invalid"}))
@@ -162,7 +241,9 @@ class ThemeTemplatesTest(unittest.TestCase):
             worker = runpy.run_path(str(WORKER))
             apply = worker['apply']
             with (patch.dict(apply.__globals__, xsettingsd_provider=lambda _: (config, 41, lambda: current)),
-                  patch.object(signal, 'pidfd_send_signal', side_effect=reload) as request):
+                  patch.object(signal, 'pidfd_send_signal', side_effect=reload) as request,
+                  patch.object(os, 'listxattr', return_value=['security.selinux']),
+                  patch.object(os, 'getxattr', return_value=b'config_home_t') as label):
                 self.assertIn('switched live', apply(self.root, ['gtk'], PALETTE, [])['gtk']['message'])
                 self.assertEqual(config.read_bytes(), initial.replace(b'Adwaita', b'RevenantGtkA'))
                 a = self.generated / 'gtk/RevenantGtkA/gtk-3.0/gtk.css'
@@ -172,6 +253,11 @@ class ThemeTemplatesTest(unittest.TestCase):
                 self.assertEqual(a.read_bytes(), first)
                 self.assertEqual(config.stat().st_mode & 0o777, 0o640)
                 self.assertEqual(request.call_count, 2)
+                label.side_effect = [b'config_home_t', b'different_t']
+                existing = config.read_bytes()
+                result = apply(self.root, ['gtk'], PALETTE, [])['gtk']
+                self.assertIn('would change the SELinux label', result['error'])
+                self.assertEqual(config.read_bytes(), existing)
                 config.write_bytes(initial)
                 result = apply(self.root, ['gtk'], PALETTE, [])['gtk']
                 self.assertIn('matching the live selection', result['error'])

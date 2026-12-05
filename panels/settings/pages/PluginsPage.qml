@@ -9,7 +9,7 @@ SettingsUi.SettingsPage {
     id: root
     anchors.fill: parent
     horizontalPadding: Services.Ui.spaceXl
-    onPageShownChanged: if (pageShown) hookList.run("list")
+    onPageShownChanged: if (pageShown) refresh()
 
     property string section: ""
     onSectionChanged: if (section === "personal") Qt.callLater(showPersonal)
@@ -23,8 +23,27 @@ SettingsUi.SettingsPage {
     property var hooks: []
     property string userDir: Services.Paths.configDir + "/hooks/theme.d"
     property string message: ""
+    property var themeSetup: ({})
 
-    Component.onCompleted: if (pageShown) hookList.run("list")
+    Component.onCompleted: if (pageShown) refresh()
+
+    function refresh() {
+        hookList.run("list");
+        setupStatus.run("status", [Services.Paths.configDir]);
+    }
+
+    Lib.JsonScript {
+        id: setupStatus
+        script: "theming/theme-templates.py"
+        onSucceeded: result => root.themeSetup = result.templates
+    }
+
+    Connections {
+        target: Services.Theme
+        function onTemplateSetupFinished(id, result) {
+            root.themeSetup = Object.assign({}, root.themeSetup, { [id]: result });
+        }
+    }
 
     function setEnabled(id, on) {
         const off = Services.Settings.themeHooksDisabled.filter(x => x !== id);
@@ -48,15 +67,15 @@ SettingsUi.SettingsPage {
         x: root.horizontalPadding
         width: root.rowWidth
         title: "App theme templates"
-        description: "Choose which apps follow your theme. Each template runs when you apply a theme."
+        description: "Connect Qt or GTK once to use the current palette and follow future theme changes."
 
         Repeater {
             model: [
                 { id: "kitty", name: "Kitty Theme", description: "Add this include to the Kitty config you use.",
                   setup: "include " + Services.Paths.configDir + "/integrations/kitty/revenant.conf" },
-                { id: "qt", name: "Qt Theme", description: "For live colours, choose Fusion and this custom palette in qt5ct or qt6ct.",
+                { id: "qt", name: "Qt Theme", description: "Use the Revenant palette with Fusion in qt5ct and qt6ct.",
                   setup: Services.Paths.configDir + "/integrations/qt/palette.conf" },
-                { id: "gtk", name: "GTK Theme", description: "Live GTK3 colours through xsettingsd when both themes are linked. Reopen libadwaita apps after applying.",
+                { id: "gtk", name: "GTK Theme", description: "Connect live GTK3 colours and the libadwaita palette.",
                   setup: Services.Paths.configDir + "/integrations/gtk/" },
                 { id: "kde", name: "KDE Theme", description: "Select a generated scheme through Plasma’s scheme tool.",
                   setup: "" },
@@ -65,7 +84,10 @@ SettingsUi.SettingsPage {
             ]
 
             delegate: Column {
+                id: template
                 required property var modelData
+                readonly property bool canSetUp: modelData.id === "qt" || modelData.id === "gtk"
+                readonly property var status: root.themeSetup[modelData.id]
                 width: parent.width
                 spacing: Services.Ui.spaceXs
 
@@ -75,13 +97,29 @@ SettingsUi.SettingsPage {
                     width: parent.width
                     label: modelData.name
                     description: modelData.description
-                    enabled: Services.Settings.ready
+                    enabled: Services.Settings.ready && Services.Theme.templateSetupId !== modelData.id
                     checked: Services.Settings.themeTemplates.includes(modelData.id)
                     onToggled: value => {
                         const ids = Services.Settings.themeTemplates;
                         Services.Settings.themeTemplates = value ? ids.concat(modelData.id)
                             : ids.filter(id => id !== modelData.id);
                     }
+                }
+
+                Components.LinkButton {
+                    objectName: modelData.id + "ThemeSetup"
+                    visible: template.canSetUp
+                    enabled: Services.Settings.ready && !setupStatus.running
+                        && !Services.Theme.templatesRunning && !Services.Theme.loading
+                    text: Services.Theme.templateSetupId === modelData.id ? "Setting up…"
+                        : template.status?.ready ? "Run setup again" : templateToggle.checked ? "Set up" : "Set up and enable"
+                    onClicked: Services.Theme.setupTemplate(modelData.id)
+                }
+
+                Components.StatusLine {
+                    width: parent.width
+                    kind: template.status?.error ? "error" : "info"
+                    text: template.status?.error ?? template.status?.message ?? ""
                 }
 
                 TextEdit {
@@ -112,8 +150,9 @@ SettingsUi.SettingsPage {
         }
 
         Components.LinkButton {
+            objectName: "applyThemeTemplates"
             text: Services.Theme.templatesRunning ? "Applying templates…" : "Apply current theme to templates"
-            enabled: !Services.Theme.templatesRunning && Services.Theme.currentSlug !== ""
+            enabled: !Services.Theme.templatesRunning && !Services.Theme.loading
                 && Services.Settings.themeTemplates.length > 0
             onClicked: Services.Theme.reapplyTemplates()
         }

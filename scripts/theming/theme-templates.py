@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Publish opted-in app themes to fixed, Revenant-managed paths."""
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import fcntl
 import getopt
 import hashlib
@@ -201,7 +201,17 @@ def publish(root, logical, root_fd, relative, data):
         return True
 
 
-def replace_file(destination, folder, prior, data):
+def selinux_label(name, folder, prior):
+    with opened(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, folder) as fd:
+        if file_stamp(os.fstat(fd)) != prior[0]:
+            raise ValueError(f'File changed before publication: {name}')
+        attributes = set(os.listxattr(fd))
+        if attributes - {'security.selinux'}:
+            raise ValueError(f'The {name} file has extended attributes that would be lost.')
+        return os.getxattr(fd, 'security.selinux') if attributes else None
+
+
+def replace_file(destination, folder, prior, data, *, selinux_label=None):
     leaf = destination.name
     stage = '.revenant-theme-' + uuid.uuid4().hex
     fd = os.open(stage, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=folder)
@@ -210,6 +220,8 @@ def replace_file(destination, folder, prior, data):
         with os.fdopen(fd, 'wb') as stream:
             if prior:
                 os.fchmod(stream.fileno(), stat.S_IMODE(prior[0][2]) & 0o666)
+            if selinux_label is not None and os.getxattr(fd, 'security.selinux') != selinux_label:
+                raise ValueError(f'The replacement would change the SELinux label of {destination.name}.')
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
@@ -249,6 +261,12 @@ def replace_file(destination, folder, prior, data):
                 pass
 
 
+class NoXSettingsProvider(ValueError):
+    def __init__(self, screen):
+        super().__init__('No active XSETTINGS provider.')
+        self.screen = screen
+
+
 def xsettingsd_provider(stack):
     try:
         from Xlib import display, error
@@ -264,7 +282,7 @@ def xsettingsd_provider(stack):
         atom = conn.intern_atom(f'_XSETTINGS_S{screen}', only_if_exists=True)
         owner = conn.get_selection_owner(atom) if atom else None
         if not owner:
-            raise ValueError('No active XSETTINGS provider.')
+            raise NoXSettingsProvider(screen)
         ids = conn.res_query_client_ids([{'client': owner.id, 'mask': res.LocalClientPIDMask}]).ids
         if len(ids) != 1 or len(ids[0].value) != 1 or ids[0].value[0] < 2:
             raise ValueError('Cannot identify the active XSETTINGS process.')
@@ -335,30 +353,40 @@ def gtk3_live(root, render_slot, put, provider):
             put(leaf, css)
         if config.resolve() != path or live_theme() != current:
             raise ValueError('The xsettingsd config path or active theme changed before reload.')
-        with opened(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, folder) as config_fd:
-            if os.listxattr(config_fd):
-                raise ValueError('The xsettingsd config has extended attributes that would be lost.')
+        label = selinux_label(path.name, folder, prior)
         start, end = matches[0].span(1)
         contents = prior[1][:start] + slot.encode() + prior[1][end:]
-        replace_file(path, folder, prior, contents)
-        try:
-            signal.pidfd_send_signal(pidfd, signal.SIGHUP)
-            for _ in range(10):
-                if live_theme() == slot.encode():
-                    return 'GTK3 theme switched live. Reopen libadwaita apps to refresh their palette.'
-                time.sleep(0.05)
-        except (OSError, ValueError, subprocess.SubprocessError) as exc:
-            raise ValueError(f'Theme selection saved, but xsettingsd reload could not be confirmed: {exc}') from exc
-        raise ValueError('Theme selection saved, but xsettingsd did not report the new theme.')
+        replace_file(path, folder, prior, contents, selinux_label=label)
+        reload_xsettings(pidfd, live_theme, slot)
+        return 'GTK3 theme switched live. Reopen libadwaita apps to refresh their palette.'
 
 
-def gtk_files(root, palette, put):
+def reload_xsettings(pidfd, live_theme, slot):
+    try:
+        signal.pidfd_send_signal(pidfd, signal.SIGHUP)
+        for _ in range(10):
+            if live_theme() == slot.encode():
+                return
+            time.sleep(0.05)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise ValueError(f'Theme selection saved, but xsettingsd reload could not be confirmed: {exc}') from exc
+    raise ValueError('Theme selection saved, but xsettingsd did not report the new theme.')
+
+
+def gtk_data_home():
+    return Path(os.environ.get('XDG_DATA_HOME') or Path.home() / '.local/share')
+
+
+def gtk_base():
+    bases = (folder / 'adw-gtk3-dark/gtk-3.0' for folder in (gtk_data_home() / 'themes', Path('/usr/share/themes')))
+    return next((path for path in bases if all((path / leaf).is_file() for leaf in ('gtk.css', 'gtk-dark.css'))), None)
+
+
+def gtk_files(root, palette, put, *, live=True):
     shared = css_palette(palette, ADWAITA)
     put('gtk/gtk4.css', shared)
-    data = Path(os.environ.get('XDG_DATA_HOME') or Path.home() / '.local/share')
-    bases = (folder / 'adw-gtk3-dark/gtk-3.0' for folder in (data / 'themes', Path('/usr/share/themes')))
     leaves = ('gtk.css', 'gtk-dark.css')
-    base = next((path for path in bases if all((path / leaf).is_file() for leaf in leaves)), None)
+    base = gtk_base()
     if base is None:
         return 'Libadwaita palette ready. Install adw-gtk3-dark for GTK3.'
     base = base.absolute()
@@ -368,9 +396,9 @@ def gtk_files(root, palette, put):
                 f'@import url("{(base / leaf).as_uri()}");\n'.encode() + shared + css_palette(palette, GTK3)
                 for leaf in leaves}
 
-    themes = data / 'themes'
+    themes = gtk_data_home() / 'themes'
     reason = 'Link both GTK3 themes for live reload.'
-    if os.environ.get('DISPLAY') and all(
+    if live and os.environ.get('DISPLAY') and all(
             (themes / slot).is_symlink()
             and (themes / slot).resolve() == root / 'integrations/gtk' / slot
             for slot in GTK_SLOTS):
@@ -388,6 +416,225 @@ def gtk_files(root, palette, put):
         for leaf, css in render_slot(slot).items():
             put(leaf, css)
     return f'GTK palettes ready. {reason} Reopen apps after selecting a theme.'
+
+
+@contextmanager
+def setup_folder(base, parts, *, create=False):
+    if not base.is_absolute():
+        raise ValueError(f'Theme setup needs an absolute directory: {base}')
+    base = base.resolve()
+    shell = HERE.parents[1]
+    if base.is_relative_to(shell) or (base / Path(*parts)).is_relative_to(shell):
+        raise ValueError('Theme setup needs a directory outside the shell.')
+    if create:
+        base.mkdir(parents=True, exist_ok=True)
+    with ExitStack() as stack:
+        folder = stack.enter_context(opened(base, DIR))
+        info = os.fstat(folder)
+        if info.st_uid != os.getuid() or info.st_mode & 0o002:
+            raise ValueError(f'Refusing an unowned or shared directory: {base}')
+        for part in parts:
+            if create:
+                try:
+                    os.mkdir(part, mode=0o700, dir_fd=folder)
+                except FileExistsError:
+                    pass
+            folder = owned_dir(part, folder, mask=0o002)
+            stack.callback(os.close, folder)
+        yield base / Path(*parts), folder
+
+
+def edit_app_config(base, relative, update, *, write=True):
+    try:
+        with setup_folder(base, relative.parts[:-1], create=write) as (directory, folder):
+            path = directory / relative.name
+            try:
+                prior = owned_file(path.name, folder)
+            except FileNotFoundError:
+                prior = None
+            original = prior[1] if prior else b''
+            contents = update(original)
+            if not write:
+                return prior is not None and original == contents
+            if prior and original == contents:
+                return
+            label = selinux_label(path.name, folder, prior) if prior else None
+            if prior:
+                backup = path.with_name(f'{path.name}.before-revenant-{uuid.uuid4().hex[:12]}')
+                replace_file(backup, folder, None, original, selinux_label=label)
+            replace_file(path, folder, prior, contents, selinux_label=label)
+    except FileNotFoundError:
+        if write:
+            raise
+        return False
+
+
+def theme_link(base, relative, target, *, write=True):
+    try:
+        with setup_folder(base, relative.parts[:-1], create=write) as (directory, folder):
+            name = relative.name
+            try:
+                link = Path(os.readlink(name, dir_fd=folder))
+            except FileNotFoundError:
+                if write:
+                    # symlink() refuses an entry that appeared since readlink().
+                    os.symlink(target, name, dir_fd=folder)
+                return write
+            except OSError:
+                raise ValueError(f'Existing theme path is not a link: {directory / name}') from None
+            if (directory / link).resolve() == target.resolve():
+                return True
+            raise ValueError(f'Existing theme link points somewhere else: {directory / name}')
+    except FileNotFoundError:
+        if write:
+            raise
+        return False
+
+
+def qtct_settings(original, palette_link):
+    if b'\0' in original or '\n' in str(palette_link) or '\r' in str(palette_link):
+        raise ValueError('The Qt settings cannot be edited as INI text.')
+    path = os.fsencode(palette_link)
+    if re.search(rb'[\\",;#]', path):
+        path = b'"' + path.replace(b'\\', b'\\\\').replace(b'"', b'\\"') + b'"'
+    values = {b'style': b'Fusion', b'custom_palette': b'true', b'color_scheme_path': path}
+    newline = b'\r\n' if b'\r\n' in original else b'\n'
+    sections = list(re.finditer(rb'(?m)^[ \t]*\[([^\]\r\n]+)\][ \t]*(?:\r?\n|$)', original))
+    appearances = [index for index, match in enumerate(sections) if match[1] == b'Appearance']
+    if len(appearances) > 1:
+        raise ValueError('The Qt settings contain more than one Appearance section.')
+    if not appearances:
+        return original.rstrip(b'\r\n') + (newline * 2 if original else b'') + b'[Appearance]' + newline + b''.join(
+            key + b'=' + value + newline for key, value in values.items())
+    index = appearances[0]
+    start = sections[index].end()
+    end = sections[index + 1].start() if index + 1 < len(sections) else len(original)
+    body = original[start:end]
+    for key, value in values.items():
+        body, count = re.subn(rb'(?m)^([ \t]*' + key + rb'[ \t]*=[ \t]*)[^\r\n]*',
+                              lambda match: match[1] + value, body)
+        if count > 1:
+            raise ValueError(f'The Qt Appearance section contains more than one {key.decode()} setting.')
+        if not count:
+            body = key + b'=' + value + newline + body
+    prefix = original[:start]
+    return prefix + (b'' if prefix.endswith(b'\n') else newline) + body + original[end:]
+
+
+def setup_qt(logical, *, write):
+    tools = [name for name in ('qt5ct', 'qt6ct') if shutil.which(name)]
+    if not tools:
+        raise ValueError('Install qt5ct for Qt 5 apps or qt6ct for Qt 6 apps, then run setup again.')
+    config = logical.parent
+    ready = True
+    for tool in tools:
+        relative = Path(tool) / 'colors/revenant.conf'
+        linked = theme_link(config, relative, logical / 'integrations/qt/palette.conf', write=write)
+        selected = edit_app_config(config, Path(tool) / (tool + '.conf'),
+                                   lambda original: qtct_settings(original, config / relative), write=write)
+        if not write:
+            ready = ready and linked and selected
+    platform = (os.environ.get('QT_QPA_PLATFORMTHEME') or '').split(':')[0]
+    if platform == 'qt6ct' and 'qt5ct' in tools:
+        note = 'Reopen Qt 6 apps. Launch Qt 5 apps with QT_QPA_PLATFORMTHEME=qt5ct.'
+    elif platform in tools:
+        note = 'Reopen Qt apps to load the palette.'
+    else:
+        default = tools[0]
+        note = f'Set QT_QPA_PLATFORMTHEME={default} in your X11 login profile, then log out and back in.'
+    return {'ready': ready, 'message': f'Ready. {note}' if ready else ''}
+
+
+def gtk4_settings(original, stylesheet):
+    line = f'@import url("{stylesheet.as_uri()}");'.encode('ascii')
+    css = re.sub(rb'/\*.*?\*/', b'', original, flags=re.S).removeprefix(b'\xef\xbb\xbf')
+    if line in (value.strip() for value in css.splitlines()):
+        return original
+    if b'\0' in original:
+        raise ValueError('The GTK4 stylesheet is not a text file.')
+    header = re.match(rb'(?:\xef\xbb\xbf)?(?:@charset[ \t]+"[^"\r\n]+";[^\S\r\n]*\r?\n)?', original)
+    index = header.end()
+    return original[:index] + line + b'\n' + original[index:]
+
+
+def xsettings_config(config_path, current, slot, *, running=False):
+    def update(original):
+        matches = list(THEME_NAME.finditer(original))
+        if (len(matches) > 1
+                or len(re.findall(rb'(?m)^[ \t]*Net/ThemeName\b', original)) != len(matches)
+                or (running and (matches[0][1] if matches else None) != current)):
+            raise ValueError('The xsettingsd configuration does not have a matching, unambiguous theme.')
+        if matches:
+            start, end = matches[0].span(1)
+            return original[:start] + slot.encode() + original[end:]
+        return original + (b'\n' if original and not original.endswith(b'\n') else b'') + (
+            f'Net/ThemeName "{slot}"\n'.encode())
+
+    edit_app_config(config_path.parent, Path(config_path.name), update)
+
+
+def setup_xsettings(config, *, write, i3):
+    if not os.environ.get('DISPLAY'):
+        raise ValueError('GTK3 live switching needs an X11 session.')
+    if not all(shutil.which(tool) for tool in ('xsettingsd', 'dump_xsettings')):
+        raise ValueError('Install xsettingsd for GTK3 live switching.')
+    with ExitStack() as stack:
+        try:
+            config_path, pidfd, live_theme = xsettingsd_provider(stack)
+        except NoXSettingsProvider as error:
+            if not write or not i3:
+                raise
+            screen = str(error.screen)
+        else:
+            current = live_theme()
+            if current not in tuple(slot.encode() for slot in GTK_SLOTS):
+                if not write:
+                    raise ValueError('Select a Revenant GTK3 theme through xsettingsd.')
+                path = config_path.resolve(strict=True)
+                if not (path.is_relative_to(Path.home().resolve()) or path.is_relative_to(config.resolve())):
+                    raise ValueError('Use a separate user-owned xsettingsd config.')
+                xsettings_config(path, current, GTK_SLOTS[0], running=True)
+                reload_xsettings(pidfd, live_theme, GTK_SLOTS[0])
+            return
+
+    legacy = Path.home() / '.xsettingsd'
+    path = legacy if os.access(legacy, os.R_OK) else config / 'xsettingsd/xsettingsd.conf'
+    xsettings_config(path, None, GTK_SLOTS[0])
+    with ExitStack() as stack:
+        try:
+            xsettingsd_provider(stack)
+        except NoXSettingsProvider:
+            subprocess.Popen(['xsettingsd', '-s', screen, '-c', str(path)], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        else:
+            raise ValueError('An XSETTINGS provider started during setup. Run setup again.')
+    for _ in range(10):
+        with ExitStack() as stack:
+            try:
+                _, _, live_theme = xsettingsd_provider(stack)
+            except NoXSettingsProvider:
+                pass
+            else:
+                if live_theme() == GTK_SLOTS[0].encode():
+                    return
+        time.sleep(0.05)
+    raise ValueError('xsettingsd did not report the new GTK3 theme.')
+
+
+def setup_gtk(logical, *, write, i3=False):
+    gtk = logical / 'integrations/gtk'
+    gtk4 = edit_app_config(logical.parent, Path('gtk-4.0/gtk.css'),
+                           lambda original: gtk4_settings(original, gtk / 'gtk4.css'), write=write)
+    try:
+        if gtk_base() is None:
+            raise ValueError('Install adw-gtk3-dark for GTK3 live switching.')
+        for slot in GTK_SLOTS:
+            if not theme_link(gtk_data_home(), Path('themes') / slot, gtk / slot, write=write):
+                return {'ready': False, 'message': 'GTK4 connected. Set up GTK3 for live switching.' if gtk4 else ''}
+        setup_xsettings(logical.parent, write=write, i3=i3)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        return {'ready': False, 'message': f'GTK4 connected. {error}' if write or gtk4 else ''}
+    return {'ready': bool(write or gtk4), 'message': 'Ready. Reopen libadwaita apps to load the palette.' if write or gtk4 else ''}
 
 
 def kde_scheme(root, logical, palette, put):
@@ -429,19 +676,37 @@ def kde_scheme(root, logical, palette, put):
         return f'Selected {slot} in KDE.'
 
 
-def apply(logical, ids, raw_palette, disabled):
+def template_root(logical):
     if logical != hooks['CONFIG']:
         raise ValueError('Theme templates require this shell’s Settings directory.')
     root = logical.resolve()
     shell = HERE.parents[1]
     if root.is_relative_to(shell) or shell.is_relative_to(root):
         raise ValueError('Theme templates require a Settings directory separate from the shell.')
+    return root
+
+
+def setup_status(logical):
+    template_root(logical)
+    results = {}
+    for app, status in (('qt', setup_qt), ('gtk', setup_gtk)):
+        try:
+            results[app] = status(logical, write=False)
+        except (OSError, ValueError) as error:
+            results[app] = {'ready': False, 'message': str(error)}
+    return results
+
+
+def apply(logical, ids, raw_palette, disabled, *, setup=False, i3=False):
+    root = template_root(logical)
     if not isinstance(raw_palette, dict) or any(
             not isinstance(raw_palette.get(role), str) or not HEX.fullmatch(raw_palette[role]) for role in ROLES):
         raise ValueError('Theme templates require a palette with six-digit RGB colours.')
     if not all(isinstance(values, list) and all(isinstance(item, str) for item in values)
                for values in (ids, disabled)):
         raise ValueError('Theme templates and disabled hooks must be lists of names.')
+    if setup and (len(ids) != 1 or ids[0] not in ('qt', 'gtk')):
+        raise ValueError('Choose Qt or GTK for one-time setup.')
     palette = {role: raw_palette[role].lower() for role in ROLES}
     logical.mkdir(parents=True, exist_ok=True)
     with opened(root.parent, DIR) as parent, ExitStack() as stack:
@@ -467,13 +732,20 @@ def apply(logical, ids, raw_palette, disabled):
                     message = 'Kitty palette ready.'
                 elif app == 'qt':
                     message = 'Qt palette ready.'
-                    if put('qt/palette.conf', qt_palette(palette)):
+                    changed = put('qt/palette.conf', qt_palette(palette))
+                    if setup:
+                        results[app] = setup_qt(logical, write=True)
+                        continue
+                    if changed:
                         if refresh_qtct(logical.parent):
                             message += ' Live reload requested from qtct.'
                         else:
                             message += ' Reopen apps to use the new colours.'
                 elif app == 'gtk':
-                    message = gtk_files(root, palette, put)
+                    message = gtk_files(root, palette, put, live=not setup)
+                    if setup:
+                        results[app] = setup_gtk(logical, write=True, i3=i3)
+                        continue
                 elif app == 'kde':
                     message = kde_scheme(root, logical, palette, put)
                 else:
@@ -488,9 +760,15 @@ def apply(logical, ids, raw_palette, disabled):
 
 if __name__ == '__main__':
     try:
-        op, config, selected, colours, off = sys.argv[1:]
-        if op != 'apply':
-            raise ValueError('Expected a theme template Apply.')
-        print(json.dumps({'templates': apply(Path(config), json.loads(selected), json.loads(colours), json.loads(off))}))
+        op, config, *args = sys.argv[1:]
+        if op == 'status' and not args:
+            results = setup_status(Path(config))
+        elif op in ('apply', 'setup'):
+            selected, colours, off, *options = args
+            results = apply(Path(config), json.loads(selected), json.loads(colours), json.loads(off),
+                            setup=op == 'setup', i3=options == ['i3'])
+        else:
+            raise ValueError('Expected a theme template action.')
+        print(json.dumps({'templates': results}))
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         print(json.dumps({'error': str(error)}))

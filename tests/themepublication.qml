@@ -58,9 +58,12 @@ ShellRoot {
             const base = config + "/integrations/";
             const disk = JSON.parse(root.read(Quickshell.env("HOME") + "/dotfiles/settings.json") || "{}");
             const page = win.loadedPage;
-            if (!page || !settings.ready || !theme.slugs.includes("nord") || !theme.currentSlug) return;
+            if (!page || !settings.ready || theme.loading || !theme.slugs.includes("nord")) return;
             const kitty = root.find(page, "kittyThemeToggle");
-            if (!kitty) return;
+            const apply = root.find(page, "applyThemeTemplates");
+            const qtSetup = root.find(page, "qtThemeSetup");
+            const gtkSetup = root.find(page, "gtkThemeSetup");
+            if (!kitty || !apply || !qtSetup || !gtkSetup) return;
             switch (root.step) {
             case 0:
                 root.check(settings.themeTemplates.join() === "qt,kde" && !kitty.checked,
@@ -69,6 +72,7 @@ ShellRoot {
                 Services.Colors.previewSlug = "dracula";
                 root.find(page, "kdeThemeToggle").toggled(false);
                 kitty.toggled(true);
+                root.find(page, "gtkThemeToggle").toggled(true);
                 root.find(page, "i3ThemeToggle").toggled(true);
                 settings.i3SettingsEnabled = false;
                 settings.barHeight = 34;
@@ -76,7 +80,7 @@ ShellRoot {
                 break;
             case 1:
                 if (disk.bar?.height !== 34) return;
-                root.check(disk.theme?.templates?.join() === "qt,kitty,i3" && disk.plugins?.i3Settings?.enabled === false,
+                root.check(disk.theme?.templates?.join() === "qt,kitty,gtk,i3" && disk.plugins?.i3Settings?.enabled === false,
                            "the linked Settings file saves template opt-outs, i3 editor preference and bar height");
                 root.check(!root.read(base + "kitty/revenant.conf"), "toggles and preview do not publish");
                 theme.reapplyExternals();
@@ -85,11 +89,21 @@ ShellRoot {
             case 2:
                 root.check(!theme.templatesRunning && !root.read(base + "qt/palette.conf"),
                            "rerunning personal hooks does not publish templates");
-                theme.apply("nord");
+                Services.Colors.previewSlug = "nord";
+                root.check(apply.enabled && !theme.currentSlug, "Apply is available before the first theme selection");
+                apply.clicked();
                 root.step++;
                 break;
             case 3:
-                if (!theme.templateResults.kitty || theme.templatesRunning) return;
+                if (!theme.templateResults.gtk || theme.templatesRunning) return;
+                root.check(root.read(base + "qt/palette.conf").includes("#282a36")
+                           && root.read(base + "gtk/gtk4.css").includes("#282a36") && !theme.currentSlug,
+                           "fresh Apply publishes Dracula for Qt and GTK while previewing another theme");
+                theme.apply("nord");
+                root.step++;
+                break;
+            case 4:
+                if (theme.templatesRunning || !root.read(base + "qt/palette.conf").includes("#2e3440")) return;
                 root.firstKittyPalette = root.read(base + "kitty/revenant.conf");
                 root.check(root.firstKittyPalette.includes("background #2e3440") && root.read(base + "qt/palette.conf").includes("#2e3440"),
                            "committing Nord publishes the opted-in Kitty and Qt palettes");
@@ -98,17 +112,38 @@ ShellRoot {
                 kitty.toggled(false);
                 root.step++;
                 break;
-            case 4:
-                if (disk.theme?.templates?.join() !== "qt,i3") return;
+            case 5:
+                if (disk.theme?.templates?.join() !== "qt,gtk,i3") return;
                 theme.apply("gruvbox");
                 root.step++;
                 break;
-            case 5:
+            case 6:
                 if (!root.read(base + "qt/palette.conf").includes("#282828") || theme.templatesRunning) return;
                 root.check(root.read(base + "kitty/revenant.conf") === root.firstKittyPalette,
                            "turning a template off keeps its last generated file");
                 root.check(root.read(base + "i3/colors.config").includes("client.background #282828"),
                            "subsequent Apply updates the still-enabled i3 palette");
+                settings.themeTemplates = ["i3"];
+                root.step++;
+                break;
+            case 7:
+                if (!qtSetup.enabled) return;
+                root.check(qtSetup.text === "Set up and enable", "Qt setup is available while its template is off");
+                qtSetup.keyActivate();
+                root.step++;
+                break;
+            case 8:
+                if (theme.templatesRunning) return;
+                root.check(settings.themeTemplates.includes("qt") && qtSetup.text === "Run setup again"
+                           && root.read(Services.Paths.home + "/.config/qt5ct/qt5ct.conf").includes("style=Fusion"),
+                           "Qt setup connects the palette and enables future updates");
+                gtkSetup.keyActivate();
+                root.step++;
+                break;
+            case 9:
+                if (theme.templatesRunning || disk.theme?.templates?.join() !== "i3,qt,gtk") return;
+                root.check(root.read(Services.Paths.home + "/.config/gtk-4.0/gtk.css").includes('/integrations/gtk/gtk4.css'),
+                           "GTK setup connects the libadwaita stylesheet and enables future updates");
                 root.finish();
                 break;
             }

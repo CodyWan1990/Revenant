@@ -2,6 +2,14 @@
 
 ## Opt in
 
+In **Settings → Shell → Plugins → GTK Theme**, choose **Set up and enable**
+to import the libadwaita palette and link the GTK3 themes. On i3, setup starts
+`xsettingsd` if the current X11 screen has no XSETTINGS provider. If another
+provider is active, select a generated GTK3 theme in that desktop's settings.
+On the Revenant i3 starter, `xsettingsd` starts again at the next login.
+
+## Manual setup
+
 Enable **GTK Theme** in **Settings → Shell → Plugins** and apply a theme.
 Revenant publishes files under `integrations/gtk/` in its settings directory.
 
@@ -13,10 +21,24 @@ if needed. In your XDG data directory’s `themes/`, link `RevenantGtkA` and
 Existing links work as they are. The two names let GTK3 notice a theme change
 even when you switch between dark palettes.
 
+For the default Revenant config name, create the links after applying the
+template:
+
+```sh
+themes=${XDG_DATA_HOME:-$HOME/.local/share}/themes
+generated=${XDG_CONFIG_HOME:-$HOME/.config}/revenant/integrations/gtk
+mkdir -p "$themes"
+ln -sT "$generated/RevenantGtkA" "$themes/RevenantGtkA"
+ln -sT "$generated/RevenantGtkB" "$themes/RevenantGtkB"
+```
+
 With both links in place and `xsettingsd` providing XSETTINGS on your display,
 Apply updates the inactive theme, changes only `Net/ThemeName` in the daemon’s
 config, and asks that process to reload. Live reload uses `python-xlib` and
-`dump_xsettings` from the `xsettingsd` package. If you use a different provider,
+`dump_xsettings` from the `xsettingsd` package. On a fresh i3 session without
+an XSETTINGS provider, create `${XDG_CONFIG_HOME:-$HOME/.config}/xsettingsd/xsettingsd.conf`
+with `Net/ThemeName "RevenantGtkA"`. The Revenant i3 starter starts `xsettingsd`
+at the next login when that file exists. If you use a different provider,
 select a generated theme through your desktop’s controls and reopen apps.
 
 ### Libadwaita
