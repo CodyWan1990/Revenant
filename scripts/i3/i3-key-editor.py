@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 
-from i3_config import (NotSetUp, config_lock, display_path, loaded_module, replace_files_and_reload,
+from i3_config import (NotSetUp, active_config_lock, display_path, loaded_module, replace_files_and_reload,
                        setup_module, substitute_include, validate_config)
 from keybinds import ACTION_LABEL, SECTION_HEADER, describe, pretty_keys
 
@@ -382,10 +382,9 @@ def main():
             "keys/10-general.config": "## ───── General ─────\n",
         })
         action = "list"
-    main_config, keys = loaded_module("keys.config")
     editing = action in {"save", "add", "remove", "replace"}
-    # All edits must validate and reload against a single consistent snapshot.
-    with config_lock(main_config, editing):
+    with active_config_lock(editing) as (main_config, included):
+        keys = loaded_module("keys.config", included)
         modules = read_modules(keys)
         if editing:
             edit_binding(main_config, keys, modules, action, *args)

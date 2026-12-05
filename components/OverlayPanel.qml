@@ -12,14 +12,15 @@ import "../services" as Services
 /// matches the title instead. i3/revenant.config (shipped here) floats it
 /// borderless and centres it on the focused output each time it maps.
 ///
-/// The window is sized to the panel's OverlaySurface child (the first child
-/// with `isOverlaySurface`, searched two levels deep), so give that surface a fixed width/height.
-/// Clicking another window = the panel loses focus = close (see "Focus loss").
+/// Transient panels size the window to their OverlaySurface and close on focus
+/// loss by default. Settings uses the same chrome with a WM-sized surface.
 FloatingWindow {
     id: panel
 
     property int focusDelayMs: 60
-    property bool closeOnFocusLoss: true
+    /// False for a regular window that can stay open alongside an overlay.
+    property bool transientPanel: true
+    property bool closeOnFocusLoss: transientPanel
     /// Logical open state — true from open() until close(); visible stays true
     /// slightly longer so the fade-out can play.
     property bool isOpen: false
@@ -79,8 +80,8 @@ FloatingWindow {
     // only one is open at a time. Without resizeFloating (a WM that honours
     // the window's own size requests, or none) the window already follows
     // implicitWidth/Height, so no command is needed.
-    onImplicitWidthChanged: if (isOpen) fitDelay.restart()
-    onImplicitHeightChanged: if (isOpen) fitDelay.restart()
+    onImplicitWidthChanged: if (transientPanel && isOpen) fitDelay.restart()
+    onImplicitHeightChanged: if (transientPanel && isOpen) fitDelay.restart()
     Timer {
         id: fitDelay
         interval: 30   // batch a burst of layout changes into one command
@@ -98,10 +99,10 @@ FloatingWindow {
     function toggle() { if (isOpen) close(); else open(); }
 
     function open() {
-        // One panel at a time, and no dropdown left hanging under it.
+        // Close any transient panel or dropdown left hanging under this one.
         if (Services.Ui.exclusivePanel && Services.Ui.exclusivePanel !== panel)
             Services.Ui.exclusivePanel.close();
-        Services.Ui.exclusivePanel = panel;
+        if (transientPanel) Services.Ui.exclusivePanel = panel;
         if (Services.Ui.openPopup) Services.Ui.openPopup.close();
 
         isOpen = true;
@@ -112,7 +113,7 @@ FloatingWindow {
         visible = true;
         contentOpacity = 1;
         focusDelay.start();
-        fitDelay.restart();   // the first layout can settle after the map
+        if (transientPanel) fitDelay.restart();   // layout can settle after the map
     }
 
     function close() {
@@ -141,8 +142,14 @@ FloatingWindow {
 
     Item {
         Window.onActiveChanged: {
-            if (Window.active) panel.hadFocus = true;
-            else if (panel.isOpen && panel.hadFocus && panel.closeOnFocusLoss) panel.close();
+            if (Window.active) {
+                panel.hadFocus = true;
+                if (!panel.transientPanel && panel.isOpen && panel.keyModel !== "none") {
+                    Services.KeyMode.claim(panel, panel.vimStartMode);
+                    if (panel.keyModel === "focus") Services.KeyMode.syncFocus(panel, focusProbe.editableFocused);
+                }
+            } else if (panel.isOpen && panel.hadFocus && panel.closeOnFocusLoss) panel.close();
+            else if (!panel.transientPanel) Services.KeyMode.release(panel);
         }
     }
 

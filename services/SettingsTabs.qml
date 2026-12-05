@@ -13,6 +13,7 @@ import "." as Services
 /// Optional `requires: "<feature>"` (a key of Services.Wm.features, listed in
 /// services/wm/WmBackend.qml) on a page or category hides it while the
 /// running window manager's backend lacks that feature.
+/// Optional `plugin: "<id>"` requires that bundled plugin to contribute now.
 /// Optional `keywords: [...]` on a page (and on an alias, for one part of a
 /// page) are extra words the sidebar search finds it by; see searchHit().
 QtObject {
@@ -20,13 +21,12 @@ QtObject {
         { id: "appearance", text: "Appearance", nerd: "", material: "palette", children: [
             { id: "theme", text: "Themes & wallpapers", nerd: "", material: "format_paint",
               source: "settings/pages/ThemePage.qml" },
-            { id: "theme_hooks", text: "Theme hooks", nerd: "󰐱", material: "sticky_note_2",
-              source: "settings/pages/ThemeHooksPage.qml" },
             { id: "shell_style", text: "Shell style", nerd: "", material: "style",
               keywords: ["vim", "keys", "keyboard navigation"],
               source: "settings/pages/ShellStylePage.qml" },
             { id: "fonts", text: "Fonts & icons", nerd: "", material: "text_fields",
-              keywords: ["text size", "font size", "typeface"], source: "settings/pages/FontsPage.qml" }
+              keywords: ["text size", "font size", "typeface"], source: "settings/pages/FontsPage.qml" },
+            ...Services.PluginCatalog.appearancePages
         ] },
         { separator: true },
         { id: "bar", text: "Bar", nerd: "", material: "storage", children: [
@@ -46,7 +46,10 @@ QtObject {
             { id: "screenshots", text: "Screenshots", nerd: "", material: "videocam",
               source: "settings/pages/ScreenshotsPage.qml" },
             { id: "weather", text: "Weather", nerd: "", material: "wb_cloudy",
-              source: "settings/pages/WeatherPage.qml" }
+              source: "settings/pages/WeatherPage.qml" },
+            { id: "plugins", text: "Plugins", nerd: "󰐱", material: "apps",
+              keywords: ["KDE Theme", "Plasma", "Dolphin", "Kate", "Okular", "GTK Theme", "Qt Theme", "Kitty Theme"],
+              source: "settings/pages/PluginsPage.qml" }
         ] },
         { separator: true },
         { id: "network", text: "Network", nerd: "", material: "signal_wifi_4_bar",
@@ -64,12 +67,8 @@ QtObject {
               source: "settings/pages/TouchpadPage.qml" }
         ] },
         { separator: true },
-        { id: "wm", text: "Window manager", nerd: "", material: "web_asset", children: [
-            { id: "keybinds", text: "Keybinds", nerd: "", material: "keyboard_capslock",
-              source: "settings/pages/KeybindEditorPage.qml", requires: "i3Config" },
-            { id: "i3_options", text: "Windows & gaps", nerd: "", material: "tune",
-              source: "settings/pages/I3OptionsPage.qml", requires: "i3Config" }
-        ] },
+        { id: "wm", text: "Window manager", nerd: "", material: "web_asset",
+          children: Services.PluginCatalog.i3Settings.pages },
         { separator: true },
         { id: "system", text: "System", nerd: "", material: "settings", children: [
             { id: "screen_power", text: "Screen & power", nerd: "", material: "bedtime",
@@ -89,9 +88,10 @@ QtObject {
         { id: "about", text: "About", nerd: "", material: "info", source: "settings/pages/AboutPage.qml" }
     ]
 
-    /// Whether a structure entry (page or category) is shown: the running
-    /// window manager's backend has the feature it `requires`.
-    function available(entry) { return entry !== null && Services.Wm.has(entry.requires); }
+    /// Both the WM requirement and the optional plugin gate must pass.
+    function available(entry) {
+        return entry != null && Services.Wm.has(entry.requires) && Services.PluginCatalog.provides(entry.plugin);
+    }
 
     /// Flattened for the sidebar list: { kind: "separator" | "category" | "page", … }.
     /// A page carries `category` (its parent's text) for the page header.
@@ -134,7 +134,9 @@ QtObject {
     /// (Icons & cursor was its own page), and so on Network, which was four
     /// pages (Overview, Wi-Fi, Connection details, Saved networks). Keep each
     /// old page title among its keywords.
-    readonly property var aliases: ({
+    readonly property var aliases: Object.assign({
+        i3_integration: { page: "plugins", section: "", keywords: ["i3 integration", "include hub", "i3 colours"] },
+        theme_hooks: { page: "plugins", section: "personal", keywords: ["theme hooks", "personal", "scripts"] },
         wallpapers: { page: "theme", section: "wallpapers", keywords: ["wallpapers", "background"] },
         presets: { page: "theme", section: "presets", keywords: ["presets", "looks"] },
         colours: { page: "theme", section: "colours", keywords: ["colours", "colors", "palette"] },
@@ -144,10 +146,8 @@ QtObject {
         wifi: { page: "network", section: "wifi", keywords: ["wi-fi", "wifi", "wireless", "networks nearby"] },
         network_details: { page: "network", section: "details",
                            keywords: ["connection details", "details", "troubleshooting", "ip address", "dns"] },
-        connections: { page: "network", section: "saved", keywords: ["saved networks", "vpn", "connections"] },
-        keybinds_default_apps: { page: "keybinds", section: "Default Apps",
-                                 keywords: ["default app shortcuts"], clearSearchOnAction: true }
-    })
+        connections: { page: "network", section: "saved", keywords: ["saved networks", "vpn", "connections"] }
+    }, Services.PluginCatalog.provides("i3-settings") ? Services.PluginCatalog.i3Settings.aliases : {})
 
     /// How the sidebar search finds `page` for `query` (trimmed, lower case):
     /// null for no match; { alias: "" } when its title, category or own

@@ -4,13 +4,11 @@ which are switched off.
 
 A hook is an executable that gets the active palette and recolours one thing.
 
-  built-in  <shell>/scripts/theming/hooks/NN-<id>.sh   (i3, rofi, kitty, gtk, ...)
   yours     <config>/hooks/theme.d/[NN-]<id>[.ext]      (<config> = ~/.config/<shell>)
 
-The id is the file name without the NN- prefix and the extension. A hook of
-yours with a built-in's id replaces that built-in. Hooks run in NN order
-(no prefix = 90), then by id. Switched-off ids are settings.json
-theme.hooksDisabled (Settings -> Appearance -> Theme hooks), or the JSON list
+The id is the file name without the NN- prefix and the extension. Hooks run
+in NN order (no prefix = 90, except former built-in slots), then by id. Switched-off ids are settings.json
+theme.hooksDisabled (Settings -> Shell -> Plugins -> Personal), or the JSON list
 in $REVENANT_HOOKS_DISABLED, which the shell passes so a change counts at once.
 
 Each hook is called as
@@ -28,11 +26,14 @@ Usage:
     theme-hooks.py run [--slug S] NAME BG FG COMMENT SELECTION RED GREEN YELLOW BLUE MAUVE CYAN
 """
 
+from contextlib import ExitStack
+import fcntl
 import json
 import os
 from pathlib import Path
 import re
 import signal
+import stat
 import subprocess
 import sys
 
@@ -42,6 +43,7 @@ HEX = re.compile(r"^[0-9a-fA-F]{3,8}$")
 PREFIX = re.compile(r"^(\d+)-")
 HOOK_TIMEOUT = 30  # seconds; a stuck hook must not hold up the theme queue
 NO_PREFIX_ORDER = 90
+RETIRED_ORDER = {"i3": 10, "rofi": 20, "kitty": 30, "gtk": 40, "qt": 50, "kde": 60}
 
 
 def shell_root():
@@ -54,7 +56,6 @@ def shell_root():
 
 ROOT = shell_root()
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / ROOT.name
-BUILTIN_DIR = ROOT / "scripts/theming/hooks"
 USER_DIR = CONFIG / "hooks/theme.d"
 
 
@@ -109,6 +110,10 @@ def disabled_ids():
                 return {str(v) for v in value}
         except ValueError:
             pass
+    return saved_disabled_ids()
+
+
+def saved_disabled_ids():
     try:
         data = json.loads((CONFIG / "settings.json").read_text())
         value = data.get("theme", {}).get("hooksDisabled", [])
@@ -117,7 +122,40 @@ def disabled_ids():
         return set()
 
 
-def scan(directory, builtin):
+def gtk_dispatch_allowed(fd):
+    # Check under the shared directory lock after the live hook list was
+    # captured. Saved opt-out and a pending/live managed grant both win.
+    if os.environ.get('REVENANT_GTK_MANAGED') == '1':
+        return False
+
+    def unique(items):
+        result = dict(items)
+        if len(result) != len(items):
+            raise ValueError('Cannot establish GTK hook policy with duplicate Settings keys')
+        return result
+
+    try:
+        settings_fd = os.open('settings.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+    except FileNotFoundError:
+        return True
+    with os.fdopen(settings_fd, encoding='utf-8') as stream:
+        if not stat.S_ISREG(os.fstat(settings_fd).st_mode):
+            raise ValueError('GTK hook policy is not a regular Settings file')
+        text = stream.read(1024 * 1024 + 1)
+        if len(text) > 1024 * 1024:
+            raise ValueError('GTK hook policy exceeds the supported Settings size')
+        data = json.loads(text, object_pairs_hook=unique)
+    try:
+        managed = data.get('plugins', {}).get('gtkTheme', {})
+        off = data.get('theme', {}).get('hooksDisabled', [])
+        if not isinstance(off, list) or any(not isinstance(key, str) for key in off) or not isinstance(managed, dict):
+            raise ValueError('Invalid saved GTK hook policy')
+        return managed.get('enabled', False) is False and 'gtk' not in off
+    except (AttributeError, TypeError) as exc:
+        raise ValueError('Invalid saved GTK hook policy') from exc
+
+
+def scan(directory):
     hooks = {}
     try:
         entries = sorted(directory.iterdir())
@@ -127,6 +165,8 @@ def scan(directory, builtin):
         if not path.is_file() or skipped_name(path.name):
             continue
         order, hook_id = parse_name(path)
+        if not PREFIX.match(path.name):
+            order = RETIRED_ORDER.get(hook_id, order)
         label, lines = parse_header(path)
         hooks[hook_id] = {
             "id": hook_id,
@@ -137,7 +177,7 @@ def scan(directory, builtin):
             "summary": lines[0] if lines else "",
             "details": " ".join(lines[1:]),
             "order": order,
-            "builtin": builtin,
+            "builtin": False,
             "overrides": False,
             "executable": os.access(path, os.X_OK),
             "path": str(path),
@@ -145,14 +185,39 @@ def scan(directory, builtin):
     return hooks
 
 
+def custom_hooks(config, hook_id):
+    """Same identity rules as the runner, but do not hide ambiguous entries."""
+    directory = config / "hooks/theme.d"
+    try:
+        entries = sorted(directory.iterdir())
+    except FileNotFoundError:
+        # An absent directory is fine, but a broken redirect is not.
+        for path in (directory.parent, directory):
+            if path.is_symlink() and not path.is_dir():
+                raise ValueError(f"Cannot inspect {hook_id} hook policy: {path}")
+        return []
+    matching = []
+    for path in entries:
+        if skipped_name(path.name) or parse_name(path)[1] != hook_id:
+            continue
+        info = path.stat()
+        if not path.is_file() or not os.access(path, os.R_OK):
+            raise ValueError(f"Cannot inspect {hook_id} hook: {path}")
+        matching.append((str(path), str(path.resolve(strict=True)), info.st_dev, info.st_ino,
+                         info.st_mode, info.st_mtime_ns, info.st_ctime_ns, os.access(path, os.X_OK)))
+    return matching
+
+
+def kitty_hooks(config):
+    return custom_hooks(config, "kitty")
+
+
+def custom_hook_enabled(config, hook_id):
+    return any(entry[-1] for entry in custom_hooks(config, hook_id))
+
+
 def all_hooks():
-    hooks = scan(BUILTIN_DIR, True)
-    for hook_id, hook in scan(USER_DIR, False).items():
-        if hook_id in hooks:
-            hook["overrides"] = True
-            if not PREFIX.match(Path(hook["path"]).name):
-                hook["order"] = hooks[hook_id]["order"]  # keep the built-in's slot
-        hooks[hook_id] = hook
+    hooks = scan(USER_DIR)
     off = disabled_ids()
     result = sorted(hooks.values(), key=lambda h: (h["order"], h["id"]))
     for hook in result:
@@ -195,8 +260,43 @@ def cmd_run(argv):
             print(f"theme-hooks: {hook['id']} is not executable (chmod +x {hook['path']})", file=sys.stderr)
             continue
         try:
-            with subprocess.Popen([hook["path"], name, *colours], env=env,
-                                  stdin=subprocess.DEVNULL, start_new_session=True) as process:
+            with ExitStack() as stack:
+                if hook["id"] == "gtk":
+                    # On a fresh install there may be no Settings directory yet.
+                    # Do not dispatch without the same physical root lock that
+                    # the managed writer will take after cutover.
+                    CONFIG.mkdir(parents=True, exist_ok=True)
+                    fd = os.open(CONFIG, os.O_RDONLY | os.O_DIRECTORY)
+                    stack.callback(os.close, fd)
+                    fcntl.flock(fd, fcntl.LOCK_EX)
+                    if not os.path.samestat(CONFIG.stat(), os.fstat(fd)):
+                        raise ValueError('Settings root changed while waiting for the GTK hook lock')
+                    if not gtk_dispatch_allowed(fd):
+                        print('theme-hooks: GTK hook skipped; saved or live GTK policy blocks legacy dispatch', file=sys.stderr)
+                        continue
+                    if next((h for h in all_hooks() if h['id'] == 'gtk'), None) != hook:
+                        continue
+                if hook["id"] in ("i3", "kitty", "qt", "kde"):
+                    # The integration worker takes the same settings-root lock.
+                    # Keep an already dispatched custom hook separate even if
+                    # its setting or file changes while it runs.
+                    fd = os.open(CONFIG, os.O_RDONLY | os.O_DIRECTORY)
+                    stack.callback(os.close, fd)
+                    fcntl.flock(fd, fcntl.LOCK_EX)
+                    if hook["id"] in ("kitty", "qt", "kde"):
+                        hook_id = hook["id"]
+                        info = CONFIG.stat()
+                        if not os.path.samestat(info, os.fstat(fd)):
+                            raise ValueError(f"Settings root changed while waiting for the {hook_id} hook lock")
+                        # An older live snapshot must not override a saved disable.
+                        if hook_id in saved_disabled_ids():
+                            continue
+                        custom_hooks(CONFIG, hook_id)
+                        current = next((h for h in all_hooks() if h["id"] == hook_id), None)
+                        if current != hook:
+                            continue
+                process = stack.enter_context(subprocess.Popen([hook["path"], name, *colours], env=env,
+                                              stdin=subprocess.DEVNULL, start_new_session=True))
                 try:
                     code = process.wait(timeout=HOOK_TIMEOUT)
                 except subprocess.TimeoutExpired:
@@ -206,7 +306,7 @@ def cmd_run(argv):
                     except ProcessLookupError:
                         pass  # the entire group already exited
                     continue
-        except OSError as error:
+        except (OSError, ValueError) as error:
             print(f"theme-hooks: hook {hook['id']} could not start: {error}", file=sys.stderr)
             continue
         if code != 0:

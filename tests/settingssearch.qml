@@ -40,7 +40,8 @@ ShellRoot {
         ["saved networks", "network", "connections"],
         ["connection details", "network", "network_details"],
         ["troubleshooting", "network", "network_details"],
-        ["overview", "network", "network_overview"]
+        ["overview", "network", "network_overview"],
+        ["Theme hooks", "plugins", "theme_hooks"]
     ]
 
     property int step: 0

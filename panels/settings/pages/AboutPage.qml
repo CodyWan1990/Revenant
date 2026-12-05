@@ -133,7 +133,7 @@ SettingsUi.SettingsPage {
         }
         SettingsUi.InfoRow {
             label: "Window manager"; value: root.wmText
-            Components.LinkButton { visible: Services.Wm.has("i3Config"); text: "Keybinds"; pageId: "keybinds" }
+            Components.LinkButton { visible: Services.SettingsTabs.pageById("keybinds") !== null; text: "Keybinds"; pageId: "keybinds" }
         }
     }
 

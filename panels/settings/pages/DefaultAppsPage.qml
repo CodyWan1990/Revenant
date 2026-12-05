@@ -125,7 +125,7 @@ SettingsUi.SettingsPage {
             }
             Components.LinkButton {
                 anchors.verticalCenter: checkAgain.verticalCenter
-                visible: Services.Wm.has("i3Config")
+                visible: Services.SettingsTabs.pageById("keybinds") !== null
                 text: "Keyboard shortcuts for these apps"
                 pageId: "keybinds_default_apps"
             }

@@ -444,23 +444,18 @@ def i3_change(entry_id, change):
         raise ValueError("i3 isn't running.")
     _, index, digest = entry_id.split(":")
     index = int(index)
-    path = i3_config()
-    original = path.read_text(encoding="utf-8")
-    lines = original.splitlines()
-    if index >= len(lines) or i3_id(index, lines[index]) != entry_id:
-        raise ValueError("The i3 config changed. Refresh and try again.")
-    change(lines, index)
-    updated = "\n".join(lines) + ("\n" if original.endswith("\n") else "")
-    # The same lock and i3 -C check as the Keybinds and i3 Options editors,
-    # so two Settings pages can't write the main config at once.
-    with i3_config_module.config_lock(path, True):
+    with i3_config_module.active_config_lock(True) as (path, _):
+        original = path.read_text(encoding="utf-8")
+        lines = original.splitlines()
+        if not 0 <= index < len(lines) or i3_id(index, lines[index]) != entry_id:
+            raise ValueError("The i3 config changed. Refresh and try again.")
+        change(lines, index)
+        updated = "\n".join(lines) + ("\n" if original.endswith("\n") else "")
         with tempfile.TemporaryDirectory(prefix="autostart-check-") as staging:
             staged = Path(staging) / "config"
             staged.write_text(updated, encoding="utf-8")
             i3_config_module.validate_config(staged, path.parent)
-        if path.read_text(encoding="utf-8") != original:
-            raise ValueError("The i3 config changed meanwhile. Refresh and try again.")
-        i3_config_module.write_atomically(path, updated)
+        i3_config_module.replace_files_and_reload([(path, original, updated)], reload=False)
 
 
 def i3_set_enabled(entry_id, enabled):

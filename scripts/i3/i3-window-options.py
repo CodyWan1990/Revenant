@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-from i3_config import (NotSetUp, command, config_lock, ipc, loaded_module, replace_and_reload,
+from i3_config import (NotSetUp, command, active_config_lock, ipc, loaded_module, replace_and_reload,
                        setup_module, substitute_include, validate_config)
 
 # The shell's own windows are titled with its config name (the directory
@@ -198,8 +198,8 @@ def main():
         setup_module(MODULE, lambda modules: {
             MODULE: "# Window geometry and decorations, edited in Revenant's Settings → i3 Options.\n"})
         action = "read"
-    main_path, module = loaded_module(MODULE)
-    with config_lock(main_path, action in {"apply", "borders"}):
+    with active_config_lock(action in {"apply", "borders"}) as (main_path, included):
+        module = loaded_module(MODULE, included)
         source = module.read_text()
         warning = ""
         if action == "apply":

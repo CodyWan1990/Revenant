@@ -63,7 +63,7 @@ SettingsUi.SettingsPage {
             + "the whole screen. You can then copy it, save it, or draw on it first."
 
         Components.LinkButton {
-            visible: Services.Wm.has("i3Config")
+            visible: Services.SettingsTabs.pageById("keybinds") !== null
             text: "See or change the screenshot keys"
             pageId: "keybinds"
         }

@@ -23,8 +23,6 @@ PopupWindow {
     // and the gaps between cards show the window colour — make that the border.
     color: Services.Colors.notifUnderline
 
-    // popups, not notifications: those now outlive their toast, and keying the
-    // window off them would leave this surface mapped until the user cleared.
     visible: isThisScreen
         && !Services.NotifManager.dndEnabled
         && Services.NotifManager.popups.length > 0
@@ -36,10 +34,7 @@ PopupWindow {
         spacing: 2
 
         Repeater {
-            // Already capped at maxVisible and filtered to the unexpired, so
-            // membership is the visibility test. An index gate here would mean
-            // "the oldest few" now that notifications outlive their toast.
-            model: Services.NotifManager.popups
+            model: toast.visible ? Services.NotifManager.popups : null
 
             delegate: Rectangle {
                 id: card

@@ -31,7 +31,7 @@ SettingsUi.SettingsPage {
             + "then start typing an app's name."
 
         Components.LinkButton {
-            visible: Services.Wm.has("i3Config")
+            visible: Services.SettingsTabs.pageById("keybinds") !== null
             text: "See or change the launcher's key"
             pageId: "keybinds"
         }

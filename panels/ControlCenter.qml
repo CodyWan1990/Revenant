@@ -304,7 +304,7 @@ Components.WidgetPopup {
 
                 ControlCenterUi.NotificationsSection {
                     visible: root.page === "notifications"
-                    active: root.page === "notifications"
+                    active: root.visible && visible
                 }
             }
         }

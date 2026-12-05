@@ -1,0 +1,20 @@
+#!/bin/sh
+case "$1:${3##*/}" in
+    -c:settings.json)
+        mode=$(cat "$HOME/settings-control" 2>/dev/null)
+        printf '%s\n' "$mode" > "$HOME/settings-started"
+        while :; do
+            case "$(cat "$HOME/settings-control" 2>/dev/null)" in hold*) sleep 0.02 ;; *) break ;; esac
+        done
+        if [ "$mode" = hold-off ] || [ "$mode" = hold-hook ]; then
+            "$FIXTURE_PYTHON3" "$@"
+            status=$?
+            cp "$3" "$HOME/disk-after-held-write"
+            exit "$status"
+        fi
+        if [ "$mode" = fail ]; then
+            printf '%s\n' 'Fixture: injected Settings save failure' >&2
+            exit 1
+        fi ;;
+esac
+exec "$FIXTURE_PYTHON3" "$@"

@@ -1,0 +1,14 @@
+#!/bin/sh
+if [ "${1:-}" = -B ] && [ "${2##*/}" = kitty-integration.py ] && [ "${3:-}" = publish ]; then
+    printf '%s\n' "$7" >> "$HOME/kitty-attempts"
+    while [ -s "$HOME/hold-kitty" ]; do sleep 0.02; done
+    reply=$("$FIXTURE_PYTHON3" "$@")
+    status=$?
+    printf '%s\n' "$reply" >> "$HOME/kitty-replies"
+    printf '%s\n' "$reply"
+    exit "$status"
+elif [ "${1:-}" = -c ] && [ "${3##*/}" = settings.json ] && [ -s "$HOME/hold-kitty-save" ]; then
+    printf '%s\n' waiting > "$HOME/kitty-save-waiting"
+    while [ -s "$HOME/hold-kitty-save" ]; do sleep 0.02; done
+fi
+exec "$FIXTURE_PYTHON3" "$@"

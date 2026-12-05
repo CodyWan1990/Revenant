@@ -27,7 +27,7 @@ FocusScope {
         let idx = picker.themeSelectedIndex;
         if (idx < 0 || idx >= m.length) return;
         if (m[idx].add === true) picker.openCreateTheme();
-        else Services.Theme.apply(m[idx].slug);   // stay open to preview
+        else picker.audition(m[idx].slug);
     }
 
     readonly property int columns: Math.max(1, Math.floor((themeGrid.width - 32) / 200))
@@ -77,7 +77,10 @@ FocusScope {
                 Keys.forwardTo: picker.vimForward
                 Keys.onEscapePressed: picker.creatingTheme
                     ? (picker.creatingTheme = false) : picker.close()
-                Keys.onReturnPressed: root.activateSelected()
+                Keys.onReturnPressed: event => {
+                    if (event.modifiers & Qt.ControlModifier) picker.applyPreview();
+                    else root.activateSelected();
+                }
                 Keys.onLeftPressed: root.navThemes("left")
                 Keys.onRightPressed: root.navThemes("right")
                 Keys.onUpPressed: root.navThemes("up")
@@ -88,7 +91,7 @@ FocusScope {
         GridView {
             id: themeGrid
             width: parent.width
-            height: parent.height - header.height
+            height: parent.height - header.height - (applyButton.visible ? applyButton.height : 0)
             leftMargin: 16
             rightMargin: 16
             topMargin: 12
@@ -124,7 +127,7 @@ FocusScope {
                     onClicked: {
                         picker.themeSelectedIndex = themeCell.index;
                         if (themeCell.isAdd) picker.openCreateTheme();
-                        else Services.Theme.apply(themeCell.modelData.slug);   // stay open to preview
+                        else picker.audition(themeCell.modelData.slug);
                     }
 
                     Column {
@@ -195,6 +198,16 @@ FocusScope {
                     }
                 }
             }
+        }
+
+        Components.TextButton {
+            id: applyButton
+            objectName: "applyThemePreview"
+            anchors.horizontalCenter: parent.horizontalCenter
+
+            enabled: !!picker.previewSlug
+            text: "Apply preview (Ctrl+Enter)"
+            onClicked: picker.applyPreview()
         }
     }
 }

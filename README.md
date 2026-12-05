@@ -18,7 +18,8 @@ rofi:
   keybind cheat sheet and notepad
 - a Settings window that also edits your i3 keybinds and window options
   (checked with `i3 -C`), X11 monitor layout, autostart, default apps,
-  Wi-Fi, Bluetooth, polkit prompts, and the theme of i3, kitty, GTK and Qt
+  Wi-Fi, Bluetooth, polkit prompts, and KDE theming, with opt-in theme
+  integration for i3, Kitty, GTK3 and Qt
 
 > [!NOTE]
 > **Built with AI.** Much of Revenant's code and documentation was written
@@ -42,7 +43,11 @@ widgets and theme hooks, and drive the shell over IPC. The shell copies it to
 Claude Code reads `CLAUDE.md` rather than `AGENTS.md`: the shell's `CLAUDE.md`
 imports it, and so does the one created in `~/.config/revenant/`.
 
-There's no compositor: every window is opaque and square (see *X11 rules*).
+Revenant does not require or manage a compositor. **Settings → Shell → Plugins**
+controls bundled contributions. **i3 Settings** is on by default and contributes
+only on a backend with `i3Config`. Turning it off hides its editors without
+changing i3 or its config. See [Bundled plugins](plugins/README.md) for the scope,
+IPC targets, and what stays available.
 The window-manager seam is `Services.Wm` (`services/Wm.qml`), which forwards
 to one backend in `services/wm/`: `i3` (a long-lived `i3-msg -t subscribe`
 in, `i3-msg` commands out) or `none` (no supported WM). The `wm.backend`
@@ -71,7 +76,7 @@ Debian/Ubuntu, Arch and Fedora families and needs network access and `sudo`
 for system changes.
 
 ```sh
-git clone https://github.com/CodyWan1990/Revenant.git ~/Projects/revenant
+git clone @REPO_URL@ ~/Projects/revenant
 cd ~/Projects/revenant
 ./install.sh --fresh --dry-run
 ./install.sh --fresh
@@ -183,7 +188,7 @@ Optional; each feature hides or says what's missing without them:
 `cava` (audio visualiser), `brightnessctl`, `power-profiles-daemon`,
 `headsetcontrol`, `dex` (`dex-autostart` package on Fedora, for XDG autostart), `flatpak` / `snap` (update counts),
 a polkit agent such as polkit-gnome or lxpolkit (when the shell isn't the
-agent), kitty (themed whenever it is installed).
+agent), and `kitty` (see [Kitty theme setup](plugins/README.md#use-kitty-theme)).
 
 ## Files
 
@@ -204,7 +209,12 @@ change as saved; a visible change alone does not mean it will survive a restart.
 
 | Settings page | Writes | How |
 |---|---|---|
-| Themes & wallpapers | `i3-colors.config`, kitty, GTK, Qt, rofi, your hooks | `scripts/theming/apply-theme-externals.sh` (see *Theming*) |
+| Themes & wallpapers | What your enabled hooks write | `scripts/theming/apply-theme-externals.sh` (see *Theming*) |
+| Shell → Plugins → KDE Theme | Managed `.colors` files under `integrations/kde/color-schemes/`; KDE settings in `kdeglobals` via `plasma-apply-colorscheme` | [One-switch KDE setup](plugins/README.md#use-kde-theme) |
+| Shell → Plugins → Qt Theme | `integrations/qt/palette.conf` in the Revenant settings directory; modification times of compatible Qtct directories, not their config files | [Opt-in and manual Fusion setup](plugins/README.md#use-qt-theme) |
+| Shell → Plugins → GTK Theme | Inactive GTK3 slot and libadwaita palette under `integrations/gtk/`; live `Net/ThemeName` via the reviewed `xsettingsd` | [explicit opt-in and manual bridges](plugins/gtktheme/README.md) |
+| Shell → Plugins → Kitty theme | `integrations/kitty/revenant.conf` in the Revenant settings directory; no Kitty config edits | [Off by default; one switch and a native Kitty include](plugins/README.md#use-kitty-theme) |
+| Shell → Plugins → i3 Settings | `integrations/i3/revenant.config` and `integrations/i3/colors.config` in the Revenant settings directory | [approval for future theme changes](docs/installer.md#approve-theme-changes); requires an existing loaded hub |
 | Keybinds | i3 `modules/keys/*.config` | `scripts/i3/i3-key-editor.py` |
 | Windows & gaps | i3 `modules/window-options.config` | `scripts/i3/i3-window-options.py` |
 | Monitors | xrandr now; `monitors.json` in the state dir for later sessions | `scripts/system/monitor-layout.py` |
@@ -271,15 +281,17 @@ If rollback fails, reconnect a monitor if needed and choose **Retry rollback**.
 If the page says no layout is waiting for confirmation, it is showing the
 current layout, not confirming that the old one was restored.
 
-## X11 rules (no compositor)
+## X11 rules
 
 - **Window types.** Only the bar is a `PanelWindow` (i3 docks it). Dropdowns
   and toasts are `PopupWindow`s (override-redirect, mouse-only). Keyboard
   panels are `FloatingWindow`s; Quickshell sets no WM_CLASS, so
-  `i3/revenant.config` matches their title, `revenant` (`revenant-shot` for the
-  screenshot selector).
-- **No alpha.** Every window is opaque and square. Fades, item opacity and
-  rounded shapes *inside* a window are fine: Qt blends those itself.
+  `i3/revenant.config` matches `revenant` for transient panels and
+  `revenant-shot` for the screenshot selector. Settings (`revenant-settings`)
+  is a regular i3 tile.
+- **Without a compositor**, windows are opaque and square. Fades, item
+  opacity and rounded shapes *inside* a window still work: Qt blends those
+  itself.
 - **Panels fit their content through i3.** A keyboard panel is sized from its
   `OverlaySurface`, but i3 keeps a floating window's size once mapped and
   ignores the window's own resizes, so `OverlayPanel` sends i3
@@ -386,19 +398,26 @@ is a template.
 
 ## Settings window
 
+Settings stays open when focus moves to another app or Revenant panel. Close
+it with Escape (after dismissing a search or detail), your normal i3 close
+binding, or the Settings toggle. No additional i3 rules are needed with the
+shipped config.
+
 `panels/SettingsWindow.qml`, with the sidebar defined as data in
-`services/SettingsTabs.qml` and one file per page in `panels/settings/pages/`.
+`services/SettingsTabs.qml`. Core pages live in `panels/settings/pages/`; the
+i3 Settings editors live in [`plugins/i3settings/`](plugins/i3settings/).
 The sidebar groups the pages: Appearance, Bar, Shell (launcher, notifications,
-OSD, screenshots, weather), Network, Devices (Bluetooth, monitors, keyboard),
-Window manager (keybinds, i3 options), System (screen & power, systemd, autostart,
-default apps, updates, admin prompts), then About.
+OSD, screenshots, weather, Plugins), Network, Devices (Bluetooth, monitors, keyboard),
+Window manager (Keybinds and Windows & gaps, when i3 Settings is available),
+System (screen & power, systemd, autostart, default apps, updates, admin prompts),
+then About.
 Every page is a `SettingsUi.SettingsPage`, which gives it the keyboard row
 cursor (`check-architecture.sh` enforces this). Bar → Widgets is
 [`BarWidgetsPage.qml`](panels/settings/pages/BarWidgetsPage.qml), which drives
 `KeyNavCursor` itself and opens
 [`WidgetEditor.qml`](components/widgeteditor/WidgetEditor.qml) for instance options.
 
-On i3, **Default apps → Keyboard shortcuts for these apps** opens the
+When i3 Settings is available, **Default apps → Keyboard shortcuts for these apps** opens the
 **Default Apps** section of Keybinds and clears the current Settings filter.
 This link does not change a binding or a MIME association.
 
@@ -411,31 +430,48 @@ overwritten). The active slug is in the state dir's `current`;
 `services/Colors.qml` watches it and recolours the shell live.
 
 On every apply, `scripts/theming/apply-theme-externals.sh <slug>` loads the
-palette and runs the **theme hooks** through `scripts/theming/theme-hooks.py`:
+palette and runs enabled executables in `~/.config/revenant/hooks/theme.d/`
+through `scripts/theming/theme-hooks.py`. Hooks receive
+`NAME BG FG COMMENT SELECTION RED GREEN YELLOW BLUE MAUVE CYAN` (hex, no
+`#`) and `THEME_*` variables for all 14 palette keys. `NN-` in front sets the
+order.
 
-- built-in, in `scripts/theming/hooks/`: `10-i3` (`~/.config/revenant/i3-colors.config`,
-  reloading i3 if your config includes it), `20-rofi` (`colors.rasi`, only one
-  it wrote), `30-kitty` (`current-theme.conf`, which it includes at the end
-  of `kitty.conf` unless that already mentions it), `40-gtk` (GTK 3 live through a generated theme and
-  xsettingsd; GTK 4 `gtk.css`), `50-qt` (qt5ct/qt6ct palettes, Fusion),
-  `60-kde` (`plasma-apply-colorscheme`, if installed);
-- yours: every executable in `~/.config/revenant/hooks/theme.d/`, called with
-  `NAME BG FG COMMENT SELECTION RED GREEN YELLOW BLUE MAUVE CYAN` (hex, no
-  `#`) and `THEME_*` variables for all 14 palette keys. A hook named like a
-  built-in replaces it; `NN-` in front sets the order.
+Manage those scripts in [Settings → Shell → Plugins → Personal](plugins/README.md#use-personal-theme-scripts).
+The switch only changes `theme.hooksDisabled`; **Re-apply current theme**
+runs enabled personal scripts, not bundled integrations. Other switchers
+(such as Awesome’s) use the same hooks through `apply-theme.sh`. See
+[the hook-writing guide](AGENTS.md) for the script interface.
 
-**Settings → Appearance → Theme hooks** switches each one on or off
-(`theme.hooksDisabled`). `apply-theme.sh NAME BG …` runs the same hooks for
-other switchers (awesome's). See [AGENTS.md](AGENTS.md) for writing one.
+For i3 window colours, use [Settings → Shell → Plugins → i3 Settings](plugins/README.md#use-i3-settings).
+The built-in `i3` theme hook was removed. The plugin can publish palettes
+and reload i3 when needed on **Apply**, after approval and only with an
+[existing loaded include hub](docs/installer.md#opt-in-i3-include-hub).
+It does not add or migrate includes.
 
-The [GTK hook](scripts/theming/hooks/40-gtk.sh) only replaces custom
-`gtk-3.0/gtk.css` or `gtk-4.0/gtk.css` under `~/.config` (or
-`$XDG_CONFIG_HOME`) after verifying a matching `gtk.css.nirbak` beside it.
-If it can't make the backup, or the existing backup doesn't match, it leaves
-that CSS in place and reports the error. It never overwrites the backup.
-To restore your custom CSS, turn off **GTK apps** in **Theme hooks**, then
-restore the verified backup to `gtk.css`. Turning off a hook does not undo
-changes it already made, including GTK theme selection.
+For Kitty colours, use [Settings → Shell → Plugins → Kitty theme](plugins/README.md#use-kitty-theme).
+The bundled Kitty and Rofi hooks were retired; this does not remove custom
+hooks or old app configs. See [what changes on update](docs/installer.md#retired-kitty-and-rofi-hooks).
+
+The bundled `40-gtk` hook was retired.
+Your custom scripts keep their IDs and order: an unnumbered `gtk.sh` keeps
+slot `40`, while a numbered hook uses its prefix. See
+[what changes on update](docs/installer.md#retired-gtk-hook).
+
+For GTK colours on theme changes, use the opt-in
+[GTK Theme plugin](plugins/gtktheme/README.md). If a custom `gtk` hook is enabled,
+turn it off in **Settings → Shell → Plugins → Personal** before review. If
+there is no such hook, skip that step. The plugin uses a reviewed live
+GTK3 provider and a manual import for compatible libadwaita apps, not
+generic GTK4 styling.
+
+For Qtct colours, use the opt-in [Qt Theme plugin](plugins/README.md#use-qt-theme).
+Turn it on and apply a theme to publish the palette, then select Fusion
+and the managed palette yourself in Qtct. The [bundled `50-qt` hook was retired](docs/installer.md#retired-qt-hook);
+custom hooks and old palettes stay in place.
+
+For KDE colours, turn on [Settings → Shell → Plugins → KDE Theme](plugins/README.md#use-kde-theme),
+wait for the setting to save, then apply a theme. The plugin is off by default;
+it verifies scheme selection, not app repaint. The [bundled `60-kde` hook was retired](docs/installer.md#retired-kde-hook).
 
 After 30 seconds, the [hook runner](scripts/theming/theme-hooks.py) kills
 the timed-out hook's process group (including children still in that group),
@@ -536,6 +572,7 @@ Selected checks (the gate runs all discovered suites, not just this list):
 | `tests/notifhistory.qml` | notification history and toast selection |
 | `tests/i3backend.qml` | the i3 backend's reducer (`services/wm/I3Backend.qml`): workspaces, tree walk, MRU, outputs |
 | `tests/wm.qml` | `services/Wm.qml`: the backend contract (feature keys), forwarding, the deprecated `Services.I3`, `requires:` on Settings pages |
+| `tests/plugins.qml` | bundled i3 Settings: capability gate, stable targets and fallback, toggle persistence across restart, and no changes to fixture i3 config |
 | `tests/userwidgets.qml` | user widgets: catalog merge, option keys kept before the scan, broken folders reported, reload on save |
 | `check-widget.sh examples/widgets/*` | the example user widgets load in a sandbox (and so the `qs.*` imports work) |
 
@@ -584,7 +621,8 @@ lib/                 non-visual helpers (JsonScript, PolledProcess, QueuedProces
 components/          shared building blocks (text, buttons, cards, popups, …)
   bar/  controlcenter/  clipboard/  settings/  screenshot/   pieces used by one area
 panels/              windows and dropdowns (TopBar, ControlCenter, ClipboardPanel, …)
-  settings/pages/    one file per Settings page
+  settings/pages/    core Settings pages
+plugins/             bundled Settings contributions (i3settings/)
 widgets/             bar widgets; file = catalog type (services/WidgetCatalog.qml)
 scripts/             clipboard/  screenshot/  theming/  i3/  system/  install/  dev/
 i3/                  revenant.config (rules) and revenant-keys.config (default binds)
@@ -605,8 +643,12 @@ Settings controls, fonts and spacing: [docs/settings-ui.md](docs/settings-ui.md)
 | Script | Used by | Notes |
 |---|---|---|
 | `theming/apply-theme-externals.sh` | Theme | loads the palette, runs the hooks |
-| `theming/theme-hooks.py`, `hooks/*`, `hook-lib.sh` | the above, Settings → Theme hooks | the hook runner (`run`, `list`) and the built-ins |
-| `theming/apply-theme.sh`, `kitty-theme.sh` | other switchers; `30-kitty` | the hooks for a bare palette; kitty |
+| `theming/theme-hooks.py`, `hooks/*`, `hook-lib.sh` | the above, Settings → Shell → Plugins → Personal | the hook runner (`run`, `list`) for custom hooks |
+| `theming/apply-theme.sh` | other switchers | the hooks for a bare palette; does not run bundled theme plugins |
+| [`theming/kde-integration.py`](scripts/theming/kde-integration.py) | KDE Theme plugin | publishes the inactive managed scheme and verifies selection after calling the Plasma tool |
+| [`theming/qt-integration.py`](scripts/theming/qt-integration.py) | Qt Theme plugin | publishes committed palettes and requests refresh by changing compatible Qtct directory timestamps |
+| `theming/kitty-integration.py` | Kitty theme plugin | checks the managed path when enabling and publishes the managed Kitty include |
+| `theming/kitty-theme.sh` | legacy callers | retired entry point; prints setup guidance and exits with status `1` without writing |
 | `theming/wallpaper.sh`, `apply-wallpaper.sh` | Wallpapers / Theme, login | xwallpaper `--daemon` (follows monitor changes) |
 | `screenshot/screenshot-capture.sh` | Print binds, IPC `screenshot` | maim (BMP) + window rects → IPC `screenshotSelect`; rects from the i3 tree, or from `ewmh-windows.py` when `i3-msg -t get_version` fails |
 | `screenshot/ewmh-windows.py` | `screenshot-capture.sh` (no i3) | needs python3-xlib; prints the focused window rect, then all shown window rects, topmost first; both empty when the WM keeps no EWMH client list |

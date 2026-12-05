@@ -27,7 +27,11 @@ if [ -d "$fake" ]; then
         *" -t get_tree "*) echo "$*" >> "$fake/queries"; echo '{"id":1,"type":"root","window":null,"nodes":[],"floating_nodes":[]}'; exit 0 ;;
         *" -t get_config "*)
             [ -f "$fake/modules/keys.config" ] || exit 1
-            printf '{"included_configs":[{"path":"%s/config"},{"path":"%s/modules/keys.config"}]}\n' "$fake" "$fake"
+            printf '{"included_configs":[{"path":"%s/config"},{"path":"%s/modules/keys.config"}' "$fake" "$fake"
+            if [ -f "$fake/modules/window-options.config" ]; then
+                printf ',{"path":"%s/modules/window-options.config"}' "$fake"
+            fi
+            printf ']}\n'
             exit 0 ;;
     esac
 fi

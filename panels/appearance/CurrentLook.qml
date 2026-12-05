@@ -180,7 +180,7 @@ Rectangle {
             Components.LinkButton {
                 visible: Services.Theme.lastError !== ""
                 pageId: "theme_hooks"
-                text: "Open Theme hooks"
+                text: "Open personal plugins"
             }
         }
     }

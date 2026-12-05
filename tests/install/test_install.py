@@ -45,7 +45,8 @@ class Installer(unittest.TestCase):
         self.put('i3/revenant.config', '# rules\n')
         self.put('i3/revenant-keys.config', '# keys\n')
         self.put('i3/starter/config', 'include ~/.config/quickshell/revenant/i3/revenant.config\n')
-        for rel in ('install.sh', 'scripts/install/shell-copy.py', 'scripts/i3/i3_config.py'):
+        for rel in ('install.sh', 'scripts/install/shell-copy.py', 'scripts/i3/i3_config.py',
+                    'scripts/shared/integration_io.py'):
             if (ROOT / rel).exists():
                 (self.src / rel).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(ROOT / rel, self.src / rel)
@@ -1240,6 +1241,266 @@ echo '  Candidate: 1.0' ''')
         self.assertEqual(self.install('operand')[0], 2)
         self.assertFalse(self.config.exists())
 
+    def check_required_xlib_package_planning(self, distro, manager, xlib):
+        env = self.package_env(distro)
+        code, out = self.install('--fresh', '--yes', '--dry-run', env=env)
+        self.assertEqual(code, 0, out)
+        planned = [line.strip() for line in out.splitlines()
+                   if line.strip().startswith(f'would run: sudo {manager} ')]
+        self.assertEqual(len(planned), 1, out)
+        self.assertIn(xlib, planned[0].split())
+        self.assertNotIn('picom', planned[0].split())
+        self.assertFalse(self.log.exists(), out)
+        self.assertFalse(self.target.exists(), out)
+
+    def test_required_xlib_package_planning_debian(self):
+        self.check_required_xlib_package_planning('debian', 'apt-get install', 'python3-xlib')
+
+    def test_required_xlib_package_planning_ubuntu(self):
+        self.check_required_xlib_package_planning('ubuntu', 'apt-get install', 'python3-xlib')
+
+    def test_required_xlib_package_planning_arch(self):
+        self.check_required_xlib_package_planning('arch', 'pacman -Syu', 'python-xlib')
+
+    def test_required_xlib_package_planning_fedora(self):
+        self.check_required_xlib_package_planning('fedora', 'dnf install', 'python3-xlib')
+
+    def test_managed_update_drops_only_the_retired_kitty_and_rofi_hooks(self):
+        retired = ('scripts/theming/hooks/20-rofi.sh', 'scripts/theming/hooks/30-kitty.sh')
+        for rel in retired:
+            self.put(rel, f'old {rel}\n').chmod(0o755)
+        survivor = 'scripts/theming/hooks/50-qt.sh'
+        self.put(survivor, '# fixture built-in\n').chmod(0o755)
+        self.fresh()
+        sentinels = {
+            self.config / 'revenant/hooks/theme.d/kitty.sh': b'custom kitty\n',
+            self.config / 'revenant/hooks/theme.d/rofi.sh': b'custom rofi\n',
+            self.config / 'kitty/kitty.conf': b'include current-theme.conf\n',
+            self.config / 'kitty/current-theme.conf': b'old colours\n',
+            self.config / 'rofi/colors.rasi': b'old colours\n',
+        }
+        for path, data in sentinels.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        for rel in retired:
+            (self.src / rel).unlink()
+        code, out = self.install('--dry-run', '--yes', '--no-packages')
+        self.assertEqual(code, 0, out)
+        self.assertEqual({line.split('remove: ', 1)[1] for line in out.splitlines() if 'remove: ' in line}, set(retired), out)
+        self.assertTrue(all((self.target / rel).is_file() for rel in retired))
+        code, out = self.install('--yes', '--no-packages')
+        self.assertEqual(code, 0, out)
+        self.assertFalse(any((self.target / rel).exists() for rel in retired))
+        self.assertEqual((self.target / survivor).read_bytes(), b'# fixture built-in\n')
+        backup, = self.target.parent.glob('revenant.before-*')
+        for rel in retired:
+            self.assertEqual((backup / rel).read_text(), f'old {rel}\n')
+        self.assertEqual({path: path.read_bytes() for path in sentinels}, sentinels)
+
+    def test_managed_update_retires_only_bundled_kde_writer(self):
+        retired = Path('scripts/theming/hooks/60-kde.sh')
+        old_hook = b'#!/bin/sh\n# old bundled KDE writer\n'
+        self.put(retired, old_hook.decode()).chmod(0o751)
+        self.fresh()
+        sentinels = {
+            self.config / 'revenant/settings.json': b'{"theme":{"hooksDisabled":["kde","qt"]}}\n',
+            self.config / 'revenant/hooks/theme.d/60-kde.sh': b'#!/bin/sh\n# custom KDE hook\n',
+            self.config / 'kdeglobals': b'[General]\nColorScheme=X11ThemeA\n',
+            self.root / 'data/color-schemes/X11ThemeA.colors': b'legacy KDE palette\n',
+        }
+        for path, data in sentinels.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            path.chmod(0o640)
+        (self.src / retired).unlink()
+        if (ROOT / retired).is_file():
+            shutil.copy2(ROOT / retired, self.src / retired)
+        code, out = self.install('--dry-run', '--yes', '--no-packages')
+        self.assertEqual(code, 0, out)
+        self.assertEqual([line.strip() for line in out.splitlines() if 'remove: ' in line],
+                         [f'remove: {retired}'], out)
+        self.assertEqual((self.target / retired).read_bytes(), old_hook)
+        code, out = self.install('--yes', '--no-packages')
+        self.assertEqual(code, 0, out)
+        self.assertFalse((self.target / retired).exists())
+        backup, = self.target.parent.glob('revenant.before-*')
+        self.assertEqual((backup / retired).read_bytes(), old_hook)
+        self.assertEqual((backup / retired).stat().st_mode & 0o777, 0o751)
+        self.assertEqual({path: path.read_bytes() for path in sentinels}, sentinels)
+        self.assertTrue(all(path.stat().st_mode & 0o777 == 0o640 for path in sentinels))
+        self.assertFalse((self.config / 'revenant/integrations').exists())
+
+    def test_managed_update_retires_only_bundled_qt_writer(self):
+        hooks = Path('scripts/theming/hooks')
+        retired = hooks / '50-qt.sh'
+        self.put(retired, '# legacy Qt writer\n').chmod(0o751)
+        self.fresh()
+        sentinels = {
+            self.config / 'revenant/settings.json': b'{"theme":{"hooksDisabled":["qt"]}}\n',
+            self.config / 'revenant/hooks/theme.d/qt.sh': b'#!/bin/sh\nexit 0\n',
+            self.config / 'qt5ct/qt5ct.conf': b'[Appearance]\nstyle=Fusion\n',
+            self.config / 'qt6ct/qt6ct.conf': b'[Appearance]\nstyle=Fusion\n',
+            self.config / 'qt5ct/colors/x11-theme.conf': b'legacy Qt5 colors\n',
+            self.config / 'qt6ct/colors/x11-theme.conf': b'legacy Qt6 colors\n',
+        }
+        for path, data in sentinels.items():
+            if not path.exists():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+        (self.config / 'revenant/hooks/theme.d/qt.sh').chmod(0o751)
+
+        def snapshot(path):
+            return path.read_bytes(), path.stat().st_mode
+
+        before = {path: snapshot(path) for path in sentinels}
+        old_hook = snapshot(self.target / retired)
+        (self.src / retired).unlink()
+        if (ROOT / retired).is_file():
+            shutil.copy2(ROOT / retired, self.src / retired)
+        code, out = self.install('--dry-run', '--yes', '--no-packages')
+        self.assertEqual(code, 0, out)
+        self.assertEqual([line.strip() for line in out.splitlines() if 'remove: ' in line],
+                         [f'remove: {retired}'], out)
+        self.assertEqual(snapshot(self.target / retired), old_hook)
+        code, out = self.install('--yes', '--no-packages')
+        self.assertEqual(code, 0, out)
+        self.assertFalse((self.target / retired).exists())
+        backup, = self.target.parent.glob('revenant.before-*')
+        self.assertEqual(snapshot(backup / retired), old_hook)
+        self.assertEqual({path: snapshot(path) for path in sentinels}, before)
+        self.assertFalse((self.config / 'revenant/integrations').exists())
+
+    def check_managed_gtk_hook_retirement(self, distro):
+        env = self.package_env(distro)
+        hooks = Path('scripts/theming/hooks')
+        retired = hooks / '40-gtk.sh'
+        self.put(retired, '# old bundled GTK hook\n').chmod(0o751)
+        shutil.copy2(ROOT / 'scripts/theming/hook-lib.sh', self.src / 'scripts/theming/hook-lib.sh')
+        args = ('--yes', '--no-packages')
+        code, out = self.install('--fresh', *args, env=env)
+        self.assertEqual(code, 0, out)
+        commands = self.log.read_bytes() if self.log.exists() else b''
+
+        def snapshot(paths):
+            return {p: (p.stat().st_mode, p.read_bytes()) for p in paths}
+
+        old_hook = snapshot([self.target / retired])[self.target / retired]
+        manifest = (self.target / '.installed-from.json').read_bytes()
+        survivors = snapshot([self.target / 'scripts/theming/hook-lib.sh'])
+        policy = {'theme': {'hooksDisabled': ['gtk', 'rofi']},
+                  'plugins': {'gtkTheme': {'enabled': True, 'token': 'b' * 64}}}
+        custom_hook = self.config / 'revenant/hooks/theme.d/gtk.sh'
+        sentinels = {
+            self.config / 'revenant/settings.json': json.dumps(policy).encode(),
+            custom_hook: b'#!/bin/sh\nexit 0\n',
+            self.config / 'revenant/integrations/gtk/gtk4.css': b'/* managed palette */\n',
+            self.config / 'gtk-3.0/gtk.css': b'/* GTK3 override */\n',
+            self.config / 'gtk-4.0/gtk.css': b'/* GTK4 override */\n',
+            self.config / 'gtk-4.0/gtk.css.nirbak': b'/* old GTK4 bytes */\n',
+            self.config / 'gtk-3.0/settings.ini': b'[Settings]\ngtk-theme-name=X11ThemeA\n',
+            self.config / 'gtk-4.0/settings.ini': b'[Settings]\ngtk-theme-name=X11ThemeB\n',
+            self.config / 'xsettingsd/xsettingsd.conf': b'Net/ThemeName "X11ThemeA"\n',
+            self.root / 'data/themes/X11ThemeA/gtk-3.0/gtk.css': b'/* slot A */\n',
+            self.root / 'data/themes/X11ThemeB/gtk-3.0/gtk-dark.css': b'/* slot B */\n',
+        }
+        for path, data in sentinels.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        custom_hook.chmod(0o750)
+        before = snapshot(sentinels)
+
+        # Replace the fixture source at the same path with the current payload.
+        (self.src / retired).unlink()
+        if (ROOT / retired).is_file():
+            shutil.copy2(ROOT / retired, self.src / retired)
+        code, out = self.install('--dry-run', *args, env=env)
+        self.assertEqual(code, 0, out)
+        self.assertEqual([line.strip() for line in out.splitlines() if 'remove: ' in line],
+                         [f'remove: {retired}'], out)
+        self.assertEqual(snapshot([self.target / retired])[self.target / retired], old_hook)
+        self.assertEqual((self.target / '.installed-from.json').read_bytes(), manifest)
+        self.assertEqual(list(self.target.parent.glob('revenant.before-*')), [])
+        self.assertEqual(snapshot(sentinels), before)
+
+        code, out = self.install(*args, env=env)
+        self.assertEqual(code, 0, out)
+        self.assertFalse((self.target / retired).exists())
+        self.assertEqual(snapshot(survivors), survivors)
+        backup, = self.target.parent.glob('revenant.before-*')
+        self.assertEqual(snapshot([backup / retired])[backup / retired], old_hook)
+        self.assertEqual((backup / '.installed-from.json').read_bytes(), manifest)
+        self.assertEqual(snapshot(sentinels), before)
+        self.assertEqual(self.log.read_bytes() if self.log.exists() else b'', commands, out)
+
+    def test_managed_gtk_hook_retirement_debian(self):
+        self.check_managed_gtk_hook_retirement('debian')
+
+    def test_managed_gtk_hook_retirement_ubuntu(self):
+        self.check_managed_gtk_hook_retirement('ubuntu')
+
+    def test_managed_gtk_hook_retirement_arch(self):
+        self.check_managed_gtk_hook_retirement('arch')
+
+    def test_managed_gtk_hook_retirement_fedora(self):
+        self.check_managed_gtk_hook_retirement('fedora')
+
+    def test_managed_update_keeps_plugin_root_and_backs_up_obsolete_files(self):
+        obsolete = ('plugins/picom/PicomPlugin.qml', 'scripts/system/picom.py', 'scripts/system/i3-session.sh')
+        for rel in obsolete:
+            self.put(rel, f'old {rel}\n').chmod(0o755)
+        self.fresh()
+
+        def snapshot(root):
+            return {path.relative_to(root): (path.stat().st_mode, path.read_bytes())
+                    for path in root.rglob('*') if path.is_file()}
+
+        before = snapshot(self.target)
+        sentinels = {
+            self.config / 'revenant/settings.json': b'{"plugins":{"picom":{"startAtLogin":true}}}\n',
+            self.config / 'revenant/picom-enabled': b'true\n',
+            self.config / 'revenant/picom-login': b'true\n',
+            self.config / 'revenant/.picom-child.lock': b'',
+            self.config / 'revenant/plugins/picom/picom.conf': b'backend = "glx";\n',
+            self.config / 'revenant/plugins/picom/.picom.conf.recovery-test': b'prior bytes\x00',
+            self.config / 'picom/picom.conf': b'external config\n',
+            self.config / 'autostart/picom.desktop': b'[Desktop Entry]\nExec=picom\n',
+            self.config / 'i3/config': b'# existing i3 config\n',
+            self.home / '.xinitrc': b'exec i3\n',
+            self.root / 'state/revenant/current': b'current theme\n',
+        }
+        for path, data in sentinels.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        for rel in obsolete:
+            (self.src / rel).unlink()
+        (self.src / 'plugins/picom').rmdir()
+        readme = 'plugins/README.md'
+        shutil.copy2(ROOT / readme, self.src / readme)
+        plugin = 'plugins/i3settings'
+        shutil.copytree(ROOT / plugin, self.src / plugin)
+
+        code, out = self.install('--dry-run', '--yes', '--no-packages')
+        self.assertEqual(code, 0, out)
+        for rel in obsolete:
+            self.assertIn(f'remove: {rel}', out)
+        self.assertEqual(snapshot(self.target), before)
+        self.assertEqual(list(self.target.parent.glob('revenant.before-*')), [])
+
+        code, out = self.install('--yes', '--no-packages')
+        self.assertEqual(code, 0, out)
+        self.assertEqual(set((self.target / 'plugins').iterdir()), {self.target / readme, self.target / plugin})
+        self.assertEqual((self.target / readme).read_bytes(), (ROOT / readme).read_bytes())
+        self.assertEqual(snapshot(self.target / plugin), snapshot(ROOT / plugin))
+        for rel in obsolete:
+            self.assertFalse((self.target / rel).exists())
+        backups = list(self.target.parent.glob('revenant.before-*'))
+        self.assertEqual(len(backups), 1, out)
+        self.assertEqual(snapshot(backups[0]), before)
+        self.assertEqual({path: path.read_bytes() for path in sentinels}, sentinels)
+        if self.log.exists():
+            self.assertTrue(all(line.startswith('i3 -C ') for line in self.log.read_text().splitlines()),
+                            self.log.read_text())
+
     def test_managed_preview_update_retains_rollback_and_noop_is_exact(self):
         self.fresh()
         old = self.target.stat().st_ino
@@ -1618,6 +1879,8 @@ esac''')
         self.assertIn('bindsym Mod4+Return exec --no-startup-id kitty', out)
         self.assertTrue(main.read_text().startswith(original))
         self.assertTrue(main.with_name('config.bak').exists(), out)
+        self.assertNotIn('i3-colors.config', main.read_text())
+        self.assertFalse((self.config / 'revenant/settings.json').exists())
         self.assertNotIn('exec --no-startup-id kitty', main.read_text())
         self.assertIn('install bundled kitty', self.log.read_text())
 
@@ -1700,6 +1963,15 @@ esac''')
         code, out = self.install('--i3-starter', '--no-packages', '-y', env=env)
         self.assertEqual(code, 0, out)
         keys = self.config / 'i3/modules/keys'
+        main = self.config / 'i3/config'
+        self.assertNotIn('i3-colors.config', main.read_text())
+        marker = b"# The shell's window rules, after appearance"
+        color_path = str(self.config / 'revenant/i3-colors.config').replace(' ', '\\ ')
+        legacy = ("# Window colours from the active theme (rewritten on every theme switch;\n"
+                  "# until the first one, appearance.config's colours apply).\n"
+                  f"include {color_path}\n").encode()
+        old_main = main.read_bytes().replace(marker, legacy + marker, 1)
+        main.write_bytes(old_main)
         (keys / '11-custom-apps.config').unlink()
         binding = keys / '10-apps.config'
         customized = binding.read_text().replace('$mod+e', '$mod+Shift+e')
@@ -1708,6 +1980,7 @@ esac''')
         self.assertEqual(code, 0, out)
         self.assertIn('adding only the empty Custom Apps module', out)
         self.assertEqual(binding.read_text(), customized)
+        self.assertEqual(main.read_bytes(), old_main)
         self.assertFalse((keys / '11-custom-apps.config').exists())
         self.assertFalse((self.config / 'i3.bak').exists())
 
@@ -1996,6 +2269,20 @@ else:
         self.assertEqual(list(self.target.parent.glob('.revenant.recovery-*')), [])
         backup, = self.target.parent.glob('revenant.before-*')
         self.assertEqual(list(backup.iterdir()), [])
+
+    def test_managed_update_copies_shared_integration_helper(self):
+        self.fresh()
+        rel = 'scripts/shared/integration_io.py'
+        incoming = self.src / rel
+        incoming.write_bytes(incoming.read_bytes() + b'\n# fixture update\n')
+
+        code, out = self.install('--yes', '--no-packages')
+        self.assertEqual(code, 0, out)
+        installed = self.target / rel
+        self.assertEqual(installed.read_bytes(), incoming.read_bytes())
+        self.assertEqual(installed.stat().st_mode, incoming.stat().st_mode)
+        marker = json.loads((self.target / '.installed-from.json').read_bytes())
+        self.assertEqual(marker['files'][rel][2], hashlib.sha256(incoming.read_bytes()).hexdigest())
 
     def test_manifest_validation_and_unknown_paths(self):
         self.fresh()

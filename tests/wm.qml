@@ -233,7 +233,8 @@ ShellRoot {
 
             console.warn("— settings sidebar");
             const tabs = Services.SettingsTabs.structure.find(e => e.id === "wm").children;
-            check(tabs.every(c => c.requires === "i3Config"), "Keybinds and Windows & gaps require i3Config");
+            check(tabs.every(c => c.plugin === "i3-settings") && Services.PluginCatalog.i3Settings.requires === "i3Config",
+                  "Keybinds and Windows & gaps require the i3Config-capable plugin");
 
             console.warn("— selection");
             const R = W.internal.resolve;

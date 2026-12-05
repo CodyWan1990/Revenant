@@ -114,6 +114,39 @@ class AutostartTest(unittest.TestCase):
                 self.assertEqual(self.target.read_bytes(), PERSONAL)
                 self.assertEqual(sibling.read_bytes(), PACKAGED)
 
+    def test_i3_ipc_loss_never_writes_the_fallback_config(self):
+        self.env["PATH"] = self.env["PATH"].split(os.pathsep)[0]
+        self.env["REVENANT_WM_BACKEND"] = "i3"
+        main = Path(self.env["XDG_CONFIG_HOME"]) / "i3/config"
+        main.parent.mkdir()
+        main.write_bytes(b"exec /bin/true\n")
+        alias = main.parent.with_name("folded-i3")
+        alias.symlink_to(main.parent)
+        sibling = main.with_name("unrelated")
+        sibling.write_bytes(b"unchanged")
+        home = Path(self.env["HOME"])
+        self.env["IPC"] = json.dumps({"included_configs": [{"path": str(alias / "config")}]})
+        self.fake("i3", 'printf "%s\\n" "$*" >> "$HOME/validation"\n')
+        self.fake("i3-msg", 'case "$*" in\n'
+                  '  "-r -t get_config") printf "%s\\n" "$IPC" ;;\n'
+                  '  *) printf "%s\\n" "$*" >> "$HOME/commands"; exit 1 ;;\n'
+                  'esac\n')
+        entry, = [entry for entry in self.command("list")["entries"] if entry["source"] == "i3"]
+        result = self.command("disable", entry["id"])
+        self.assertNotIn("error", result, result)
+        disabled = main.read_bytes()
+        self.assertNotEqual(disabled, b"exec /bin/true\n")
+        self.assertTrue((home / "validation").read_text().startswith("-C -c "))
+        (home / "validation").unlink()
+        self.fake("i3-msg", 'if [ -f "$HOME/first-query" ]; then echo "fixture IPC lost" >&2; exit 1; fi\n'
+                  '/usr/bin/touch "$HOME/first-query"; printf "%s\\n" "$IPC"\n')
+        result = self.command("enable", result["entries"][0]["id"])
+        self.assertEqual(main.read_bytes(), disabled, result)
+        self.assertIn("fixture IPC lost", result["error"])
+        self.assertEqual(sibling.read_bytes(), b"unchanged")
+        self.assertFalse((home / "validation").exists())
+        self.assertFalse((home / "commands").exists())
+
     def test_add_refuses_disabled_entry_and_enable_preserves_personal_command(self):
         self.target.write_bytes(PERSONAL)
         result = self.command("add-app", "example-viewer")

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Keep the real editor reads; record every other editor invocation, even if it fails.
+case "${1-}:${2##*/}:${3-}" in
+    -B:i3-window-options.py:list|-B:i3-key-editor.py:list) ;;
+    -B:i3-window-options.py:*|-B:i3-key-editor.py:*)
+        printf '%s %s\n' "${2##*/}" "${3-}" >> "$HOME/i3-editor-writes.log" ;;
+esac
+exec "$FIXTURE_PYTHON3" "$@"

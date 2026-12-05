@@ -18,6 +18,19 @@ import "../components" as Components
 Components.OverlayPanel {
     id: win
 
+    transientPanel: false
+    title: Services.Paths.shellName + "-settings"
+    // A useful initial size for WMs that don't tile. The surface follows the
+    // actual allocation, not these requested dimensions.
+    implicitWidth: Math.min(1360, (Services.Wm.focusedScreen?.width ?? 1920) - 32)
+    implicitHeight: Math.min(Math.round((Services.Wm.focusedScreen?.height ?? 1080) * 0.9),
+        (Services.Wm.focusedScreen?.height ?? 1080)
+            - Services.Settings.barFor(Services.Wm.focusedScreen?.name ?? "").height - 32)
+    onBackingWindowVisibleChanged: if (isOpen && !backingWindowVisible) {
+        close();
+        visible = false;   // reset Quickshell's visibility request before the next open
+    }
+
     keyModel: "focus"
     /// Keybind recording must receive raw keys.
     readonly property bool vimPassthrough: pageItem?.recordingShortcut ?? false
@@ -25,6 +38,11 @@ Components.OverlayPanel {
     property string pageId: "bar_appearance"
     readonly property var page: Services.SettingsTabs.pageById(pageId)
         ?? Services.SettingsTabs.pages[0]
+    // Commit a live fallback so re-enabling a provider doesn't reopen its editor.
+    onPageChanged: if (page && page.id !== pageId) {
+        pendingJump = null;
+        pageId = page.id;
+    }
     /// "sidebar" | "page"
     property string zone: "sidebar"
 
@@ -34,8 +52,6 @@ Components.OverlayPanel {
     /// Keys with their own handlers below; the page zone's catch-all leaves them alone.
     readonly property var boundKeys: [Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right, Qt.Key_Return,
         Qt.Key_Enter, Qt.Key_Tab, Qt.Key_Backtab, Qt.Key_Escape]
-    closeOnFocusLoss: !((pageItem?.recordingShortcut ?? false)
-        || (pageItem?.confirmingMonitorLayout ?? false))
 
     /// Sidebar rows after the search filter (categories kept only when one of
     /// their pages matches). A page found only through one part's keywords
@@ -57,30 +73,46 @@ Components.OverlayPanel {
     /// Show a sidebar row's page; a search result found through one of its
     /// parts opens on that part.
     function showRow(row) {
-        if (row.searchAlias) openPage(row.searchAlias);
+        if (row.searchAlias) selectPage(row.searchAlias);
         else pageId = row.id;
     }
 
-    /// Open a page by id, or by an alias in SettingsTabs.aliases (a part of a
-    /// page: "wallpapers" is the Wallpapers part of the theme page).
-    property string pendingSection: ""
+    /// Explicit requests bring an already mapped Settings tile into view.
     function openPage(id, fromAction = false) {
-        const alias = Services.SettingsTabs.aliases[id];
-        if (alias) {
-            if (fromAction && alias.clearSearchOnAction) search.text = "";
-            id = alias.page;
-            pendingSection = alias.section;
+        selectPage(id, fromAction);
+        if (!isOpen) {
+            open();
+            return;
         }
+        if (!Services.Wm.has("focusWindow")) return;
+        const window = Services.Wm.windows.find(w => w.title === win.title);
+        if (window) Services.Wm.focusWindow(window.id);
+    }
+
+    /// Select a page by id, or by an alias in SettingsTabs.aliases (a part of
+    /// a page: "wallpapers" is the Wallpapers part of the theme page).
+    property var pendingJump: null
+    function selectPage(id, fromAction = false) {
+        const tabs = Services.SettingsTabs;
+        const alias = Object.prototype.hasOwnProperty.call(tabs.aliases, id) ? tabs.aliases[id] : null;
+        const target = tabs.pageById(alias?.page ?? id);
+        if (target && fromAction && alias?.clearSearchOnAction) search.text = "";
+        pendingJump = target && alias ? { page: target.id, section: alias.section } : null;
+        id = target?.id ?? tabs.pages[0]?.id ?? "";
         const samePage = id === pageId;
         pageId = id;
         // Already loaded: the Loader won't fire onLoaded again.
-        if (samePage && pendingSection && pageLoader.item && "section" in pageLoader.item) {
-            // Cleared first, so asking for the part already asked for scrolls again.
-            pageLoader.item.section = "";
-            pageLoader.item.section = pendingSection;
-            pendingSection = "";
+        if (samePage && pageLoader.item) applyPendingJump(pageLoader.item);
+    }
+
+    function applyPendingJump(item) {
+        const jump = pendingJump;
+        pendingJump = null;
+        if (jump && jump.page === page?.id && "section" in item) {
+            // Clear first so asking again for the same part scrolls again.
+            item.section = "";
+            item.section = jump.section;
         }
-        if (!isOpen) open();
     }
 
     /// After a search change: keep the page if it still matches, else show
@@ -188,12 +220,7 @@ Components.OverlayPanel {
 
     Components.OverlaySurface {
         id: surface
-        anchors.centerIn: parent
-        width: Math.min(1360, (Services.Wm.focusedScreen?.width ?? 1920) - 32)
-        // 90 % of the screen's height, but never over the bar.
-        height: Math.min(Math.round((Services.Wm.focusedScreen?.height ?? 1080) * 0.9),
-            (Services.Wm.focusedScreen?.height ?? 1080)
-                - Services.Settings.barFor(Services.Wm.focusedScreen?.name ?? "").height - 32)
+        anchors.fill: parent
         opacity: win.contentOpacity
         color: Services.Colors.background
 
@@ -252,8 +279,9 @@ Components.OverlayPanel {
 
                 // ─── Sidebar ───
                 Rectangle {
-                    Layout.preferredWidth: 250
+                    Layout.preferredWidth: Math.min(250, Math.round(surface.width * 0.36))
                     Layout.fillHeight: true
+                    clip: true
                     color: Services.Ui.cardColor
                     radius: Services.Ui.radiusMd
 
@@ -438,6 +466,7 @@ Components.OverlayPanel {
                     // Header: category ▸ page, in the sans font; the key-help
                     // line on the right stays mono (it lists keys).
                     Item {
+                        id: pageHeader
                         Layout.fillWidth: true
                         Layout.preferredHeight: 72
 
@@ -453,11 +482,16 @@ Components.OverlayPanel {
                         }
 
                         Column {
+                            id: pageHeading
                             anchors.left: parent.left
                             anchors.leftMargin: 24
                             anchors.verticalCenter: parent.verticalCenter
+                            width: Math.max(0, pageHeader.width - 48)
                             spacing: 2
                             Components.StyledText {
+                                id: pageCategory
+                                width: parent.width
+                                elide: Text.ElideRight
                                 visible: (win.page?.category ?? "") !== ""
                                 text: win.page?.category ?? ""
                                 color: Services.Colors.surfaceVariantText
@@ -465,6 +499,9 @@ Components.OverlayPanel {
                                 font.pixelSize: Services.Ui.textSmall
                             }
                             Components.StyledText {
+                                id: pageTitle
+                                width: parent.width
+                                elide: Text.ElideRight
                                 text: win.page?.text ?? ""
                                 color: Services.Colors.foreground
                                 font.family: Services.Ui.uiFont
@@ -474,6 +511,8 @@ Components.OverlayPanel {
                         }
 
                         Components.StyledText {
+                            visible: Math.max(pageTitle.implicitWidth, pageCategory.implicitWidth)
+                                + implicitWidth + 16 <= pageHeading.width
                             anchors.right: parent.right
                             anchors.rightMargin: 24
                             anchors.verticalCenter: parent.verticalCenter
@@ -505,10 +544,7 @@ Components.OverlayPanel {
                         // A new page starts with no row cursor; the sidebar keeps focus.
                         onLoaded: {
                             win.zone = "sidebar";
-                            if (win.pendingSection && "section" in item) {
-                                item.section = win.pendingSection;
-                                win.pendingSection = "";
-                            }
+                            win.applyPendingJump(item);
                         }
                     }
                 }

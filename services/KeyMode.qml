@@ -6,9 +6,9 @@ import "." as Services
 /// Vim mode's state (docs/vim-mode.md): whether it is on, which keyboard
 /// panel the mode belongs to, and NORMAL / INSERT for that panel.
 ///
-/// Only one keyboard panel is open at a time (Ui.exclusivePanel), so one
-/// mode is enough: OverlayPanel.open() claims it, close() releases it. The
-/// mode is written two ways, by the panel's `keyModel`:
+/// Only one panel handles keys at a time. Opening claims the mode, closing
+/// releases it, and Settings also hands it off when keyboard focus changes.
+/// The mode is written two ways, by the panel's `keyModel`:
 ///   "explicit"  the panel's search field always holds focus (launcher,
 ///               clipboard, …); components/VimKeys.qml flips the mode with
 ///               enterInsert() / leaveInsert() on `/`, Enter, Esc.
@@ -26,7 +26,7 @@ QtObject {
     /// Settings → Shell style → Vim keys.
     readonly property bool enabled: Services.Settings.shellVimMode
 
-    /// The OverlayPanel the mode belongs to; null when no panel is open.
+    /// The OverlayPanel the mode belongs to, or null when unclaimed.
     property var owner: null
     /// "normal" | "insert"
     property string mode: "normal"

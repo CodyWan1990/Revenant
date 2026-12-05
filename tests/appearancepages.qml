@@ -245,6 +245,19 @@ ShellRoot {
                 "the sample still respects the Clock's saved None icon choice");
             classicCases();
 
+            const catalog = Services.WidgetCatalog;
+            catalog.userEntries = [
+                { type: "user:first", name: "Same", about: "First widget" },
+                { type: "user:second", name: "Same", about: "Second widget" }
+            ];
+            widgets.activeSection = "left";
+            const add = find(widgets, i => i.placeholder === "Choose a widget\u2026");
+            check(add.model.includes("user:first") && add.model.includes("user:second")
+                && add.labelOf("user:first") === "Same · yours" && add.descriptions["user:second"] === "Second widget",
+                "the Add dropdown keeps both IDs, their shared name and distinct descriptions");
+            add.selected("clock");
+            check(settings.barLeft[settings.barLeft.length - 1]?.type === "clock", "selecting a catalog ID adds that widget");
+
             console.warn("— theme hook rows");
             check(brokenHook.runnable === false && find(brokenHook, i => i.kind === "warn" && i.text !== "") !== null,
                 "a hook that isn't executable says it can't run");

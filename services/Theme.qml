@@ -31,6 +31,15 @@ QtObject {
     readonly property var slugs: themes.map(t => t.slug)
     /// Currently applied theme slug.
     property string currentSlug: ""
+    // Session-local: startup and preview never populate this snapshot.
+    readonly property string lastCommittedPalette: internal.lastCommittedPalette
+    // An empty key denotes a builder save, not an explicit Apply.
+    signal themeCommitStarted(int serial, string explicitApplyKey)
+    signal themeCommitted(int serial, string slug, string themePath, string palette)
+    readonly property bool i3HookBusy: internal.externalsProc.busy && internal.i3HookInRun
+    // Set only while the shared integration worker is publishing automatically.
+    property bool i3PublishInFlight: false
+    onI3PublishInFlightChanged: Qt.callLater(internal.pumpExternals)
 
     /// The JSON file for a slug: the user's copy if there is one, else shipped.
     function pathFor(slug) {
@@ -64,9 +73,10 @@ QtObject {
         if (p.selection === undefined) p.selection = p.comment || "";
 
         let obj = { meta: { name: name || slug, slug: slug, dark: internal.luminance(p.bg) < 0.5 }, palette: p };
-        internal.pendingApplySlug = slug;
-        internal.saveView.path = Qt.resolvedUrl("file://" + root.userThemesDir + "/" + slug + ".json");
-        internal.saveView.setText(JSON.stringify(obj, null, 2));
+        const serial = ++internal.serial;
+        themeCommitStarted(serial, "");
+        internal.saveProc.run(["python3", "-c", internal.saveThemeCode, root.userThemesDir + "/" + slug + ".json",
+            JSON.stringify(obj, null, 2), slug, String(serial)]);
     }
 
     /// Apply a saved preset (Settings.themePresets) by id or name: its colours,
@@ -128,21 +138,15 @@ QtObject {
     /// set; a preset passes its own), set those. Colours alone leave the
     /// wallpaper as it is: a preset is how the two go together.
     function apply(slug, wallpapers) {
-        if (root.currentSlug && root.currentSlug !== slug)
-            root.previousSlug = root.currentSlug;
-        root.lastError = "";
-        root.currentSlug = slug;
-        // Deliberately a shell call, not currentView.setText(): Quickshell's
-        // FileView cannot create missing parent directories, and on a fresh
-        // machine the state dir may not exist yet.
-        internal.writeProc.run(["sh", "-c",
-            "mkdir -p \"$(dirname \"$1\")\" && printf '%s' \"$2\" > \"$1\"",
-            "sh", root.statePath, slug]);
-        if (wallpapers) Services.Wallpaper.setMap(typeof wallpapers === "string" ? { "*": wallpapers } : wallpapers);
-        internal.applyExternals(slug);
+        const serial = ++internal.serial;
+        const path = root.pathFor(slug);
+        const palette = internal.capturePalette(path);
+        themeCommitStarted(serial, JSON.stringify([slug, path, palette]));
+        internal.applyTheme(slug, wallpapers, serial, path, palette);
     }
 
-    /// Run the theme hooks again for the current theme (Settings → Theme hooks).
+
+    /// Run the personal hooks again without committing a theme change.
     function reapplyExternals() {
         if (root.currentSlug) internal.applyExternals(root.currentSlug);
     }
@@ -150,9 +154,46 @@ QtObject {
     readonly property QtObject internal: QtObject {
         id: internal
 
+        property int serial: 0
+        property string lastCommittedPalette: ""
+        property string pendingExternal: ""
+        property bool i3HookInRun: false
         // slug -> { slug, name, swatches, wallpaper }; populated by listProc below.
         property var themeMap: ({})
-        property string pendingApplySlug: ""
+
+        function applyTheme(slug, wallpapers, commit, path, palette) {
+            if (root.currentSlug && root.currentSlug !== slug)
+                root.previousSlug = root.currentSlug;
+            root.lastError = "";
+            root.currentSlug = slug;
+            // FileView cannot create the state directory on first use.
+            writeProc.run(["sh", "-c",
+                "mkdir -p \"$(dirname \"$1\")\" && printf '%s' \"$2\" > \"$1\"",
+                "sh", root.statePath, slug, String(commit), path, palette]);
+            if (wallpapers) Services.Wallpaper.setMap(typeof wallpapers === "string" ? { "*": wallpapers } : wallpapers);
+            applyExternals(slug);
+        }
+
+        // Snapshot the exact selected on-disk palette now, not when a queued
+        // worker eventually runs or from Colors' adapted/preview palette.
+        property FileView commitView: FileView { blockAllReads: true; printErrors: false }
+        function capturePalette(path) {
+            commitView.path = "";
+            commitView.path = Qt.resolvedUrl("file://" + path);
+            try { return palettePayload(JSON.parse(commitView.text())); }
+            catch (error) { return "null"; }
+        }
+
+        function palettePayload(theme) {
+            const raw = theme?.palette;
+            if (!raw || typeof raw !== "object" || Array.isArray(raw)) return "null";
+            const palette = {};
+            for (const key of ["bg", "fg", "selection", "blue", "red", "comment", "green", "yellow", "mauve", "cyan"]) {
+                const value = Object.prototype.hasOwnProperty.call(raw, key) ? raw[key] : raw.fg;
+                palette[key] = typeof value === "string" ? "#" + value.replace(/^#/, "") : null;
+            }
+            return JSON.stringify(palette);
+        }
 
         function rebuild() {
             let arr = Object.keys(themeMap).map(k => themeMap[k]);
@@ -236,30 +277,68 @@ QtObject {
         property Connections settingsReady: Connections {
             target: Services.Settings
             function onReadyChanged() { internal.migrate(); }
+            function onThemeHooksDisabledChanged() { Qt.callLater(internal.pumpExternals); }
         }
 
         function applyExternals(slug) {
-            // The theme hooks (i3, rofi, kitty, GTK, Qt, KDE, the user's); see theme-hooks.py.
-            // Hand over the live on/off switches: settings.json is saved 500 ms after a change.
-            externalsProc.run(["env", "REVENANT_HOOKS_DISABLED=" + JSON.stringify(Services.Settings.themeHooksDisabled),
+            pendingExternal = slug;
+            pumpExternals();
+        }
+
+        function pumpExternals() {
+            if (!pendingExternal || externalsProc.busy) return;
+            const disabled = Services.Settings.themeHooksDisabled;
+            i3HookInRun = !Array.isArray(disabled) || !disabled.includes("i3");
+            if (i3HookInRun && root.i3PublishInFlight) return;
+            const slug = pendingExternal;
+            pendingExternal = "";
+            // The user theme hooks; see theme-hooks.py.
+            // Read the switches at dispatch, never from an older queued request.
+            externalsProc.run(["env", "REVENANT_HOOKS_DISABLED=" + JSON.stringify(disabled),
+                "REVENANT_GTK_MANAGED=" + (Services.Settings.gtkTheme?.enabled === true ? "1" : "0"),
                 "bash", Services.Paths.script("theming/apply-theme-externals.sh"), slug]);
         }
 
-        // Writes <user themes>/<slug>.json, re-scans the list, then applies it.
-        property FileView saveView: FileView {
-            atomicWrites: true
-            onSaved: { root.refresh(); root.apply(internal.pendingApplySlug); }
-            onSaveFailed: error => console.warn("Theme: save failed:", error)
+        // FileView 0.3 can report saved() even if QSaveFile's commit failed.
+        readonly property string saveThemeCode: `
+import json, os, sys, tempfile
+from pathlib import Path
+path = Path(sys.argv[1])
+text = sys.argv[2]
+json.loads(text)
+fd, temp = tempfile.mkstemp(dir=path.parent)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        stream.write(text)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(temp, path)
+finally:
+    Path(temp).unlink(missing_ok=True)
+`
+        property Lib.QueuedProcess saveProc: Lib.QueuedProcess {
+            keepAll: true
+            stderr: StdioCollector {}
+            onFinished: (code, argv) => {
+                if (code !== 0) { console.warn("Theme: save failed:", this.stderr.text.trim()); return; }
+                root.refresh();
+                const serial = Number(argv[6]);
+                if (serial === internal.serial)
+                    internal.applyTheme(argv[5], null, serial, argv[3], internal.palettePayload(JSON.parse(argv[4])));
+            }
         }
 
-        // Queued: arrow-key previews apply a theme per step, and a plain
-        // Process drops a run requested while the last is still going (i3
-        // and kitty ended up on an older theme than the one shown).
         property Lib.QueuedProcess writeProc: Lib.QueuedProcess {
-            onFinished: code => { if (code !== 0) console.warn("Theme: could not save the current theme"); }
+            onFinished: (code, argv) => {
+                if (code !== 0) { console.warn("Theme: could not save the current theme"); return; }
+                const serial = Number(argv[6]);
+                if (serial) internal.lastCommittedPalette = argv[8];
+                if (serial && serial === internal.serial) root.themeCommitted(serial, argv[5], argv[7], argv[8]);
+            }
         }
         property Lib.QueuedProcess externalsProc: Lib.QueuedProcess {
-            // The Now strip shows lastError with a link to Settings → Theme hooks.
+            onBusyChanged: if (!busy) Qt.callLater(internal.pumpExternals)
+            // The Now strip links to the personal hooks when lastError is set.
             onFinished: code => {
                 if (code === 0) return;
                 console.warn("Theme: re-theming external apps failed");

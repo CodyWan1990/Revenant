@@ -24,7 +24,8 @@ to the shell's code**.
 
 The shell copies this file to `~/.config/revenant/AGENTS.md` at every start,
 with a "written by the shell" first line. Edits to that copy are
-overwritten: change the shell's `AGENTS.md` instead.
+overwritten: change the shell's `AGENTS.md` instead. All relative links in
+this guide start from the shell folder, even when you read the copy.
 
 ## What you can and can't do
 
@@ -73,9 +74,9 @@ it offers. Read the file rather than guessing:
   - Invalid JSON is logged (`Settings: failed to parse JSON`) and the shell keeps its current values. The next change made from Settings then writes the whole file back from memory, so fix a broken file before touching the UI.
   - The shell saves 500 ms after a change made in Settings.
 - **Logs**: `qs -c revenant` in a terminal shows them live (`qs log` lags behind).
-- **Restart**: follow [Stop or restart one instance](docs/installer.md#stop-or-restart-one-instance) in the shell folder. If reading this guide's generated copy, open that section in the actual shell checkout. Restart only the identified instance; do not start a second copy.
+- **Restart**: follow [Stop or restart one instance](docs/installer.md#stop-or-restart-one-instance). Restart only the identified instance; do not start a second copy.
 - **Escape hatch**: if a setting leaves the shell unusable, move `settings.json` aside (`mv settings.json settings.json.bak`) and restart. The defaults come back, and the file holds what to restore.
-- Don't edit generated files: `i3-colors.config`, this file's copy, and what the theme hooks write (kitty `current-theme.conf`, GTK/Qt palettes, …).
+- Don't edit generated files: this file's copy, and what the theme hooks write (kitty `current-theme.conf`, GTK/Qt palettes, …).
 
 ## Seeing it
 
@@ -92,7 +93,6 @@ it offers. Read the file rather than guessing:
 | `themes/<slug>.json` | themes made in the theme builder, or by you | live in the list |
 | `session.env` | keyboard repeat, screen blanking, login volume (Settings → Keyboard / Screen & power) | at login, and from Settings |
 | `touchpad.json` | explicit X11 libinput overrides by exact device name; back it up with personal settings | Settings switches apply immediately, then save after confirmation; manual file edits take effect at next startup (not watched) |
-| `i3-colors.config` | i3 window colours | written by the `i3` theme hook |
 | `AGENTS.md` | this file | written by the shell |
 | `AGENTS.local.md` | the person's notes for agents | never written by the shell |
 | `CLAUDE.md` | makes Claude Code read this file and `AGENTS.local.md` (`@AGENTS.md`, `@AGENTS.local.md`) | created once by the shell if missing, then the person's |
@@ -113,7 +113,7 @@ screenshots in progress and the copied-image history, in RAM.
 | `themePreset <id or name>` | apply a saved preset (colours, each monitor's wallpaper, and its bar layout if it has one); prints `ok` or `no such preset` |
 | `screenshot` | the region/window/screen selector |
 | `updatesRefresh` | re-check for updates |
-| `reloadWidgets` | read `widgets/` again (rarely needed: see *Your own widgets*) |
+| `reloadWidgets` | read `widgets/` again |
 
 From i3, bind a key to a call, after the shell's file is included:
 
@@ -145,57 +145,16 @@ the layout lives per output under `bar.monitorProfiles`.
 
 It shows up in Settings → Bar → Widgets → Add, marked "yours", as type
 `user:<id>`.
-- **Saving either file updates it on the bar.** A *new* folder is found when the Settings page opens, when `settings.json` puts its `user:<id>` on the bar (the shell looks again by itself), or after `ipc call shell reloadWidgets`.
+- **Saving either file updates it on the bar.** A *new* folder is found when the Settings page opens or when `settings.json` puts its `user:<id>` on the bar (the shell looks again by itself).
 - A folder that can't be used shows its error on that page and in the log.
 
-`widget.json`:
-
-```json
-{
-  "name": "VPN",
-  "icon": "lock",
-  "about": "Whether the VPN is up; click to toggle it.",
-  "options": [
-    { "key": "connection", "label": "Connection name", "type": "text", "fallback": "work" },
-    { "key": "intervalSec", "label": "Check every", "type": "int", "from": 2, "to": 600, "suffix": "s", "fallback": 10 }
-  ]
-}
-```
+Start with the [hello example](examples/widgets/hello/), checked by the
+[development gate](README.md#develop). Use its two files as a template.
 
 - `icon` is an `Icons` key, or `""` for none.
 - See the shell's [widget options guide](docs/widget-options.md#declaring-options-for-your-own-widget) for supported rows, including `format`, `parts`, `threshold` and `action`, plus grouping, defaults and conditional visibility. Older shells may reject the rich types.
 - User widget previews are drawn by default. `"preview": "live"` and `"preview": "sample"` both load your QML; neither is a sandbox. See [Wiring gestures and previews](docs/widget-options.md#wiring-gestures-and-previews) before opting in.
 - Don't reuse the shared keys (`id`, `type`, `style`, `color`, `iconSet`, `surface`): every widget already has them, and **Colour** is already on its options page.
-
-`Widget.qml` imports the shell's own modules as `qs.<folder>`. These are the
-same live objects the shell uses, so a theme switch recolours your widget:
-
-```qml
-import QtQuick
-import Quickshell
-import qs.services as Services
-import qs.components.bar as BarUi
-import qs.lib as Lib
-
-BarUi.BarWidget {
-    id: root
-    // Each option: instance.<key> ?? the same fallback as in widget.json.
-    readonly property string connection: instance.connection ?? "work"
-    property bool up: false
-
-    icon: "lock"
-    defaultAccent: up ? Services.Colors.green : Services.Colors.red   // used while Colour is "auto"
-    text: Services.Icons.esc(connection + (up ? " up" : " down"))     // rich text: escape outside text
-    clickable: true
-    onClicked: Quickshell.execDetached(["nmcli", "connection", up ? "down" : "up", connection])
-
-    Lib.PolledProcess {
-        command: ["sh", "-c", "nmcli -t -f NAME connection show --active"]
-        interval: (root.instance.intervalSec ?? 10) * 1000
-        onOutput: text => root.up = text.split("\n").includes(root.connection)
-    }
-}
-```
 
 **Window-manager calls in a widget:** use `Services.Wm` (not `Services.I3`,
 which is only kept for old widgets). Before running a WM-specific tool
@@ -237,10 +196,6 @@ relatively (`import "logic.js" as Logic`). Only `Widget.qml` and
 loaded, so restart the shell after editing one. Keeping logic in a `.js`
 file has an upside: you can test it on its own with a scratch `qs -p` shell.
 
-A full, commented example ships with the shell, in
-`examples/widgets/hello/`. Copy it to start:
-`cp -r ~/.config/quickshell/revenant/examples/widgets/hello ~/.config/revenant/widgets/mywidget`.
-
 ### The Custom widget: no QML
 
 For a shell command's output on the bar, add **Custom** in Settings → Bar →
@@ -261,12 +216,15 @@ A widget that should ship with Revenant goes in the shell instead:
 or a widget file has no entry. Built-in widget files are not live-reloaded:
 restart the shell.
 
-## Theme hooks: `hooks/theme.d/`
+## Personal theme plugins: `hooks/theme.d/`
 
 A theme switch runs hooks: small programs that each recolour one thing.
-- **Built-in:** i3 borders, rofi, kitty, GTK, Qt and KDE, in the shell's `scripts/theming/hooks/`.
-- **Yours:** any executable in `~/.config/revenant/hooks/theme.d/`.
-- **On/off:** each hook has a switch in **Settings → Appearance → Theme hooks** (stored as `theme.hooksDisabled`). Switching one off leaves that app as it is now; it doesn't undo anything.
+- **Built-in integrations:** use [Settings → Shell → Plugins](plugins/README.md).
+  For i3 window colours, see [i3 Settings](plugins/README.md#use-i3-settings); it requires an existing loaded hub.
+  KDE Theme opts in to applying a KDE scheme on committed theme changes.
+  For Qt Theme, select Fusion and the managed palette in qt5ct or qt6ct.
+- **Yours:** put user-created theme integrations in `~/.config/revenant/hooks/theme.d/` as executable scripts. They appear under **Settings → Shell → Plugins → Personal**, not Bundled.
+- **On/off:** each script has one switch in Personal (stored as `theme.hooksDisabled`). Toggling doesn't run the script or undo earlier changes.
 
 A hook is called as:
 
@@ -293,8 +251,8 @@ printf '%s\n' "$new" > "$out"
 
 How hooks are named and ordered:
 - The `# theme-hook: Name` line and the comment lines under it are what the Settings page shows: the first comment line is the hook's one-line summary, any further lines go under its Details (with the script's path).
-- The **id** is the file name without a leading number and the extension. A hook named like a built-in (`kitty`, `gtk`, …) **replaces** it.
-- Hooks run in order of their number (`25-discord` runs between kitty, 30, and gtk, 40); one without a number runs at 90.
+- The **id** is the file name without a leading number and the extension. Disable an enabled custom `kde` hook before using KDE Theme; it conflicts rather than replacing the plugin.
+- Hooks run in number order. Unnumbered hooks with retired built-in IDs (`i3`, `rofi`, `kitty`, `gtk`, `qt`, `kde`) retain their old slots, including `kde` at 60; other unnumbered hooks run at 90.
 
 How a hook should behave:
 - Only rewrite a file, and reload the app, when the content changes: switching themes with the arrow keys runs every hook on every step.
@@ -305,7 +263,7 @@ Try it:
 
 ```sh
 python3 ~/.config/quickshell/revenant/scripts/theming/theme-hooks.py list   # what will run, in order
-qs -c revenant ipc call shell settingsPage theme_hooks                       # then "Re-apply current theme"
+qs -c revenant ipc call shell settingsPage theme_hooks                       # opens Personal; "Re-apply current theme" runs enabled personal scripts only
 ```
 
 ### Themes
@@ -328,7 +286,7 @@ Settings → Themes & wallpapers → Colours; the theme builder there writes the
 
 - **Notifications:** the shell *is* the notification server (no dunst), so `notify-send "Title" "Body"` from anything shows a toast and lands in the history. Don't start another notification daemon.
 - **Status from any program:** the Custom widget, or your own widget with `Lib.PolledProcess`, or `FileView` on a file the program writes.
-- **Recolouring another app:** a theme hook.
+- **Recolouring another app:** a built-in integration or a script under Plugins → Personal.
 - **Opening shell UI from elsewhere** (i3 binds, scripts, other apps): IPC.
 - **Session settings:** key repeat, blanking and DPMS live in `session.env`, written by Settings and applied by the shell itself whenever it starts (`scripts/system/session.py start`; the login volume once per session). No login-file line is needed.
 - **i3 config changes** (i3 only: the pages and writers are hidden on other window managers): go through the shell's i3 writers. They share `scripts/i3/i3_config.py`: lock, check with `i3 -C`, write atomically, and put the old file back if the reload fails. Don't hand-edit what Settings → Keybinds / Windows & gaps manage (`modules/keys/*.config`, `modules/window-options.config`).
@@ -404,4 +362,3 @@ command's output; if you didn't run it, say so.
 - One widget or one hook per idea. Don't change another widget, hook or theme unless the request needs it.
 - Prefer the config folder to the shell. A change in the shell is a change for everyone who uses it.
 - Don't edit this file's copy in `~/.config/revenant/`; put notes for later in `AGENTS.local.md`.
-- A new widget folder is found by itself when you add it (Settings, or `settings.json`). Edits to `Widget.qml` / `widget.json` reload by themselves; other files in the folder need a restart.

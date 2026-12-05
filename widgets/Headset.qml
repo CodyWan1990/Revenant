@@ -23,6 +23,7 @@ Item {
 
     readonly property color accent: Services.Colors.byKey(instance.color, Services.Colors.pulseaudioUnderline)
     readonly property int battery: device?.battery?.level ?? -1
+    readonly property bool charging: device?.battery?.status === "BATTERY_CHARGING"
     readonly property var capabilities: device?.capabilities ?? []
     readonly property bool canToggle: capabilities.includes("CAP_LIGHTS")
     readonly property bool canColor: capabilities.includes("CAP_LIGHT_COLOR")
@@ -96,9 +97,17 @@ Item {
         style: root.instance.style ?? "underline"
         accent: root.accent
         clickable: true
-        text: (root.instance.showPercent ?? true)
-            ? Services.Icons.prefix("headset", root.instance.iconSet ?? "auto", root.accent) + (root.battery >= 0 ? root.battery + "%" : "—")
-            : Services.Icons.markup("headset", root.instance.iconSet ?? "auto", root.accent)
+        text: {
+            const iconSet = root.instance.iconSet ?? "auto";
+            const details = [];
+            if (root.charging)
+                details.push("⚡");
+            if ((root.instance.showPercent ?? true) && (root.battery >= 0 || !root.charging))
+                details.push(root.battery >= 0 ? root.battery + "%" : "—");
+            return details.length
+                ? Services.Icons.prefix("headset", iconSet, root.accent) + details.join(" ")
+                : Services.Icons.markup("headset", iconSet, root.accent);
+        }
         onClicked: popup.isOpen ? popup.close() : popup.open()
     }
 
@@ -123,8 +132,9 @@ Item {
             Components.StyledText {
                 width: parent.width
                 wrapMode: Text.WordWrap
-                text: root.battery >= 0 ? "Battery " + root.battery + "%"
-                    : root.device?.battery?.status === "BATTERY_CHARGING" ? "Charging"
+                text: root.charging
+                    ? (root.battery >= 0 ? "Charging · " + root.battery + "%" : "Charging")
+                    : root.battery >= 0 ? "Battery " + root.battery + "%"
                     : root.device?.errors?.battery || "Battery unavailable"
             }
 

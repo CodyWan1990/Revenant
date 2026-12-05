@@ -88,7 +88,6 @@ Item {
         contentWidth: 320
         accentColor: Services.Colors.pulseaudioUnderline
         xClamp: 0
-        onOpening: Services.Audio.loadDevices()
 
         Column {
             width: parent.width

@@ -68,19 +68,13 @@ Flickable {
         if (Services.WidgetCatalog.isUser(w.type)) return n + " · yours";
         return w.type === "custom" && w.label ? n + " · " + w.label : n;
     }
-    readonly property var widgetsByName: {
-        const names = {};
-        for (const type of Services.WidgetCatalog.types)
-            names[displayName({ type: type })] = type;
-        return names;
-    }
-    readonly property var widgetNames: Object.keys(widgetsByName).sort((a, b) => a.localeCompare(b))
-    /// Add-list name -> what the widget does (WidgetCatalog.about).
-    readonly property var widgetBlurbs: {
-        const blurbs = {};
-        for (const name of widgetNames)
-            blurbs[name] = Services.WidgetCatalog.about(widgetsByName[name]);
-        return blurbs;
+    readonly property var widgetChoices: {
+        const labels = {}, descriptions = {}, types = Services.WidgetCatalog.types.slice();
+        for (const type of types) {
+            labels[type] = displayName({ type });
+            descriptions[type] = Services.WidgetCatalog.about(type);
+        }
+        return { labels, descriptions, types: types.sort((a, b) => labels[a].localeCompare(labels[b])) };
     }
 
     readonly property string layoutTarget: Services.Settings.barEditOutput
@@ -233,12 +227,13 @@ Flickable {
                 Components.StyledDropdown {
                     width: parent.width
                     labelWidth: 0
-                    model: root.widgetNames
-                    descriptions: root.widgetBlurbs
+                    model: root.widgetChoices.types
+                    labels: root.widgetChoices.labels
+                    descriptions: root.widgetChoices.descriptions
                     filterable: true
                     placeholder: "Choose a widget\u2026"
                     currentValue: ""
-                    onSelected: value => root.add(secCard.section, root.widgetsByName[value])
+                    onSelected: value => root.add(secCard.section, value)
                 }
             }
         }

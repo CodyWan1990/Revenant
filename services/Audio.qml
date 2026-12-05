@@ -6,9 +6,7 @@ import Quickshell.Services.Pipewire
 /// Shared audio device listing for AudioTab and Audio, backed by the native
 /// Pipewire service (replaces the old pactl shell-outs). Public API is unchanged:
 /// sinks/sources (objects with .name + .description), defaultSink/defaultSource
-/// (name strings), setDefaultSink/Source(name), loadDevices() (no-op — Pipewire is
-/// push-reactive). Volume/mute live on each node's .audio and are read/written
-/// directly by Audio via Pipewire.defaultAudioSink.
+/// (name strings), setDefaultSink/Source(name). Nodes push their own updates.
 QtObject {
     id: root
 
@@ -19,7 +17,7 @@ QtObject {
     readonly property string defaultSink: Pipewire.defaultAudioSink?.name ?? ""
     readonly property string defaultSource: Pipewire.defaultAudioSource?.name ?? ""
 
-    // No-op: Audio still calls this onOpening, but Pipewire pushes updates.
+    // Compatibility for user widgets written before Pipewire.
     function loadDevices() {}
 
     function setDefaultSink(name) {

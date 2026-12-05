@@ -7,7 +7,7 @@ import "services" as Services
 /// Keybinds, "Replace the other one"): taking keys from one shortcut and
 /// saving or adding another with them is one change, all or nothing. Runs the
 /// script's main() in Python against a staged i3 config in the staged $HOME
-/// (loaded_module points there); the reload is a stand-in that records it, so
+/// (served by tests/bin/i3-msg); the reload is a stand-in that records it, so
 /// the real i3 config is never read or written and i3 is never reloaded.
 /// `i3 -C` checks the staged copy when i3 is installed.
 /// Run with scripts/dev/run-qs-tests.sh.
@@ -29,7 +29,7 @@ spec = importlib.util.spec_from_file_location("key_editor", scripts / "i3-key-ed
 ed = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ed)
 
-base = Path(os.environ["HOME"]) / "i3-staging"
+base = Path(os.environ["HOME"]) / "i3-fake"
 keys_dir = base / "modules" / "keys"
 GENERAL = ("## ───── General ─────\\n# Action: Say hi\\nbindsym $mod+F9 exec --no-startup-id true\\n"
            "# Action: Say bye\\nbindsym $mod+F10 exec --no-startup-id false\\n")
@@ -44,7 +44,6 @@ def stage():
     (keys_dir / "10-general.config").write_text(GENERAL)
     (keys_dir / "11-custom-apps.config").write_text(APPS)
 
-ed.loaded_module = lambda name: (base / "config", base / "modules" / "keys.config")
 has_i3 = shutil.which("i3") is not None
 if not has_i3:
     ed.validate_config = lambda staged, directory: None

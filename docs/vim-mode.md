@@ -50,13 +50,13 @@ window, so you are in NORMAL on the same row.
 | `components/KeyModeBadge.qml` | the NORMAL / INSERT badge |
 | `components/OverlayPanel.qml` | owns one `VimKeys` (`vimKeys`, `vimForward`) and one badge; `keyModel`, `vimStartMode`, `vimMultiline`; claims the mode in `open()`, releases it in `close()`; tracks text focus for `keyModel: "focus"` |
 
-### State: one mode, owned by the open panel
+### State: one mode, owned by the panel handling keys
 
-Only one keyboard panel is open at a time (`Ui.exclusivePanel`; Settings is
-an OverlayPanel too), so `KeyMode` keeps one mode and the panel that owns
-it. `open()` calls `claim(panel, vimStartMode)` (NORMAL, or INSERT for
-`keyModel: "insert"`); `close()` calls `release(panel)`. Every write names
-the panel, so a closing panel can't change the next one's mode.
+Only one transient keyboard panel is open at a time (`Ui.exclusivePanel`),
+but Settings can stay open alongside it. `open()` claims the mode; `close()`
+releases it. Settings also releases the mode on focus loss and reclaims it
+on refocus, taking NORMAL or INSERT from the focused control. Every write
+names the panel, so a closing panel can't change the next one's mode.
 
 A panel's `keyModel` says how its mode is kept:
 

@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
 # Push a colour scheme to everything outside the window manager, for
 # switchers that have a palette but no Revenant theme file (awesome's
-# switcher.sh). It runs the same theme
-# hooks as the shell's own switch (theme-hooks.py: i3, rofi, kitty, GTK, Qt,
-# KDE and yours in <config>/hooks/theme.d/), and honours the on/off switches
-# in Settings -> Appearance -> Theme hooks.
+# switcher.sh). It runs only the user's hooks (<config>/hooks/theme.d/),
+# honouring the switches in Settings -> Shell -> Plugins -> Personal.
 #
 # Usage: apply-theme.sh NAME BG FG COMMENT SELECTION RED GREEN YELLOW BLUE MAUVE CYAN
 #        (hex, '#' optional)

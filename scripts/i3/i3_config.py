@@ -1,12 +1,17 @@
 """IPC, locking and validated config writes shared by the i3 settings editors."""
 from contextlib import contextmanager
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import tempfile
+
+_io = runpy.run_path(str(Path(__file__).resolve().parents[1] / "shared/integration_io.py"))
+opened, rename = _io["opened"], _io["rename"]
 
 INCLUDE_LINE = re.compile(r"^([ \t]*include[ \t]+)(\S+)[ \t]*$", re.M)
 
@@ -36,17 +41,14 @@ def main_config():
     raise ValueError("No i3 config found.")
 
 
-def loaded_module(name):
-    """(main config, module) for the included file called `name`, wherever the
-    user keeps their i3 config (~/.config/i3, ~/.i3, -c …)."""
-    included = ipc("-t", "get_config")["included_configs"]
-    main = Path(included[0]["path"]).resolve(strict=True)
+def loaded_module(name, included):
+    """The included file called `name`, wherever the user keeps it."""
     found = {Path(entry["path"]).resolve() for entry in included[1:] if Path(entry["path"]).name == name}
     if not found:
         raise NotSetUp(f"Your i3 config doesn't include a {name} yet. Set up adds one.")
     if len(found) > 1:
         raise ValueError(f"Your i3 config includes more than one {name}; keep one.")
-    return main, found.pop()
+    return found.pop()
 
 
 def expand_include(raw, base):
@@ -92,49 +94,72 @@ def setup_module(name, files):
     modules_dir: text} for the module and anything it needs; modules_dir is
     modules/ beside the main config. Existing files are kept; files created
     here are removed again if i3 rejects the result."""
-    included = ipc("-t", "get_config")["included_configs"]
-    main = Path(included[0]["path"]).resolve(strict=True)
-    if any(Path(entry["path"]).name == name for entry in included[1:]):
-        return main
-    modules = main.parent / "modules"
-    created = []
-    try:
-        for relative, text in files(modules).items():
-            path = modules / relative
-            path.parent.mkdir(parents=True, exist_ok=True)
-            if not path.exists():
-                path.write_text(text)
-                created.append(path)
+    with active_config_lock(True) as (main, included):
+        if any(Path(entry["path"]).name == name for entry in included[1:]):
+            return
         original = main.read_text()
-        updated = original + ("" if original.endswith("\n") else "\n") \
-            + f"\n# Added by Revenant's Settings\ninclude {display_path(modules / name)}\n"
-        with config_lock(main, True):
+        modules = main.parent / "modules"
+        created = []
+        try:
+            for relative, text in files(modules).items():
+                path = modules / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    with path.open("x") as stream:
+                        created.append(path)
+                        stream.write(text)
+                except FileExistsError:
+                    pass
+            updated = original + ("" if original.endswith("\n") else "\n") \
+                + f"\n# Added by Revenant's Settings\ninclude {display_path(modules / name)}\n"
             with tempfile.TemporaryDirectory(prefix="i3-setup-") as staging:
                 staged = Path(staging) / "config"
                 staged.write_text(updated)
                 validate_config(staged, main.parent)
             replace_and_reload(main, original, updated)
-    except Exception:
-        for path in created:
-            path.unlink(missing_ok=True)
-            # …and the folders made for it, if now empty.
-            for folder in path.parents:
-                if folder == main.parent:
-                    break
-                try:
-                    folder.rmdir()
-                except OSError:
-                    break
-        raise
-    return main
+        except Exception:
+            # A newer main may use the new modules. Only clean up if the old main is back.
+            try:
+                unchanged = main.read_text() == original
+            except (OSError, UnicodeError):
+                unchanged = False
+            if unchanged:
+                for path in created:
+                    path.unlink(missing_ok=True)
+                    for folder in path.parents:
+                        if folder == main.parent:
+                            break
+                        try:
+                            folder.rmdir()
+                        except OSError:
+                            break
+            raise
 
 
 @contextmanager
 def config_lock(main, editing):
-    # Neither editor replaces the top-level file, so both lock the same inode.
-    with main.open() as handle:
-        fcntl.flock(handle, (fcntl.LOCK_EX if editing else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+    # A rename replaces the config inode, not this per-user lock. Do not key
+    # it on the session's XDG dirs or on the spelling of a Stow/symlink alias.
+    folder = Path.home() / ".local/state/revenant/i3-locks"
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    key = hashlib.sha256(os.fsencode(main.resolve(strict=True))).hexdigest()
+    fd = os.open(folder / key, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, (fcntl.LOCK_EX if editing else fcntl.LOCK_SH) | fcntl.LOCK_NB)
         yield
+    finally:
+        os.close(fd)
+
+
+@contextmanager
+def active_config_lock(editing):
+    included = ipc("-t", "get_config")["included_configs"]
+    main = Path(included[0]["path"]).resolve(strict=True)
+    with config_lock(main, editing):
+        included = ipc("-t", "get_config")["included_configs"]
+        if Path(included[0]["path"]).resolve(strict=True) != main:
+            raise ValueError("The active i3 config changed. Refresh and retry.")
+        yield main, included
 
 
 def validate_config(staged_main, directory):
@@ -147,19 +172,6 @@ def validate_config(staged_main, directory):
         raise ValueError("i3 rejected the change. " + detail)
 
 
-def write_atomically(path, contents):
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
-                                     prefix=".keys-", delete=False) as handle:
-        temporary = Path(handle.name)
-        try:
-            handle.write(contents)
-            handle.flush()
-            temporary.chmod(path.stat().st_mode & 0o777)
-            temporary.replace(path)
-        finally:
-            temporary.unlink(missing_ok=True)
-
-
 def command(command_text):
     replies = ipc(command_text)
     if not replies or not all(reply.get("success") for reply in replies):
@@ -170,20 +182,50 @@ def replace_and_reload(path, original, updated):
     replace_files_and_reload([(path, original, updated)])
 
 
-def replace_files_and_reload(changes):
-    """Write each (path, original, updated) and reload i3, all or nothing: if
-    a write or the reload fails, every file written gets its original back."""
-    targets = [(path.resolve(strict=True), original, updated) for path, original, updated in changes]
-    if any(destination.read_text() != original for destination, original, _ in targets):
-        raise ValueError("The config file changed during validation. Refresh and retry.")
+def replace_files_and_reload(changes, *, reload=True):
+    """Exchange validated files, retaining what was actually at each name."""
     written = []
     try:
-        for destination, original, updated in targets:
-            write_atomically(destination, updated)
-            written.append((destination, original, updated))
-        command("reload")
-    except (ValueError, OSError, subprocess.TimeoutExpired):
-        for destination, original, updated in written:
-            if destination.read_text() == updated:
-                write_atomically(destination, original)
-        raise ValueError("Could not reload i3. The original config was restored.") from None
+        for path, original, updated in changes:
+            destination = path.resolve(strict=True)
+            before = destination.read_bytes()
+            if before.decode().replace("\r\n", "\n").replace("\r", "\n") != original:
+                raise ValueError(f"{destination} changed during validation. Refresh and retry.")
+            proposed = updated.encode()
+            with tempfile.NamedTemporaryFile(dir=destination.parent, prefix=".keys-", delete=False) as handle:
+                displaced = Path(handle.name)
+                try:
+                    handle.write(proposed)
+                    handle.flush()
+                    displaced.chmod(destination.stat().st_mode & 0o777)
+                    with opened(destination.parent, os.O_RDONLY | os.O_DIRECTORY) as fd:
+                        rename(displaced.name, destination.name, fd, 2)  # RENAME_EXCHANGE
+                except Exception:
+                    displaced.unlink(missing_ok=True)
+                    raise
+            written.append((destination, displaced, proposed))
+            if displaced.read_bytes() != before:
+                raise ValueError(f"{destination} changed during publication; no reload sent.")
+        if reload:
+            command("reload")
+    except (ValueError, OSError, subprocess.TimeoutExpired) as error:
+        if not written:
+            raise
+        uncertain = []
+        for destination, displaced, proposed in reversed(written):
+            try:
+                if destination.read_bytes() != proposed:
+                    raise ValueError("The active file changed after publication")
+                previous = displaced.read_bytes()
+                with opened(destination.parent, os.O_RDONLY | os.O_DIRECTORY) as fd:
+                    rename(displaced.name, destination.name, fd, 2)
+                if destination.read_bytes() != previous or displaced.read_bytes() != proposed:
+                    raise ValueError("The files changed during rollback")
+                displaced.unlink()
+            except (ValueError, OSError) as exc:
+                uncertain.append(f"{destination}: {exc}. Recovery path: {displaced}")
+        if uncertain:
+            raise ValueError(f"i3 change failed: {error}. Rollback not confirmed: " + "; ".join(uncertain)) from error
+        raise ValueError(f"i3 change failed: {error}. Displaced config files were restored on disk.") from error
+    for _, displaced, _ in written:
+        displaced.unlink()

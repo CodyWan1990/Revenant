@@ -6,6 +6,8 @@ import "." as Services
 
 /// Color provider — reads the active theme's JSON (Theme.pathFor) and adapts its 14-key Panda palette into 16 indexed colors; recolors reactively on theme/slug change.
 QtObject {
+    id: root
+    property string previewSlug: ""
     readonly property color background: internal.palette.background
     readonly property color foreground: internal.palette.foreground
     readonly property color cursor: internal.palette.cursor
@@ -146,7 +148,7 @@ QtObject {
 
         // Single source of truth for the active slug is Theme.currentSlug
         // (which watches the state file); fall back to Dracula pre-load.
-        readonly property string slug: Services.Theme.currentSlug || "dracula"
+        readonly property string slug: root.previewSlug || Services.Theme.currentSlug || "dracula"
 
         // Fallback = Dracula, so the shell is usable before any theme is applied.
         property var palette: ({

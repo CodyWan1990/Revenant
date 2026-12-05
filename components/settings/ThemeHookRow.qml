@@ -2,7 +2,7 @@ import QtQuick
 import "../../services" as Services
 import ".." as Components
 
-/// One theme hook on Settings → Appearance → Theme hooks: its switch with a
+/// One theme hook in Settings → Shell → Plugins → Personal: its switch with a
 /// plain one-line summary, a Built-in / Yours / Replaces tag, and a Details
 /// disclosure holding the technical lines and the script's path. A hook that
 /// can't run (not executable) is dimmed and says why.

@@ -42,13 +42,18 @@ The installer builds and stages both tools as the ordinary user in private scrat
 
 ### GTK3 palette switching
 
+The base-theme setup below does not enable **GTK Theme** or migrate existing
+GTK settings. See [GTK Theme opt-in](../plugins/gtktheme/README.md) for the
+explicit provider launch and manual links; the starter’s default-discovery
+launch is not sufficient.
+
 The installer checks for both GTK3 CSS files in `adw-gtk3-dark`, looking at the user theme before the system theme when the user theme has a `gtk-3.0` directory. It keeps an existing usable base and doesn't overwrite an incomplete or linked user theme. The Arch and Fedora fresh bundles can supply `adw-gtk-theme` and `adw-gtk3-theme`, respectively. In Debian/Ubuntu fresh setup, if the base is still missing, the installer checks configured APT repositories for `adw-gtk3` then `adw-gtk3-theme`. Installing the first candidate requires separate approval. Declining it, or failing to install it, does not switch to a source build.
 
 If neither APT candidate exists, the installer names [upstream adw-gtk3](https://github.com/lassekongo83/adw-gtk3) and previews the missing tools before asking for separate approval. If approved, it installs the listed build packages from configured APT sources. On Linux x86-64 and ARM64, if `sass` is missing it downloads a pinned Dart Sass release, checks its SHA-256, and uses it only for this build. This requires network access, but no npm, permanent Sass installation, or new APT source. On other architectures, make Dart Sass available as `sass` on `PATH` before running setup.
 
 The build and theme copy are unprivileged. They use private scratch space and publish only `adw-gtk3-dark` under `${XDG_DATA_HOME:-$HOME/.local/share}/themes`. To undo the source install, move aside just that theme directory; APT packages are managed separately.
 
-If you skip the offer, the build fails, or downloads are disabled, install the missing base yourself before expecting custom GTK3 colours. GTK3 can fall back to stock `Adwaita-dark` even if GTK4 colours change. Live X11 updates also need `xsettingsd` configured and running; detecting the executable is not a live recolour test. The installer does not run theme hooks. After login, apply or re-apply your theme from **Settings → Themes & wallpapers → Colours**; see [what the hooks write](../README.md#theming).
+If you skip the offer, the build fails, or downloads are disabled, install the missing base before opting in. The plugin requires a usable `adw-gtk3-dark` base and a reviewed, running `xsettingsd`; it does not substitute stock `Adwaita-dark`. Without managed GTK theming, Revenant leaves the existing GTK selection alone. The installer does not apply a palette. After completing the [GTK Theme opt-in](../plugins/gtktheme/README.md#opt-in), apply a theme from **Settings → Themes & wallpapers → Colours**; **Re-apply current theme** under **Plugins → Personal** does not publish the plugin palette.
 
 ### Debian 13 Backports
 
@@ -71,7 +76,7 @@ A source created by the installer stays enabled even if the refresh or install f
 
 ## i3 and login integration
 
-With `--fresh`, a missing or empty i3 directory can get the [starter](../i3/starter/config). A simple existing config may instead get an append: window rules, default keys, the theme colour include and autostart entries for Revenant, clipmenud and xsettingsd (the latter only when configured). Configs with existing includes, detected integration or the i3 wizard marker aren't automatically appended to. Legacy `~/.i3`, links and unsupported layouts need manual integration. Conflicting keys can fail validation; don't replace the entire tree just to fix a binding.
+With `--fresh`, a missing or empty i3 directory can get the [starter](../i3/starter/config). A simple existing config may instead get an append: window rules, default keys and autostart entries for Revenant, clipmenud and xsettingsd (the latter only when configured). Configs with existing includes, detected integration or the i3 wizard marker aren't automatically appended to. Legacy `~/.i3`, links and unsupported layouts need manual integration. Conflicting keys can fail validation; don't replace the entire tree just to fix a binding.
 
 `./install.sh --i3-starter --dry-run` previews the starter and possible Kitty offer; `./install.sh --i3-starter` applies approved changes. Use the same source checkout and XDG paths, with a usable installed shell and `i3` available for validation. An existing nonempty, different i3 tree is replaced only with the typed confirmation; the whole previous tree is retained. With `--fresh --i3-starter`, that choice applies within the larger fresh workflow. The installer checks the staged config with `i3 -C` before publication and doesn't reload i3; use the next login. Restore the [retained backup](#updates-and-rollback) to undo.
 
@@ -127,6 +132,83 @@ The default mode compares the installed inventory against the chosen source chec
 
 For a changed managed copy, [stop the instance using the printed target](#stop-or-restart-one-instance) before applying the update. The installer blocks if the copy is running or it can't prove it is offline. It does not stop anything and can't prevent an external relaunch. After a successful update, start Revenant yourself or log in to the configured i3 session.
 
+### Retired GTK hook
+
+An update of a verified managed copy lists the obsolete bundled
+`scripts/theming/hooks/40-gtk.sh` as a removal if present. Applying the
+update removes it from the active shell copy and keeps the prior shell tree
+in the sibling `revenant.before-*` backup.
+
+The update does not enable the GTK Theme plugin, change an existing grant or
+the `theme.hooksDisabled` list, or modify custom scripts in `hooks/theme.d/`.
+It leaves GTK3/GTK4 settings and CSS, `.nirbak` backups, `X11ThemeA/B` themes,
+`xsettingsd` configuration and selection, and the plugin's existing outputs,
+links and imports alone. An existing valid grant does not need review just
+because the bundled hook was removed.
+
+Without the plugin or an enabled custom writer, your existing GTK setup
+stays in place but stops following Revenant's palette switches. There is no
+automatic fallback to the old hook, stock `Adwaita-dark`, or a previous
+stylesheet. To resume managed GTK3 updates, follow the
+[GTK Theme opt-in](../plugins/gtktheme/README.md#opt-in). To switch back to a
+prior GTK setup, follow [Restore or recover](../plugins/gtktheme/README.md#restore-or-recover).
+
+### Retired Kitty and Rofi hooks
+
+An update of a verified managed copy shows the obsolete bundled
+`scripts/theming/hooks/30-kitty.sh` and `scripts/theming/hooks/20-rofi.sh`
+as removals if present. Applying the update removes them from the active
+shell copy and keeps the previous tree in the usual sibling backup. This is
+not an app config cleanup: the update does not edit or remove `kitty.conf`,
+an old `current-theme.conf`, Rofi's `colors.rasi`, or your custom scripts in
+`hooks/theme.d/` under Revenant's settings directory. Custom hooks can still
+run (an unnumbered `rofi` or `kitty` hook keeps slot `20` or `30` respectively).
+
+Kitty package installation and the i3 starter's terminal binding are separate
+from theming. To resume theme updates in Kitty, follow
+[Kitty theme setup](../plugins/README.md#use-kitty-theme). The old direct
+[`kitty-theme.sh`](../scripts/theming/kitty-theme.sh) entry point now refuses
+with setup guidance and exit status `1`, without writing anything. The hook
+runners still run the remaining built-ins and enabled custom hooks; they do
+not publish the Kitty plugin palette. Revenant no longer ships a Rofi colour
+writer; keep or manage your Rofi palette yourself.
+
+### Retired Qt hook
+
+An update of a verified managed copy lists `scripts/theming/hooks/50-qt.sh`
+as a removal if present. Applying it removes the bundled writer from the
+active shell copy and preserves the old tree in the sibling `revenant.before-*`
+backup. The new runner skips that bundled filename even if it is left behind.
+For Stow or another deployment owner, update through that owner instead.
+
+The update does not enable **Qt Theme**, create a palette, change
+`theme.hooksDisabled`, or touch existing `qt5ct`/`qt6ct` configs or their
+legacy `colors/x11-theme.conf` palettes. Custom hooks in `hooks/theme.d/`
+are kept: an unnumbered `qt` hook still runs in slot `50` when enabled, and a
+numbered hook keeps its prefix order. Desktop Icons are unchanged.
+
+Optional Qtct packages and the fresh installer's login defaults are separate
+from the plugin switch. A valid legacy On setting stays On. Without the plugin
+or a custom writer, old Qt colours stay in place but stop following Revenant
+theme applies. There is no automatic migration of provider settings or fallback
+writer. To resume managed updates, follow
+[Qt Theme setup](../plugins/README.md#use-qt-theme).
+
+### Retired KDE hook
+
+An update of a verified managed copy lists the bundled
+`scripts/theming/hooks/60-kde.sh` as a removal if present. Applying the update
+removes it from the active shell copy and retains it in the sibling
+`revenant.before-*` backup. The new hook runner skips that bundled filename
+even if an older copy leaves it behind. For Stow or another deployment owner,
+update through that owner.
+
+The update does not enable **KDE Theme** or touch `kdeglobals`, old KDE
+palettes, `theme.hooksDisabled`, or custom scripts in `hooks/theme.d/`.
+An unnumbered custom `kde` hook keeps slot `60`; a numbered one keeps its
+prefix order. To resume managed KDE updates, follow
+[KDE Theme setup](../plugins/README.md#use-kde-theme).
+
 ### Stop or restart one instance
 
 Work from the same X11 login, with Quickshell on `PATH` and the same runtime environment used to launch the shell. If Revenant is running in a terminal, stop it with Ctrl+C there. If a service supervises it, stop that specific service so it doesn't relaunch during the update. For a detached instance, list instances on this display:
@@ -165,8 +247,6 @@ For manual i3 adoption, keep the directory name `revenant`. With Quickshell and 
 include ~/.config/quickshell/revenant/i3/revenant.config
 # Optional; leave out if it conflicts with your keys:
 include ~/.config/quickshell/revenant/i3/revenant-keys.config
-# Optional; generated when you apply a theme with the i3 hook enabled:
-include ~/.config/revenant/i3-colors.config
 
 exec --no-startup-id qs -c revenant
 exec --no-startup-id sh -c 'pgrep -x clipmenud >/dev/null || exec clipmenud'
@@ -188,6 +268,113 @@ When Revenant launches the [screenshot](../scripts/screenshot/screenshot-capture
 Without an explicit PID (for example, a Print binding that runs the screenshot helper directly), the helpers target the exact local `shell.qml` path, preserving any shell-directory symlink alias. They do not look up the shell by name or search parent directories.
 
 The IPC bindings need the instance started from that file to be running. To undo, restore the original i3 lines and includes from your saved config; use named lookup again only if it resolves to the intended shell.
+
+### Opt-in i3 include hub
+
+**Settings → Shell → Plugins → i3 Settings** can update i3 window colours only if
+an existing Revenant include hub is already loaded by the running i3 session.
+Neither the installer nor this switch sets up the hub. Automatic include setup
+and main-config editing for colour integration are not implemented; if the hub
+is missing or not loaded, approval is blocked. The starter and guided append
+use the normal shipped window rules, without the old colour include.
+
+#### Load an existing hub manually
+
+If you already have the generated `integrations/i3/revenant.config` and
+`integrations/i3/colors.config` pair for this shell installation, back up the
+actual i3 config or modules you will edit. For Stow, edit the owning source,
+not the symlink. Replace the direct shipped-rules include with this line after
+appearance and window options and before any optional `revenant-keys.config`:
+
+```i3
+include ~/.config/revenant/integrations/i3/revenant.config
+```
+
+Use the actual settings path if `$XDG_CONFIG_HOME` differs; escape spaces with
+backslashes, not quotes. The hub already includes the shipped rules, then the
+managed colours. Remove any duplicate direct rules include and the legacy
+`i3-colors.config` include, including in modules or globs. Keep your own keys
+and startup entries. The retired built-in `i3` theme hook no longer updates
+that legacy file; nothing removes it for you. If you have no generated pair,
+or use a customized rules copy, keep manual integration and your own colours.
+Hand-written substitutes are not accepted as managed hub files.
+
+Validate the edited config before loading it. To load it in the i3 session
+that uses that config, run this from a terminal in that session:
+
+```sh
+i3-msg reload
+```
+
+This needs `i3-msg` and running i3. It tells i3 at the session's selected IPC
+socket to reread its entire config; it writes no files. To undo, turn off
+**i3 Settings**, let any in-flight work finish, restore the original includes,
+validate the restored config and reload again. Leave the managed files in place.
+
+#### Approve theme changes
+
+Turn on **i3 Settings** to check the loaded hub. If the switch is already on,
+choose **Review i3 approval** when reload consent is missing or rejected.
+A busy or contended write does not by itself require new approval. Check
+the loaded and resolved main config, the
+resolved settings directory and the managed colours path. Choose **Confirm**
+to approve both publication and live reload on future theme applies, or
+**Cancel** to grant nothing. Wait for Settings to save the approval, then
+use **Apply** on the theme you want i3 to load. Confirmation does not apply the current palette,
+edit the main config or reload i3. Opening Settings, startup, previews,
+wallpaper-only changes and **Re-apply current theme** under **Plugins → Personal** do not
+trigger publication or reload.
+
+Existing valid approvals are preserved. A valid publication-only approval
+still writes colours to disk without reloading until you explicitly approve
+reload; an existing valid publication-and-reload approval needs no new
+confirmation. Changes to the main config, included files, or resolved settings
+target can invalidate an approval. Review again once the intended hub is loaded.
+Turning the switch off stops new work and hides the editors, but keeps saved
+approvals, includes and files. A write or reload already authorized and in
+flight may finish; wait before restoring files.
+
+An enabled executable custom hook with ID `i3` blocks integrated publication
+and approval. Disable that custom hook in **Settings → Shell → Plugins → Personal**
+if you want the plugin to manage colours. Other custom hooks that write i3
+colours or reload i3 are not identified by their effects; resolve those yourself.
+
+With reload approval, **Apply** writes the managed palette if needed and
+reloads i3 if its loaded colours differ. For example, if a previous apply
+saved the colours but i3 didn't load them, apply the same theme again. This
+can reload the entire i3 config without rewriting `colors.config` or creating
+a new recovery file. If the requested, on-disk and loaded colours all match,
+nothing is written or reloaded.
+
+If reload is refused or unconfirmed, the palette stays on disk and any
+recovery file from publication is retained. Check the plugin status and the
+`i3 automatic reload` warning in the shell log. An unconfirmed reload may
+already have run; Revenant does not retry or roll it back automatically.
+Validate the intended config before reloading manually.
+
+#### Recover a colours publication
+
+When a result reports recovery, open **Details** on **i3 Settings** in **Settings → Shell → Plugins** for the exact hidden sibling `.colors-recovery-<id>` in the resolved `integrations/i3/` directory. On success it holds the previous `colors.config`; after a confirmed rollback it holds the rejected candidate. If rollback could not be confirmed, inspect both names before deciding which one holds your work. A recovery entry is the actual displaced file, not a frozen copy: an editor still holding it open can write to it even after Publish returns. Entries are not automatically pruned, and an unchanged publish creates none. Do not include these hidden files in i3.
+
+Turn off **i3 Settings** and wait for any in-flight write to finish. Close any editors or other writers first. Compare the reported sibling with `colors.config`; do not assume either is unchanged. To restore a known generated version, move the active file to a different unused sibling, then move the chosen recovery file to the exact `colors.config` path in the same directory. Save any hand-edited content separately; the hub will refuse to overwrite it as generated data. Check the selected i3 config again before any manual reload. Delete a recovery file only after closing writers and checking that you no longer need its contents.
+
+#### Linked settings roots and verifier limits
+
+For a folded Stow settings directory, review shows the resolved destination,
+which may be inside your checkout. Confirm only if you trust that destination.
+The include uses the logical settings path. A retargeted link requires fresh
+review; linked parents are unsupported. Do not hand-edit the managed pair.
+
+The [worker](../scripts/i3/integration.py) needs i3 with include support and
+`bwrap` (Bubblewrap) with working namespace and seccomp support on x86-64 or
+AArch64 Linux. It checks the running i3 peer and loaded graph against a
+sandboxed parse: the hub, shipped rules and managed colours must occur once
+in that order, with no active legacy colours include. A conflicting `I3SOCK`,
+an i3 version without the full ordered include graph, changed files or
+unsupported include substitutions can block approval or reload. The parser
+cannot connect to sockets even when visible in its read-only filesystem view.
+
+When `$XDG_RUNTIME_DIR` is set and its `i3` subdirectory is missing, the verifier needs the `--overlay-src` and `--tmp-overlay` flags from Bubblewrap 0.11 or newer. The overlay keeps runtime-relative includes visible while letting i3 initialize its log without writing to the real runtime directory. Package metadata shows that stock Debian 12 and Ubuntu 22.04/24.04 Bubblewrap packages lack those flags; that is not a runtime test of those releases. Runtime verification was done only on Ubuntu 26.10 with i3 4.25.1 and Bubblewrap 0.12.0. If the verifier cannot run, leave the existing integration in place. Bubblewrap is not an installer dependency; there is no unsandboxed fallback. Do not weaken namespace or other security settings to make the verifier pass.
 
 ## Uninstall
 

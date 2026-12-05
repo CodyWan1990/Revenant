@@ -1,8 +1,8 @@
 import QtQuick
-import "../../../services" as Services
-import "../../../components" as Components
-import "../../../components/settings" as SettingsUi
-import "../../../lib" as Lib
+import "../../services" as Services
+import "../../components" as Components
+import "../../components/settings" as SettingsUi
+import "../../lib" as Lib
 
 /// Settings → Keybinds: search with "+ New shortcut ▾" beside it, the
 /// sections as jump chips with Expand all / Collapse all, then the list of

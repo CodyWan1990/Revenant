@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# Push the active theme to everything outside the shell, by running the theme
-# hooks (theme-hooks.py, next to this): the built-ins in hooks/ (i3 borders,
-# rofi, kitty, GTK, Qt, KDE) and yours in <config>/hooks/theme.d/, minus the
-# ones switched off in Settings -> Appearance -> Theme hooks.
+# Push the active theme to the user's hooks in <config>/hooks/theme.d/, minus the
+# ones switched off in Settings -> Shell -> Plugins -> Personal.
 # <config> is ${XDG_CONFIG_HOME:-~/.config}/<shell>, e.g. ~/.config/revenant.
 # This script only loads and checks the palette; see theme-hooks.py for the
 # hook interface. Each hook only rewrites (and reloads) what changed, so

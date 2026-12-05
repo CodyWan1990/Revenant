@@ -33,8 +33,5 @@ exec --no-startup-id sh -c 'dex_cmd=$(command -v dex || command -v dex-autostart
 include modules/keys.config
 include modules/window-options.config
 include modules/appearance.config
-# Window colours from the active theme (rewritten on every theme switch;
-# until the first one, appearance.config's colours apply).
-include ~/.config/revenant/i3-colors.config
 # The shell's window rules, after appearance so its `border none` wins.
 include ~/.config/quickshell/revenant/i3/revenant.config

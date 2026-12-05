@@ -27,7 +27,11 @@ rg -q 'delegate:[[:space:]]*Loader' "$root/panels/TopBar.qml" \
 
 # Settings window pages must be SettingsPages: that is what gives them the
 # keyboard row cursor SettingsWindow drives. (BarWidgetsPage uses KeyNavCursor itself.)
-for page in "$root"/panels/settings/pages/*.qml; do
+shopt -s nullglob
+plugin_pages=("$root"/plugins/*/*Page.qml)
+plugin_manifests=("$root"/plugins/*/*Plugin.qml)
+shopt -u nullglob
+for page in "$root"/panels/settings/pages/*.qml "${plugin_pages[@]}"; do
     [[ $(basename "$page") == BarWidgetsPage.qml ]] && continue   # drives KeyNavCursor itself
     rg -q '^SettingsUi\.SettingsPage[[:space:]]*\{' "$page" \
         || problem "${page#"$root/"} must use SettingsPage"
@@ -193,7 +197,7 @@ done < <(find "$root/components" "$root/lib" -name '*.qml' | sort)
 while IFS= read -r icon; do
     grep -qE "^[[:space:]]+${icon}:" "$root/lib/MaterialCodepoints.js" \
         || problem "services/SettingsTabs.qml: material icon \"$icon\" is not in lib/MaterialCodepoints.js (the font is subset to it)"
-done < <(grep -oE 'material: "[a-z_0-9]+"' "$root/services/SettingsTabs.qml" | cut -d'"' -f2 | sort -u)
+done < <(grep -hoE 'material: "[a-z_0-9]+"' "$root/services/SettingsTabs.qml" "${plugin_manifests[@]}" | cut -d'"' -f2 | sort -u)
 
 # Qt's JavaScript engine (V4) lacks some newer built-ins; calling one throws
 # a TypeError at run time that qmllint doesn't see (the user-widget watchers

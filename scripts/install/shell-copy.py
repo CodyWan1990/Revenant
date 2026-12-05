@@ -25,8 +25,8 @@ import uuid
 MANIFEST = '.installed-from.json'
 LEGACY = '.installed-from'
 TOP = {'AGENTS.md', 'CLAUDE.md', 'LICENSE', 'NOTICE', 'README.md', 'install.sh', 'shell.qml'}
-ROOTS = {'assets', 'components', 'docs', 'examples', 'i3', 'lib', 'panels', 'scripts',
-         'services', 'tests', 'themes', 'widgets'}
+ROOTS = {'assets', 'components', 'docs', 'examples', 'i3', 'lib', 'panels', 'plugins',
+         'scripts', 'services', 'tests', 'themes', 'widgets'}
 PRIVATE = {MANIFEST, LEGACY, '__pycache__', 'weather.conf', 'settings.json',
            'session.env', 'AGENTS.local.md', 'i3-colors.config'}
 REQUIRED = {'shell.qml', 'install.sh', 'i3/revenant.config', 'i3/revenant-keys.config'}
@@ -749,7 +749,7 @@ def read_entry(path, kind):
     return row, [identity(info), info.st_ctime_ns, row], contents
 
 
-def starter_payload(source, shell, config):
+def starter_payload(source, shell):
     starter = source / 'i3/starter'
     if lexical(starter)[0] != 'present':
         raise Blocked('starter source is missing or linked')
@@ -757,11 +757,8 @@ def starter_payload(source, shell, config):
     if issues or 'config' not in contents:
         raise Blocked('unsafe or incomplete i3 starter: ' + '; '.join(issues))
     text = contents['config'].decode()
-    for old, new in {
-        '~/.config/quickshell/revenant/i3/revenant.config': shell / 'i3/revenant.config',
-        '~/.config/revenant/i3-colors.config': config / 'revenant/i3-colors.config',
-    }.items():
-        text = text.replace('include ' + old, 'include ' + include_path(new))
+    text = text.replace('include ~/.config/quickshell/revenant/i3/revenant.config',
+                        'include ' + include_path(shell / 'i3/revenant.config'))
     contents['config'] = text.encode()
     rows['config'][2] = digest(contents['config'])
     return rows, contents
@@ -1082,19 +1079,20 @@ def i3_plan(src, shell, home, config, explicit, preview, skip=None):
     for name in ('i3/revenant.config', 'i3/revenant-keys.config', 'scripts/i3/i3_config.py'):
         if lexical(installed / name)[0] != 'present' or not (installed / name).is_file():
             raise Blocked(f'shell file is missing or linked: {name}')
-    colors = config / 'revenant/i3-colors.config'
-    color_status, color_info = lexical(colors)
-    if color_status not in ('missing', 'present') or (color_info is not None and
-            (not stat.S_ISREG(color_info.st_mode) or color_info.st_nlink != 1)):
-        raise Blocked('i3 colors path is linked or unsafe; integrate manually')
-    payload = starter_payload(installed, shell, config)
+    payload = starter_payload(installed, shell)
     resolution = None
     if actual == payload[0]:
         return 'keep', ['keep: i3 starter unchanged'], None
     if actual and not explicit:
         custom = 'modules/keys/11-custom-apps.config'
+        # Recognize the previous starter without rewriting its legacy include.
+        legacy_block = ('# Window colours from the active theme (rewritten on every theme switch;\n'
+                        '# until the first one, appearance.config\'s colours apply).\n'
+                        'include ' + include_path(config / 'revenant/i3-colors.config') + '\n').encode()
+        marker = b"# The shell's window rules, after appearance"
+        old_starter = payload[1]['config'].replace(marker, legacy_block + marker, 1)
         if (custom in payload[1] and custom not in actual and
-                original.get('config') == payload[1]['config'] and
+                original.get('config') in (payload[1]['config'], old_starter) and
                 original.get('modules/keys.config') == payload[1].get('modules/keys.config') and
                 not any(b'Custom Apps' in data for name, data in original.items()
                         if name.startswith('modules/keys/'))):
@@ -1128,7 +1126,6 @@ def i3_plan(src, shell, home, config, explicit, preview, skip=None):
         block = '\n'.join(('', BEGIN,
                            'include ' + include_path(shell / 'i3/revenant.config'),
                            'include ' + include_path(shell / 'i3/revenant-keys.config'),
-                           'include ' + include_path(config / 'revenant/i3-colors.config'),
                            'exec --no-startup-id qs -c revenant',
                            "exec --no-startup-id sh -c 'pgrep -x clipmenud >/dev/null || exec clipmenud'",
                            "exec --no-startup-id sh -c 'pgrep -x xsettingsd >/dev/null || [ ! -f \"${XDG_CONFIG_HOME:-$HOME/.config}/xsettingsd/xsettingsd.conf\" ] || exec xsettingsd'",

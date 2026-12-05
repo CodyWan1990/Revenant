@@ -6,6 +6,20 @@ import "appearance" as Appearance
 Components.OverlayPanel {
     id: picker
     readonly property string fontFamily: Services.Settings.fontFamily
+    property string previewSlug: ""
+    onPreviewSlugChanged: Services.Colors.previewSlug = previewSlug
+    onIsOpenChanged: if (!isOpen) previewSlug = ""
+
+    Connections {
+        target: Services.Theme
+        function onThemeCommitStarted() { picker.previewSlug = ""; }
+    }
+
+    function audition(slug) { previewSlug = slug; }
+
+    function applyPreview() {
+        if (isOpen && previewSlug) Services.Theme.apply(previewSlug);
+    }
 
     onOpened: {
         creatingTheme = false;
@@ -54,6 +68,7 @@ Components.OverlayPanel {
     function vimHalfPage(dir) { themesView.vimHalfPage(dir); }
 
     function openCreateTheme() {
+        previewSlug = "";
         let pal = {};
         for (let slot of themeSlots) pal[slot.key] = slot.def;
         newPalette = pal;

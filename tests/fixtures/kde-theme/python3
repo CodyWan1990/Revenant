@@ -1,0 +1,41 @@
+#!/usr/bin/python3
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+home = Path.home()
+python = os.environ['FIXTURE_PYTHON3']
+args = sys.argv[1:]
+
+
+def hold(marker, release):
+    (home / marker).write_text('waiting\n')
+    deadline = time.monotonic() + 12
+    while not (home / release).exists():
+        if time.monotonic() > deadline:
+            sys.exit('KDE fixture hold timed out')
+        time.sleep(.01)
+
+
+if (home / 'hold-kde').exists() and len(args) > 2 and args[1].endswith('/kde-integration.py'):
+    lane = (home / 'hold-kde').read_text().strip()
+    with subprocess.Popen([python, *args], stdin=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+        for line in proc.stderr:
+            if line == b'REVENANT_KDE-DISPATCH_READY\n':
+                hold('kde-waiting-' + lane, 'release-kde-' + lane)
+            sys.stderr.buffer.write(line)
+            sys.stderr.buffer.flush()
+            if line in (b'REVENANT_KDE-WRITE_READY\n', b'REVENANT_KDE-DISPATCH_READY\n'):
+                reply = sys.stdin.buffer.readline()
+                if line == b'REVENANT_KDE-DISPATCH_READY\n':
+                    (home / ('kde-reply-' + lane)).write_bytes(reply)
+                proc.stdin.write(reply)
+                proc.stdin.flush()
+        sys.exit(proc.wait())
+
+if (home / 'kde-waiting-revoke').exists() and len(args) > 1 and args[0] == '-c' and 'kde_edited' in args[1]:
+    hold('kde-save-waiting', 'release-kde-save')
+
+os.execv(python, [python, *args])

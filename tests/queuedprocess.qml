@@ -106,8 +106,11 @@ ShellRoot {
         }
     }
     Connections {
-        target: root.stage === "second" ? root.theme.internal.saveView : null
-        function onSaved() { root.resumeScan(); }
+        target: root.stage === "second" ? root.theme.internal.saveProc : null
+        function onFinished(code) {
+            root.check(code === 0, "theme save worker exited successfully");
+            root.resumeScan();
+        }
     }
 
     function fixtureReady(line) {

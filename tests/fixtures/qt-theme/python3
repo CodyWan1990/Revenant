@@ -1,0 +1,63 @@
+#!/usr/bin/python3
+"""Hold a real Qt effect or the opt-out save in the fixture."""
+import json
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+import time
+
+args = sys.argv[1:]
+python = os.environ['FIXTURE_PYTHON3']
+home = Path(os.environ['HOME'])
+release = home / 'qt-release'
+
+
+def wait_for(value):
+    for _ in range(220):
+        if release.exists() and release.read_text() == value:
+            return
+        time.sleep(0.01)
+    raise SystemExit('Qt fixture release timed out: ' + value)
+
+
+if len(args) > 2 and args[1].endswith('/qt-integration.py'):
+    with (home / 'qt-attempts').open('a') as log:
+        log.write(args[5] + '\n')
+    with (home / 'qt-operations').open('a') as log:
+        print(args[2], file=log)
+    held = (home / 'qt-hold').read_text() if (home / 'qt-hold').exists() else ''
+    palette = json.loads(args[5])
+    if held == 'partial' and args[2] == 'publish':
+        worker = runpy.run_path(args[1])
+        utime = os.utime
+
+        def fail_second_provider(fd, **options):
+            if os.readlink(f'/proc/self/fd/{fd}').endswith('/qt6ct'):
+                raise OSError('fixture Qt refresh failure')
+            utime(fd, **options)
+
+        os.utime = fail_second_provider
+        print(json.dumps(worker['main'](args[2:])))
+        raise SystemExit(0)
+    if held == 'yes' or (held == 'latest' and palette['bg'] == '#282a36'):
+        marker = b'REVENANT_QT-REFRESH_READY\n' if held == 'yes' else b'REVENANT_QT-WRITE_READY\n'
+        watched = Path(os.environ['XDG_CONFIG_HOME']) / 'qt5ct'
+        before = watched.stat().st_mtime_ns
+        with subprocess.Popen([python, *args], stderr=subprocess.PIPE) as worker:
+            for line in worker.stderr:
+                if line == marker:
+                    (home / 'qt-waiting').write_text(held)
+                    wait_for(held)
+                sys.stderr.buffer.write(line)
+                sys.stderr.buffer.flush()
+            code = worker.wait()
+        (home / 'qt-result').write_text('unchanged' if watched.stat().st_mtime_ns == before else 'changed')
+        raise SystemExit(code)
+
+if ((home / 'qt-hold').exists() and (home / 'qt-hold').read_text() == 'yes'
+        and (home / 'qt-waiting').exists() and args[0] == '-c' and 'qt_edited' in args[1]):
+    wait_for('save')
+
+os.execv(python, [python, *args])

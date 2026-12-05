@@ -32,7 +32,7 @@ work="$(mktemp -d)"
 run="$(mktemp -d /tmp/rv.XXXX)"
 trap 'rm -rf "$work" "$run"' EXIT
 mkdir -p "$work/cfg" "$work/home"
-cp -a "$root"/{assets,components,lib,panels,scripts,services,widgets} "$work/cfg/"
+cp -a "$root"/{assets,components,lib,panels,plugins,scripts,services,widgets} "$work/cfg/"
 
 # Every option at its fallback, as Settings → Bar → Widgets would add it.
 instance="$(jq -c '.widgets[0] | {id: "check", type, style: "underline", color: "auto", iconSet: "auto", surface: "inherit"}

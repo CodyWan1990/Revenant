@@ -1,8 +1,8 @@
 import QtQuick
-import "../../../services" as Services
-import "../../../components" as Components
-import "../../../components/settings" as SettingsUi
-import "../../../lib" as Lib
+import "../../services" as Services
+import "../../components" as Components
+import "../../components/settings" as SettingsUi
+import "../../lib" as Lib
 
 /// Windows & gaps: i3's window options in plain words. Each setting says what
 /// it is and what the current choice does; the ones few people need are under
