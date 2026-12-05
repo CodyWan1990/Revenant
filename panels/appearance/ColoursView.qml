@@ -18,29 +18,22 @@ import "../../components/appearance" as AppearanceUi
 ///                         type-to-search from the page zone (printable text
 ///                         appends, Backspace deletes); true when taken
 ///   searchField           the search SettingField (vim mode's `/`)
-///   stopsChanged()        the set of keyboard stops changed (the page refreshes)
-///
-/// Stops: search field, filter, the grid (KeyNavGrid). The grid stays a stop
-/// while it is empty (no match), so the cursor doesn't jump.
+/// Stops: search field, filter, New theme, the grid (KeyNavGrid). The grid
+/// stays a stop while it is empty (no match), so the cursor doesn't jump.
 Item {
     id: root
 
     property string filter: "all"
-    signal stopsChanged()
-
     readonly property int mineCount: Services.Theme.themes.filter(t => t.userFile).length
     onMineCountChanged: if (filter === "mine" && mineCount === 0) filter = "all"
     readonly property string query: search.text
     /// The themes `filter` keeps.
     readonly property var kept: Services.Theme.themes.filter(t =>
         filter === "dark" ? t.dark : filter === "light" ? !t.dark : filter === "mine" ? t.userFile : true)
-    /// What the grid shows: 8 skeletons while the list loads; the kept themes
-    /// matching the search (a theme's light/dark counts as a word, so "light"
-    /// finds them); "+ New theme" last while not searching.
+    /// The kept themes matching the search, or skeletons while loading.
     readonly property var cards: Services.Theme.loading && Services.Theme.themes.length === 0
         ? Array.from({ length: 8 }, () => ({ skeleton: true }))
-        : query !== "" ? Services.Fuzzy.filter(kept, query, t => t.name + (t.dark ? " dark" : " light"))
-        : kept.concat([{ add: true }])
+        : Services.Fuzzy.filter(kept, query, t => t.name + (t.dark ? " dark" : " light"))
 
     function typeKey(key, text) { return search.typeKey(key, text); }
     /// The search field (ThemePage.vimSearch puts the cursor on it).
@@ -60,27 +53,31 @@ Item {
 
     function apply(index) {
         const card = cards[index];
-        // Phase 4 opens the builder inline; until then it lives in the quick
-        // theme picker panel.
-        if (card?.add) Services.Actions.themePicker();
-        else if (card?.slug && (card.swatches ?? []).length >= 8) Services.Theme.apply(card.slug);
+        if (card?.slug && (card.swatches ?? []).length >= 8)
+            Services.Theme.apply(card.slug);
     }
 
     ColumnLayout {
         anchors.fill: parent
         spacing: Services.Ui.spaceMd
 
-        RowLayout {
+        GridLayout {
+            id: toolbar
             Layout.fillWidth: true
-            spacing: Services.Ui.spaceMd
+            columns: root.width >= Services.Ui.px(620) ? 3 : 2
+            columnSpacing: Services.Ui.spaceSm
+            rowSpacing: Services.Ui.spaceSm
 
             Components.SettingField {
                 id: search
                 Layout.fillWidth: true
-                placeholder: "Search " + Services.Theme.themes.length + " themes, or just start typing"
+                Layout.columnSpan: toolbar.columns === 2 ? 2 : 1
+                placeholder: "Search themes"
+                onCancelled: root.clearSearch()
             }
             Components.SegmentedControl {
-                Layout.preferredWidth: Services.Ui.px(root.mineCount > 0 ? 400 : 300)
+                Layout.fillWidth: toolbar.columns === 2
+                Layout.preferredWidth: Services.Ui.px(root.mineCount > 0 ? 336 : 252)
                 labelWidth: 0
                 valueRole: "value"
                 textRole: "text"
@@ -91,19 +88,9 @@ Item {
                 currentValue: root.filter
                 onSelected: value => root.filter = value
             }
-            Row {
-                spacing: Services.Ui.spaceXs
-                Components.StyledText {
-                    text: "Enter"
-                    color: Services.Colors.surfaceVariantText
-                    font.pixelSize: Services.Ui.textCaption
-                }
-                Components.StyledText {
-                    text: "applies · Back undoes"
-                    color: Services.Colors.surfaceVariantText
-                    font.family: Services.Ui.uiFont
-                    font.pixelSize: Services.Ui.textCaption
-                }
+            SettingsUi.PrimaryButton {
+                text: "+ New theme"
+                onClicked: Services.Actions.createTheme()
             }
         }
 
@@ -111,6 +98,7 @@ Item {
             id: grid
             Layout.fillWidth: true
             Layout.fillHeight: true
+            minCellWidth: Services.Ui.px(220)
             cellHeight: Services.Ui.px(160)
             model: root.cards
             onActivated: index => root.apply(index)
@@ -126,44 +114,13 @@ Item {
                 AppearanceUi.ThemeCard {
                     anchors.fill: parent
                     anchors.margins: Services.Ui.spaceXs
-                    visible: !cell.modelData.add && !cell.modelData.skeleton
+                    visible: !cell.modelData.skeleton
                     theme: cell.modelData
                     current: cell.modelData.slug === Services.Theme.currentSlug
                     showLightTag: root.filter === "all"
                     selected: cell.selected
                     onEntered: { grid.selectedIndex = cell.index; grid.pointerInCell = true; }
                     onClicked: grid.activated(cell.index)
-                }
-                // "+ New theme": the tile states of a card, without a preview.
-                Components.InteractiveListRow {
-                    anchors.fill: parent
-                    anchors.margins: Services.Ui.spaceXs
-                    visible: cell.modelData.add === true
-                    tile: true
-                    radius: Services.Ui.radiusMd
-                    idleColor: Services.Colors.color0
-                    border.color: Services.Colors.outlineVariant
-                    border.width: 1
-                    selected: cell.selected
-                    onEntered: { grid.selectedIndex = cell.index; grid.pointerInCell = true; }
-                    onClicked: grid.activated(cell.index)
-                    Column {
-                        anchors.centerIn: parent
-                        spacing: Services.Ui.spaceXs
-                        Components.StyledText {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            text: "+"
-                            color: cell.selected ? Services.Ui.menuSelectionText : Services.Colors.surfaceVariantText
-                            font.pixelSize: Services.Ui.textHeading
-                        }
-                        Components.StyledText {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            text: "New theme"
-                            color: cell.selected ? Services.Ui.menuSelectionText : Services.Colors.surfaceVariantText
-                            font.family: Services.Ui.uiFont
-                            font.pixelSize: Services.Ui.textBody
-                        }
-                    }
                 }
                 // Loading: a card's outline, no spinner.
                 Rectangle {

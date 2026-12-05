@@ -32,6 +32,8 @@ Item {
 
     Components.SectionTabs {
         id: tabs
+        width: parent.width
+        fill: true
         sections: root.sections
         current: root.current
         counts: root.counts

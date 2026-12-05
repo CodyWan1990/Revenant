@@ -138,6 +138,11 @@ ShellRoot {
         function onWallpaper() { settingsWindow.openPage("wallpapers"); }
         function onThemeSettings() { settingsWindow.openPage("theme"); }
         function onThemePicker() { themePicker.toggle(); }
+        function onCreateTheme() {
+            if (!themePicker.isOpen)
+                themePicker.open();
+            themePicker.openCreateTheme();
+        }
         function onSettings() { settingsWindow.toggle(); }
         function onSettingsPage(id) { settingsWindow.openPage(id, true); }
         // Capture first, then the selector opens over IPC (screenshotSelect).

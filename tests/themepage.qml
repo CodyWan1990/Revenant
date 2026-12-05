@@ -8,7 +8,7 @@ import "panels/settings/pages" as Pages
 /// ThemePage.qml): the page loads, the IPC / alias sections open their tab,
 /// the tab is remembered for the session, the keyboard stops follow the tab,
 /// and the Colours grid is one 2-D stop: arrows move inside it, Enter
-/// applies, moving never does, Back goes one theme back, the filter counts
+/// applies, moving never does, Undo goes one theme back, the filter counts
 /// and type-to-search work. The sandbox has no theme files (so applying a
 /// theme runs no hook: apply-theme-externals.sh finds no palette) and no
 /// presets; the themes below are fakes put into Services.Theme.themes.
@@ -123,15 +123,24 @@ ShellRoot {
 
             console.warn("— filter counts");
             check(theme.darkCount === 4 && theme.lightCount === 2, "4 dark, 2 light");
-            check(colours.cards.length === 7 && colours.cards[6].add === true, "All: 6 cards + New theme");
+            check(colours.cards.length === 6, "All: 6 cards");
             colours.filter = "dark";
-            check(colours.cards.length === 5, "Dark: 4 + New theme (" + colours.cards.length + ")");
+            check(colours.cards.length === 4, "Dark: 4 cards (" + colours.cards.length + ")");
             colours.filter = "light";
-            check(colours.cards.length === 3, "Light: 2 + New theme");
+            check(colours.cards.length === 2, "Light: 2 cards");
             check(colours.mineCount === 1, "Mine counts the user's theme");
             colours.filter = "mine";
-            check(colours.cards.length === 2 && colours.cards[0].slug === "epsilon", "Mine: the user's theme");
+            check(colours.cards.length === 1 && colours.cards[0].slug === "epsilon", "Mine: the user's theme");
             colours.filter = "all";
+
+            const create = find(colours, i => i.text === "+ New theme" && i.keyActivate !== undefined);
+            let requested = false;
+            const request = () => requested = true;
+            Services.Actions.createTheme.connect(request);
+            check(cursorOn(create), "New theme is reachable before the grid");
+            page.activate();
+            Services.Actions.createTheme.disconnect(request);
+            check(requested, "New theme opens the builder");
         },
         function () {
             console.warn("— the grid is one 2-D stop");
@@ -146,7 +155,7 @@ ShellRoot {
             check(grid.selectedIndex === 5, "Down on the last row stays");
             page.stepCursor(-1);
             check(grid.selectedIndex === 1, "Up moves one row");
-            check(page.keyPress(Qt.Key_End, "", 0) === true && grid.selectedIndex === 6, "End: the last cell");
+            check(page.keyPress(Qt.Key_End, "", 0) === true && grid.selectedIndex === 5, "End: the last theme");
             check(page.keyPress(Qt.Key_Home, "", 0) === true && grid.selectedIndex === 0, "Home: the first cell");
             check(page.keyPress(Qt.Key_N, "n", 0) === false, "a letter isn't taken by the grid");
             page.adjust(1);
@@ -165,8 +174,8 @@ ShellRoot {
         },
         function () {
             const now = part(i => i.pickMonitor !== undefined);
-            check(now.previous?.slug === "alpha", "the Now strip offers Back to Alpha");
-            check(stopItems()[page.cursorIndex] === grid, "the cursor stays on the grid when Back appears above it");
+            check(now.previous?.slug === "alpha", "the Now strip offers Undo to return to Alpha");
+            check(stopItems()[page.cursorIndex] === grid, "the cursor stays on the grid when Undo appears above it");
             theme.applyPrevious();
             check(theme.currentSlug === "alpha" && theme.previousSlug === "", "Back applies it and is used up");
             check(now.previous === null, "so the Back button hides");
@@ -174,8 +183,8 @@ ShellRoot {
             console.warn("— type-to-search");
             check(page.pageKey(Qt.Key_E, "e", 0) === true && colours.query === "e", "typing goes to the search");
             check(page.pageKey(Qt.Key_T, "t", 0) === true && colours.query === "et", "and appends");
-            check(colours.cards.every(c => !c.add) && colours.cards.some(c => c.slug === "beta"),
-                  "a search lists matches, without New theme");
+            check(colours.cards.some(c => c.slug === "beta") && !colours.cards.some(c => c.slug === "alpha"),
+                  "a search filters the grid");
             check(page.pageKey(Qt.Key_Backspace, "\b", 0) === true && colours.query === "e", "Backspace deletes");
             check(page.pageKey(Qt.Key_Delete, "\u007f", 0) === false, "Delete isn't typed");
             check(page.closeDetail() === true && colours.query === "", "Esc clears the search first");
@@ -199,19 +208,42 @@ ShellRoot {
 
             console.warn("— monitor target");
             check(Quickshell.screens.length === 1, "the sandbox has one screen");
+            const change = find(now, i => i.text === "Change wallpaper" && i.keyActivate !== undefined);
+            check(cursorOn(change), "Change wallpaper is a keyboard stop");
+            page.activate();
+            check(page.tab === "wallpapers", "Change wallpaper opens the library");
             now.pickMonitor(Quickshell.screens[0].name);
             check(page.tab === "wallpapers" && page.wallpaperTarget === "*",
                   "clicking the only monitor targets all of them (" + page.wallpaperTarget + ")");
 
+            const wallpapers = part(i => i.isInUse !== undefined);
+            const output = Quickshell.screens[0].name || "DP-fixture";
+            const dir = wallpapers.wallpaperDir;
+            const old = Services.Wallpaper.current;
+            Services.Wallpaper.current = { "*": dir + "/default.png" };
+            check(wallpapers.isInUse("default.png"), "In use marks the shared wallpaper");
+            Services.Wallpaper.current = { "*": dir + "/default.png", [output]: dir + "/override.png" };
+            page.wallpaperTarget = output;
+            check(!wallpapers.isInUse("default.png") && wallpapers.isInUse("override.png"),
+                  "In use follows the wallpaper on the selected monitor");
+            page.wallpaperTarget = "*";
+            Services.Wallpaper.current = old;
+
             console.warn("— looks");
-            Services.Settings.saveThemePreset({ name: "Night", theme: "alpha" });
+            now.startNaming();
+            check(now.naming && page.closeDetail() && !now.naming, "Esc closes the look name field");
+            now.startNaming();
+            const name = find(now, i => i.placeholder === "Look name");
+            name.text = "Night";
+            name.submitted(name.text);
+            check(page.tab === "looks" && Services.Settings.themePresets[0]?.id === "night",
+                  "saving opens Looks and adds the named look");
             Services.Settings.saveThemePreset({ name: "Day", theme: "delta" });
-            page.openTab("looks");
         },
         function () {
             const looks = part(i => i.editingId !== undefined);
             const lgrid = find(looks, i => i.keyNavigate !== undefined);
-            check(lgrid.count === 3, "two looks + Save current look");
+            check(lgrid.count === 2, "the grid shows the two saved looks");
             check(cursorOn(lgrid), "the cursor goes onto the Looks grid");
             lgrid.showIndex(0);
             check(page.keyPress(Qt.Key_E, "e", 0) === true && looks.editingId === "night", "E opens Edit");
@@ -226,10 +258,6 @@ ShellRoot {
             page.keyPress(Qt.Key_Delete, "", 0);
             page.keyPress(Qt.Key_Delete, "", 0);
             check(Services.Settings.themePresets.length === 1, "a second Delete removes it");
-            lgrid.showIndex(1);
-            page.activate();
-            check(looks.naming === true, "Enter on Save current look asks for a name");
-            check(page.closeDetail() === true && looks.naming === false, "Esc drops the name field");
             Services.Settings.saveThemePreset({ name: "Dawn", theme: "beta" });
         },
         function () {
@@ -254,6 +282,62 @@ ShellRoot {
             check(nameOf("dawn") === "Dusk" && nameOf("night") === "Night", "Enter on a new name renames the edited look");
             looks.editingId = "night";
             check(field.text === "Night", "and the next look shows its own name");
+            looks.editingId = "";
+        },
+        function () {
+            console.warn("— edit a look's appearance");
+            const looks = part(i => i.editingId !== undefined);
+            const editor = find(looks, i => i.resetName !== undefined);
+            const activeTheme = theme.currentSlug;
+            const activeWallpapers = JSON.stringify(Services.Wallpaper.current);
+            const night = () => Services.Settings.themePresets.find(preset => preset.id === "night");
+            Services.Settings.saveThemePreset(Object.assign({}, night(), {
+                theme: "missing-archive", wallpapers: "old.png", bar: { preset: "Travel", output: "*" }
+            }));
+            const tile = find(looks, i => i.editRequested !== undefined && i.preset.id === "night");
+            tile.editRequested();
+            const themeDropdown = find(editor, i => i.label === "Theme" && i.keyActivate !== undefined);
+            check(looks.editingId === "night" && themeDropdown.currentValue === "missing-archive",
+                  "Edit opens the selected look and shows its saved theme");
+            check(cursorOn(themeDropdown), "the theme selector is a keyboard stop");
+            page.activate();
+            themeDropdown.highlight = themeDropdown.shownModel.indexOf("delta");
+            themeDropdown.chooseHighlighted();
+            check(night().theme === "delta" && night().wallpapers === "old.png",
+                  "choosing a theme saves it alongside the old wallpaper");
+
+            check(cursorOn(editor.wallpaperStop), "Choose wallpaper is a keyboard stop");
+            page.activate();
+            check(looks.choosingWallpaper && !!looks.searchField, "Choose wallpaper opens the wallpaper library");
+            const firstPicker = find(looks, i => i.choosingForLook === true);
+            check(firstPicker.isInUse("old.png"), "the picker marks a legacy relative wallpaper as saved");
+            check(page.pageKey(Qt.Key_O, "o", 0) && looks.searchField.text === "o",
+                  "type-to-search reaches the look wallpaper library");
+            check(page.closeDetail() && looks.choosingWallpaper && !looks.searchField.text,
+                  "Esc clears the wallpaper search");
+            check(page.closeDetail() && !looks.choosingWallpaper && looks.editingId === "night",
+                  "Esc returns to Edit without changing the wallpaper");
+            check(night().wallpapers === "old.png", "backing out keeps the saved wallpaper");
+
+            editor.wallpaperStop.keyActivate();
+            const monitorPicker = find(looks, i => i.choosingForLook === true);
+            monitorPicker.targetPicked("DP-fixture");
+            const monitorWallpaper = monitorPicker.wallpaperDir + "/Forest Dawn.png";
+            monitorPicker.applyWallpaper("Forest Dawn.png");
+            check(night().wallpapers["*"] === "old.png"
+                  && night().wallpapers["DP-fixture"] === monitorWallpaper,
+                  "a monitor-specific change keeps the shared wallpaper");
+            check(!looks.choosingWallpaper && looks.editingId === "night", "picking returns to the same editor");
+
+            editor.wallpaperStop.keyActivate();
+            const allPicker = find(looks, i => i.choosingForLook === true);
+            const expected = allPicker.wallpaperDir + "/New.png";
+            allPicker.applyWallpaper("New.png");
+            check(night().wallpapers === expected, "choosing All monitors replaces the saved overrides");
+            check(night().name === "Night" && night().theme === "delta" && night().bar.preset === "Travel",
+                  "wallpaper edits keep the look's name, theme and bar layout");
+            check(theme.currentSlug === activeTheme && JSON.stringify(Services.Wallpaper.current) === activeWallpapers,
+                  "editing a look leaves the live desktop appearance alone");
             looks.editingId = "";
         },
         function () {

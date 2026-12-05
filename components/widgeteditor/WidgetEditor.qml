@@ -11,6 +11,7 @@ import ".." as Components
 /// group (Main, Appearance + the shared look rows, Click & scroll, Advanced
 /// collapsed). Rows come from WidgetCatalog.rows(type) (lib/OptionSpec.js);
 /// a catalog list that sets no groups is one Main card in its own order.
+/// Workspaces shows its cards under tabs below the pinned preview.
 ///
 /// It saves nothing itself: edits go out as `widgetPatched(patch)` (keys →
 /// values; undefined = back to the fallback) or, for spacers/separators,
@@ -38,6 +39,9 @@ SettingsUi.SettingsPage {
 
     readonly property var widget: loc?.widget ?? null
     readonly property string optionType: widget?.type === "spacer" ? "separator" : widget?.type ?? ""
+    readonly property bool workspacesOptions: optionType === "workspaces"
+    property string workspaceTab: "main"
+    onOptionTypeChanged: workspaceTab = "main"
     /// The widget as its current keys say it (an old key it still reads,
     /// like a migrated CPU widget's `format`, shown on the row that took
     /// it over); rows read their values from this.
@@ -73,7 +77,13 @@ SettingsUi.SettingsPage {
             // An empty spacer has nothing to colour or size.
             if (g.id === "appearance" && isSeparator && glyphHidden) continue;
             const hit = found.find(f => f.id === g.id);
-            if (hit)
+            if (hit && workspacesOptions && g.id === "appearance") {
+                out.push({ id: "appearance", title: "Button layout", rows: hit.rows.filter(row => row.type !== "palette") },
+                         { id: "colours", title: "", rows: hit.rows.filter(row => row.type === "palette") },
+                         { id: "widgetStyle", title: "Widget style", rows: [] });
+            } else if (hit && workspacesOptions)
+                out.push({ id: hit.id, title: hit.id === "advanced" ? "State markers" : "", rows: hit.rows });
+            else if (hit)
                 out.push(hit);
             else if (g.id === "appearance" && Object.values(lookFlags).some(on => on))
                 out.push({ id: g.id, title: g.title, rows: [] });
@@ -81,6 +91,26 @@ SettingsUi.SettingsPage {
                 out.push({ id: g.id, title: g.title, rows: [] });
         }
         return out;
+    }
+    readonly property var visibleCards: {
+        if (!workspacesOptions)
+            return cards;
+        const companion = workspaceTab === "main" ? "advanced" : workspaceTab === "appearance" ? "widgetStyle" : "";
+        return cards.filter(card => card.id === workspaceTab || card.id === companion);
+    }
+
+    function openWorkspaceTab(id) {
+        if (workspaceTab === id)
+            return;
+        workspaceTab = id;
+        cancelFlick();
+        contentY = 0;
+        Qt.callLater(() => {
+            const inPage = cursorIndex >= 0;
+            refreshStops();
+            if (inPage && workspacesOptions)
+                setCursor(nav.stops.findIndex(stop => stop.item === workspaceTabs));
+        });
     }
 
     // ─── what OptionGroupCard asks of its host ───
@@ -261,12 +291,26 @@ SettingsUi.SettingsPage {
                     widget: root.widget
                     outputName: root.layoutTarget
                 }
+
+                SettingsUi.PageTabs {
+                    id: workspaceTabs
+                    width: parent.width
+                    visible: root.workspacesOptions
+                    sections: [
+                        { id: "main", title: "Labels", icon: "\uf031" },
+                        { id: "appearance", title: "Buttons", icon: "\uf085" },
+                        { id: "colours", title: "Colours", icon: "\uf1fc" },
+                        { id: "actions", title: "Mouse", icon: "\uf245" }
+                    ]
+                    current: root.workspaceTab
+                    onSelected: id => root.openWorkspaceTab(id)
+                }
             }
         }
     }
 
     Repeater {
-        model: root.cards
+        model: root.visibleCards
 
         delegate: OptionGroupCard {
             required property var modelData
@@ -275,11 +319,13 @@ SettingsUi.SettingsPage {
             group: modelData
             host: root
             type: root.optionType
+            rowColumns: root.workspacesOptions && (modelData.id === "appearance" || modelData.id === "colours")
+                && width >= Services.Ui.px(840) ? 2 : 1
             // The click hint only stands in for action rows the type lacks.
             leading: modelData.id === "main" && root.isSeparator ? scopeToggle
                 : modelData.id === "actions" && Services.WidgetCatalog.actionsFor(root.optionType).length === 0
                     ? clickHintLine : null
-            trailing: modelData.id === "appearance" ? lookRows : null
+            trailing: modelData.id === (root.workspacesOptions ? "widgetStyle" : "appearance") ? lookRows : null
         }
     }
 

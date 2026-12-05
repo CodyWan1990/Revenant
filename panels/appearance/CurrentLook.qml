@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import "../../services" as Services
 import "../../components" as Components
 import "../../components/appearance" as AppearanceUi
+import "../../components/settings" as SettingsUi
 
 /// The "Now" strip at the top of Settings → Themes & wallpapers: a picture of
 /// the monitors with their wallpapers in the current colours, what is in use
@@ -15,21 +16,24 @@ import "../../components/appearance" as AppearanceUi
 ///                           it was open (the page's closeDetail chain)
 ///   stopsChanged()          its keyboard stops changed (the page refreshes)
 ///
-/// Keyboard stops, in order: Save as look (or, while naming: the field, Save,
-/// Cancel), Back to …, the hooks link when shown. The monitor boxes are
-/// mouse-only (the keyboard way is the Wallpapers tab's target picker).
+/// The monitor boxes are mouse-only; Change wallpaper opens the same library
+/// from the keyboard.
 Rectangle {
     id: root
 
     signal monitorClicked(string output)
+    signal lookSaved()
     signal stopsChanged()
 
+    property bool showWallpaperAction: true
     readonly property var current: Services.Theme.themes.find(t => t.slug === Services.Theme.currentSlug) ?? null
     readonly property var previous: Services.Theme.themes.find(t => t.slug === Services.Theme.previousSlug) ?? null
     /// The Save-as-look name field is showing instead of the button.
     property bool naming: false
     readonly property var wallpaperSet: Services.Wallpaper.current
-    readonly property bool perMonitor: Object.keys(wallpaperSet).some(k => k !== "*")
+    readonly property bool perMonitor: map.screens.length > 1 && Object.keys(wallpaperSet).some(k => k !== "*")
+    readonly property string wallpaperName: (map.screens.length === 1
+        ? Services.Wallpaper.imageOn(map.screens[0].name) : wallpaperSet["*"] ?? "").split("/").pop()
 
     onNamingChanged: stopsChanged()
     onPreviousChanged: stopsChanged()
@@ -50,8 +54,10 @@ Rectangle {
         nameField.keyActivate();
     }
     function save() {
-        if (Services.Theme.saveCurrentPreset(nameField.text))
+        if (Services.Theme.saveCurrentPreset(nameField.text)) {
             cancelEdit();
+            lookSaved();
+        }
     }
     /// A monitor box was clicked; with one monitor the target is all of them.
     function pickMonitor(output) {
@@ -60,38 +66,55 @@ Rectangle {
 
     width: parent ? parent.width : 0
     implicitHeight: layout.implicitHeight + Services.Ui.spaceLg * 2
-    radius: Services.Ui.radiusMd
+    radius: Services.Ui.radiusLg
     color: Services.Colors.surfaceContainerLow
     border.color: Services.Colors.outlineVariant
     border.width: 1
 
-    RowLayout {
+    GridLayout {
         id: layout
+        readonly property bool sideActions: width >= Services.Ui.px(760) && !root.naming
         x: Services.Ui.spaceLg
         y: Services.Ui.spaceLg
         width: parent.width - Services.Ui.spaceLg * 2
-        spacing: Services.Ui.spaceXl
+        columns: sideActions ? 3 : 2
+        columnSpacing: Services.Ui.spaceLg
+        rowSpacing: Services.Ui.spaceSm
 
         AppearanceUi.MonitorMiniMap {
             id: map
-            Layout.alignment: Qt.AlignTop
-            maxPictureWidth: Math.round(layout.width * 0.55)
+            Layout.row: 0
+            Layout.column: 0
+            Layout.rowSpan: layout.sideActions ? 1 : 2
+            Layout.alignment: Qt.AlignVCenter
+            maxPictureWidth: Math.max(1, Math.round(layout.width * 0.48))
             clickable: true
-            pictureHeight: Services.Ui.px(110)
+            pictureHeight: Services.Ui.px(140)
             onMonitorClicked: output => root.pickMonitor(output)
         }
 
         ColumnLayout {
+            Layout.row: 0
+            Layout.column: 1
             Layout.fillWidth: true
-            Layout.alignment: Qt.AlignTop
+            Layout.alignment: Qt.AlignVCenter
             spacing: Services.Ui.spaceSm
 
             Components.StyledText {
                 Layout.fillWidth: true
-                text: root.current?.name ?? "No theme"
+                text: "Current desktop"
+                color: Services.Colors.surfaceVariantText
+                font.family: Services.Ui.uiFont
+                font.pixelSize: Services.Ui.textSmall
+                font.bold: true
+                elide: Text.ElideRight
+            }
+            Components.StyledText {
+                Layout.fillWidth: true
+                text: root.current?.name ?? (Services.Theme.loading ? "Loading theme…" : "No theme")
                 color: Services.Colors.foreground
                 font.family: Services.Ui.uiFont
-                font.pixelSize: Services.Ui.textTitle
+                font.pixelSize: Services.Ui.textHeading
                 font.bold: true
                 elide: Text.ElideRight
             }
@@ -104,71 +127,78 @@ Rectangle {
             }
             Components.StyledText {
                 Layout.fillWidth: true
-                text: root.perMonitor ? "Own picture on each monitor"
-                    : (root.wallpaperSet["*"] ?? "").split("/").pop() || "No wallpaper"
+                text: root.perMonitor ? "Individual monitor wallpapers" : root.wallpaperName || "No wallpaper"
                 color: Services.Colors.surfaceVariantText
-                font.family: root.perMonitor || !root.wallpaperSet["*"] ? Services.Ui.uiFont : Services.Ui.monoFont
+                font.family: Services.Ui.uiFont
                 font.pixelSize: Services.Ui.textSmall
                 elide: Text.ElideMiddle
             }
-            Row {
+            Components.StyledText {
+                Layout.fillWidth: true
                 visible: Services.Theme.activePreset !== null
+                text: "Look · " + (Services.Theme.activePreset?.name ?? "")
+                color: Services.Colors.primaryContainerText
+                font.family: Services.Ui.uiFont
+                font.pixelSize: Services.Ui.textSmall
+                elide: Text.ElideRight
+            }
+        }
+
+        ColumnLayout {
+            Layout.row: layout.sideActions ? 0 : 1
+            Layout.column: layout.sideActions ? 2 : 1
+            Layout.alignment: Qt.AlignVCenter
+            Layout.fillWidth: !layout.sideActions
+            Layout.preferredWidth: layout.sideActions ? Services.Ui.px(168) : -1
+            spacing: Services.Ui.spaceXs
+
+            Flow {
+                Layout.fillWidth: true
+                Layout.preferredWidth: layout.sideActions ? Services.Ui.px(168) : -1
+                visible: !root.naming
                 spacing: Services.Ui.spaceXs
-                Components.StyledText {
-                    text: "Look:"
-                    color: Services.Colors.surfaceVariantText
-                    font.family: Services.Ui.uiFont
-                    font.pixelSize: Services.Ui.textSmall
+
+                SettingsUi.PrimaryButton {
+                    width: layout.sideActions ? parent.width : implicitWidth
+                    text: "Save as look"
+                    onClicked: root.startNaming()
                 }
-                Components.StyledText {
-                    text: (Services.Theme.activePreset?.name ?? "") + " \uf00c"
-                    color: Services.Colors.foreground
-                    font.family: Services.Ui.uiFont
-                    font.pixelSize: Services.Ui.textSmall
+                Components.TextButton {
+                    width: layout.sideActions ? parent.width : implicitWidth
+                    visible: root.showWallpaperAction
+                    text: "Change wallpaper"
+                    fontFamily: Services.Ui.uiFont
+                    onClicked: root.monitorClicked("*")
+                }
+                Components.TextButton {
+                    width: layout.sideActions ? parent.width : implicitWidth
+                    visible: root.previous !== null
+                    text: "Undo colour change"
+                    fontFamily: Services.Ui.uiFont
+                    onClicked: Services.Theme.applyPrevious()
                 }
             }
 
             RowLayout {
-                Layout.topMargin: Services.Ui.spaceXs
+                Layout.fillWidth: true
+                visible: root.naming
                 spacing: Services.Ui.spaceSm
 
-                Components.TextButton {
-                    visible: !root.naming
-                    text: "Save as look"
-                    fontFamily: Services.Ui.uiFont
-                    fontBold: true
-                    idleColor: Services.Colors.accent
-                    idleTextColor: Services.Colors.background
-                    idleBorderColor: Services.Colors.accent
-                    onClicked: root.startNaming()
-                }
                 Components.SettingField {
                     id: nameField
-                    visible: root.naming
-                    Layout.preferredWidth: Services.Ui.px(240)
-                    Layout.fillWidth: false
-                    placeholder: "Name, e.g. Night drive"
+                    placeholder: "Look name"
                     onSubmitted: root.save()
                     onCancelled: root.cancelEdit()
                 }
-                Components.TextButton {
-                    visible: root.naming
+                SettingsUi.PrimaryButton {
                     text: "Save"
-                    fontFamily: Services.Ui.uiFont
                     enabled: nameField.text.trim() !== ""
                     onClicked: root.save()
                 }
                 Components.TextButton {
-                    visible: root.naming
                     text: "Cancel"
                     fontFamily: Services.Ui.uiFont
                     onClicked: root.cancelEdit()
-                }
-                Components.TextButton {
-                    visible: root.previous !== null
-                    text: "Back to " + (root.previous?.name ?? "")
-                    fontFamily: Services.Ui.uiFont
-                    onClicked: Services.Theme.applyPrevious()
                 }
             }
 

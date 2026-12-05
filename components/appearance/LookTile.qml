@@ -1,8 +1,7 @@
 import QtQuick
 import Quickshell
 import "../../services" as Services
-import "../../components" as Components
-import "../../components/appearance" as AppearanceUi
+import ".." as Components
 
 /// One saved look (a theme preset) as a picture tile in the Looks tab: its
 /// wallpaper(s) with a MiniBar in the look's own theme colours, over a label
@@ -12,9 +11,10 @@ import "../../components/appearance" as AppearanceUi
 ///              wallpapers: path | { "*"|output: path }, bar? })
 ///   selected   keyboard cursor / hover (fill + 2 px accent border)
 ///   active     Theme.activePreset is this one (✓ + 2 px accent border)
-///   editing    its Edit drawer is open (the ⋯ button stays shown)
+///   editing    its Edit drawer is open
+///   showEdit   exposes the editor action when the caller has one
 ///   armed      Delete was pressed once: the strip says "Delete? Enter to confirm"
-/// clicked() / entered() as InteractiveListRow; editRequested() from ⋯.
+/// clicked() / entered() as InteractiveListRow; editRequested() from Edit.
 Components.InteractiveListRow {
     id: root
 
@@ -22,6 +22,7 @@ Components.InteractiveListRow {
     property bool active: false
     property bool editing: false
     property bool armed: false
+    property bool showEdit: true
     signal editRequested()
 
     readonly property var theme: Services.Theme.themes.find(t => t.slug === preset?.theme) ?? null
@@ -49,8 +50,8 @@ Components.InteractiveListRow {
     idleColor: Services.Colors.color0
     border.color: active ? Services.Colors.accent : Services.Colors.outlineVariant
     border.width: active ? 2 : 1
-    // Leave the ⋯ button's column to the button.
-    clickRightMargin: edit.visible ? edit.width + Services.Ui.spaceSm * 2 : 0
+    // Leave the Edit button's column to the button.
+    clickRightMargin: showEdit ? edit.width + Services.Ui.spaceSm : 0
 
     // ─── the picture: one slice per monitor, the look's bar on top ───
     Item {
@@ -70,7 +71,8 @@ Components.InteractiveListRow {
                     required property var modelData
                     width: Math.round(picture.width * modelData.share)
                     height: picture.height
-                    color: Services.Colors.color0
+                        color: Services.Colors.surfaceContainer
+                        clip: true
                     Image {
                         id: img
                         anchors.fill: parent
@@ -98,7 +100,7 @@ Components.InteractiveListRow {
                 }
             }
         }
-        AppearanceUi.MiniBar {
+        MiniBar {
             width: parent.width
             height: Services.Ui.px(6)
             bg: root.sw.length >= 8 ? root.sw[0] : Services.Colors.outlineVariant
@@ -133,7 +135,8 @@ Components.InteractiveListRow {
                 width: parent.width
                 text: root.armed ? "Delete? Enter to confirm"
                     : root.theme ? root.theme.name
-                    : (root.preset?.theme ?? "") + " (missing) – keeps colours"
+                    : root.preset?.theme ? root.preset.theme + " (missing) – keeps colours"
+                    : "Keeps current colours"
                 color: root.armed ? Services.Colors.red
                     : root.selected ? Services.Ui.menuSelectionText : Services.Colors.surfaceVariantText
                 font.family: Services.Ui.uiFont
@@ -156,8 +159,9 @@ Components.InteractiveListRow {
             Components.TextButton {
                 id: edit
                 anchors.verticalCenter: parent.verticalCenter
-                visible: root.hovered || edit.hovered || root.selected || root.editing
-                text: "⋯"
+                visible: root.showEdit
+                text: root.editing ? "Done" : "Edit"
+                fontFamily: Services.Ui.uiFont
                 horizontalPadding: Services.Ui.spaceSm
                 buttonHeight: Services.Ui.px(24)
                 onClicked: root.editRequested()

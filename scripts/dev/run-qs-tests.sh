@@ -69,6 +69,9 @@ run_one() {
     if [[ $name == touchpad ]]; then
         # The fake xinput needs a nonempty DISPLAY, not a connection to X.
         fixture_env=(DISPLAY=:fixture)
+    elif [[ $name == themehub ]]; then
+        # Opening the popup must not watch pointer activity on the real desktop.
+        fixture_env=(DISPLAY=)
     fi
     mkdir -p "$box/cfg" "$box/home"
     mkdir -m 700 "$run/$name"

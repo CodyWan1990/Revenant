@@ -26,7 +26,7 @@ Components.InteractiveListRow {
     readonly property bool readable: sw.length >= 8
     readonly property color bg: sw[0] ?? Services.Colors.color0
     readonly property color fg: sw[7] ?? Services.Colors.foreground
-    readonly property int stripHeight: Services.Ui.px(34)
+    readonly property int stripHeight: Services.Ui.px(36)
     readonly property int edge: border.width
 
     tile: true
@@ -151,7 +151,7 @@ Components.InteractiveListRow {
             }
             Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
-                visible: root.showLightTag && root.theme?.dark === false
+                visible: !root.current && root.showLightTag && root.theme?.dark === false
                 width: lightText.implicitWidth + Services.Ui.spaceSm * 2
                 height: lightText.implicitHeight + 2
                 radius: Services.Ui.radiusSm
@@ -170,9 +170,11 @@ Components.InteractiveListRow {
             Components.StyledText {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: root.current
-                text: "\uf00c"
+                text: "In use"
                 color: Services.Colors.accent
-                font.pixelSize: Services.Ui.textBody
+                font.family: Services.Ui.uiFont
+                font.pixelSize: Services.Ui.textSmall
+                font.bold: true
             }
         }
         Components.Prose {

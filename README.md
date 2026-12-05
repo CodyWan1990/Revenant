@@ -472,9 +472,11 @@ and the wallpaper on each monitor under a name (`theme.presets` in
 A preset can also bring a **bar layout**: pick one of your saved bar presets
 (Settings → Bar → Widgets) under it, and with a bar per monitor, which monitor
 gets it (or every one).
-The Quick theme widget's dropdown lists presets, a colour-theme dropdown and
-the wallpapers in the shared folder (a click puts one on every monitor); each
-part can be hidden, and its width, height and pictures per row set, in its options.
+The **Quick theme** widget previews your current desktop and has tabs for
+Looks, Colours and Wallpapers. Its wallpaper gallery shows the shared folder
+and sets the selected image on every monitor. Each tab links to its Settings
+page. The widget options control which tabs appear, the dropdown size and
+the number of wallpapers per row.
 
 ## Weather
 

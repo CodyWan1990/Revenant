@@ -27,6 +27,7 @@ Rectangle {
             if (createOverlay.picker.creatingTheme) {
                 nameField.text = createOverlay.picker.newThemeName;
                 themePicker.load(createOverlay.picker.activeSlotColor());
+                nameField.keyActivate();
             }
         }
     }

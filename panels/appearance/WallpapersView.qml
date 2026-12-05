@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import Qt.labs.folderlistmodel
+import Quickshell
 import "../../services" as Services
 import "../../components" as Components
 import "../../components/settings" as SettingsUi
@@ -8,14 +9,14 @@ import "../../lib" as Lib
 
 /// Settings → Themes & wallpapers → Wallpapers: which monitor (target
 /// picker), which folder (folder row), then the searchable picture grid.
-/// A click / Enter puts the picture on the target.
+/// A click / Enter puts the picture on the target or sends it to a look editor.
 ///
 ///   target                "*" (all monitors) or an output; the page owns it
 ///                         (a monitor click in the Now strip sets it)
 ///   targetPicked(output)  the picker (or a vanished monitor) changed it
 ///   clearSearch() → bool  Esc: empties the search; true if it had text
 ///   cancelEdit() → bool   Esc: closes the folder field; true if it was open
-///   typeKey(key, text) → bool  type-to-search from the page zone (N2)
+///   typeKey(key, text) → bool  type-to-search from the page zone
 ///   searchField           the search SettingField (vim mode's `/`)
 ///   stopsChanged()        its keyboard stops changed (the page refreshes)
 ///
@@ -24,8 +25,15 @@ Item {
     id: root
 
     property string target: "*"
+    property bool choosingForLook: false
+    property var wallpapers: Services.Wallpaper.current
     signal targetPicked(string output)
+    signal picturePicked(string path)
     signal stopsChanged()
+    onTargetChanged: {
+        cancelEdit();
+        stopsChanged();
+    }
 
     /// The picked monitor's own folder, or the shared one.
     readonly property string wallpaperDir: Services.Wallpaper.dirFor(target)
@@ -59,17 +67,25 @@ Item {
     /// The picture being applied, while it is.
     property string applying: ""
     readonly property string applyError: Services.Wallpaper.error
-    readonly property var outputs: Services.Settings.barOutputs
+    readonly property var outputs: Quickshell.screens.slice().sort((a, b) => a.x - b.x || a.y - b.y)
+        .map(screen => screen.name).filter(name => name)
     onOutputsChanged: if (target !== "*" && !outputs.includes(target)) targetPicked("*")
-    readonly property var current: Services.Wallpaper.current
-    /// The image the picked target shows: its own, or the all-monitors one.
-    readonly property string targetImage: target === "*" ? (current["*"] ?? "") : Services.Wallpaper.imageOn(target)
+    /// A shared default can be overridden, so check each monitor for "All".
+    readonly property var targetImages: (target === "*" && outputs.length > 0 ? outputs : [target])
+        .map(output => wallpapers[output] ?? wallpapers["*"] ?? "")
 
     function applyWallpaper(filename) {
-        if (Services.Wallpaper.busy || !filename)
+        if (!filename)
+            return;
+        const path = wallpaperDir + "/" + filename;
+        if (choosingForLook) {
+            picturePicked(path);
+            return;
+        }
+        if (Services.Wallpaper.busy)
             return;
         applying = filename;
-        Services.Wallpaper.set(wallpaperDir + "/" + filename, target);
+        Services.Wallpaper.set(path, target);
     }
     Connections {
         target: Services.Wallpaper
@@ -83,10 +99,17 @@ Item {
         grid.showIndex(search.text === "" ? Math.max(0, filtered.findIndex(isInUse)) : 0);
     }
     function isInUse(filename) {
-        return targetImage.replace(/\/+/g, "/") === (wallpaperDir + "/" + filename).replace(/\/+/g, "/");
+        return targetImages.every(image => image
+            && Services.Wallpaper.same(Services.Wallpaper.pathOf(image), wallpaperDir + "/" + filename));
     }
-    onFilteredChanged: Qt.callLater(resetCursor)
-    onTargetImageChanged: Qt.callLater(resetCursor)
+    onFilteredChanged: cursorReset.restart()
+    onTargetImagesChanged: cursorReset.restart()
+
+    Timer {
+        id: cursorReset
+        interval: 0
+        onTriggered: root.resetCursor()
+    }
 
     function typeKey(key, text) { return search.typeKey(key, text); }
     /// The search field (ThemePage.vimSearch puts the cursor on it).
@@ -103,12 +126,24 @@ Item {
         anchors.fill: parent
         spacing: Services.Ui.spaceSm
 
-        MonitorTargetPicker {
+        Components.SegmentedControl {
             Layout.fillWidth: true
             visible: root.outputs.length > 1
             onVisibleChanged: root.stopsChanged()
-            target: root.target
-            onPicked: output => root.targetPicked(output)
+            label: "Apply to"
+            labelWidth: Services.Ui.px(68)
+            valueRole: "output"
+            textRole: "name"
+            model: [{ output: "*", name: "All monitors" }]
+                .concat(root.outputs.map(output => ({ output: output, name: output })))
+            currentValue: root.target
+            onSelected: output => root.targetPicked(output)
+        }
+
+        Components.Prose {
+            visible: root.outputs.length > 1 && root.target === "*"
+            text: root.choosingForLook ? "Picking a wallpaper here replaces this look’s wallpapers on every monitor."
+                : "Picking a wallpaper here replaces the wallpaper on every monitor."
         }
 
         WallpaperFolderRow {
@@ -117,27 +152,32 @@ Item {
             target: root.target
             pictureCount: root.allWallpapers.length
             missing: root.folderMissing
+            editable: !root.choosingForLook
             onEditingChanged: root.stopsChanged()
+            onOwnFolderChanged: root.stopsChanged()
         }
 
         Components.SettingField {
             id: search
             Layout.fillWidth: true
-            placeholder: "Search " + root.allWallpapers.length + " pictures, or just start typing"
+            placeholder: "Search wallpapers"
+            onCancelled: root.clearSearch()
         }
 
         Components.StatusLine {
             Layout.fillWidth: true
             kind: root.applyError ? "error" : "loading"
-            text: root.applyError || (root.applying ? "Applying " + root.applying + "…" : "")
+            text: root.choosingForLook ? "" : root.applyError || (root.applying ? "Applying " + root.applying + "…" : "")
         }
 
         // An empty folder vs a search with no matches (a missing folder is
         // the folder row's warning).
         Components.Prose {
+            Layout.fillWidth: true
             visible: root.filtered.length === 0 && !root.folderMissing
             text: root.allWallpapers.length === 0
-                ? "No pictures in " + folderRow.shownDir + " yet. Put .jpg or .png files there, or press Change… to pick another folder."
+                ? (root.choosingForLook ? "This folder has no wallpapers. Set the folder in the Wallpapers tab."
+                   : "This folder has no wallpapers. Add JPEG, PNG or WebP images, or choose another folder.")
                 : "No picture matches \u201c" + search.text + "\u201d. Esc clears the search."
         }
 
@@ -146,7 +186,7 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             minCellWidth: Services.Ui.px(220)
-            cellHeight: Math.round(cellWidth * 9 / 16) + Services.Ui.px(32)
+            cellHeight: Math.round(cellWidth * 9 / 16) + Services.Ui.px(34)
             model: root.filtered
             onActivated: index => root.applyWallpaper(root.filtered[index])
 
@@ -157,7 +197,7 @@ Item {
                 width: grid.cellWidth
                 height: grid.cellHeight
 
-                // In use (or being applied) = ✓ and an accent border; the keyboard
+                // In use (or being applied) = an accent border; the keyboard
                 // cursor (which hovering moves) = the shared selection treatment.
                 Components.InteractiveListRow {
                     id: thumbnail
@@ -175,39 +215,58 @@ Item {
                     onEntered: { grid.selectedIndex = cell.index; grid.pointerInCell = true; }
                     onClicked: grid.activated(cell.index)
 
-                    Column {
+                    ColumnLayout {
                         anchors.fill: parent
                         anchors.margins: Services.Ui.spaceXs
                         spacing: Services.Ui.spaceXs
 
-                        // Loading: a plain block with an outline (no alpha overlay).
                         Rectangle {
-                            width: parent.width
-                            height: parent.height - name.height - parent.spacing
-                            color: Services.Colors.color0
-                            border.color: Services.Colors.outlineVariant
-                            border.width: thumb.status === Image.Ready ? 0 : 1
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            color: Services.Colors.surfaceContainer
+                            clip: true
                             Image {
                                 id: thumb
                                 anchors.fill: parent
                                 source: "file://" + root.wallpaperDir + "/" + cell.modelData
-                                sourceSize.width: 300
-                                sourceSize.height: 180
+                                sourceSize.width: cell.width * 2
+                                sourceSize.height: Math.round(cell.width * 9 / 8)
                                 fillMode: Image.PreserveAspectCrop
                                 asynchronous: true
                             }
+                            Components.StyledText {
+                                anchors.centerIn: parent
+                                visible: thumb.status === Image.Error
+                                text: "Preview unavailable"
+                                color: Services.Colors.surfaceVariantText
+                                font.family: Services.Ui.uiFont
+                                font.pixelSize: Services.Ui.textSmall
+                            }
                         }
 
-                        Text {
-                            id: name
-                            textFormat: Text.PlainText
-                            width: parent.width
-                            text: (thumbnail.inUse ? "\uf00c " : "") + cell.modelData
-                            color: thumbnail.selected ? Services.Ui.menuSelectionText : Services.Colors.foreground
-                            font.family: Services.Ui.monoFont
-                            font.pixelSize: Services.Ui.textCaption
-                            elide: Text.ElideMiddle
-                            horizontalAlignment: Text.AlignHCenter
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: Services.Ui.spaceXs
+                            Layout.rightMargin: Services.Ui.spaceXs
+                            Layout.bottomMargin: Services.Ui.spaceXs
+                            spacing: Services.Ui.spaceSm
+
+                            Components.StyledText {
+                                Layout.fillWidth: true
+                                text: cell.modelData
+                                color: thumbnail.selected ? Services.Ui.menuSelectionText : Services.Colors.foreground
+                                font.family: Services.Ui.uiFont
+                                font.pixelSize: Services.Ui.textBody
+                                elide: Text.ElideMiddle
+                            }
+                            Components.StyledText {
+                                visible: thumbnail.inUse
+                                text: root.choosingForLook ? "In look" : "In use"
+                                color: Services.Colors.accent
+                                font.family: Services.Ui.uiFont
+                                font.pixelSize: Services.Ui.textSmall
+                                font.bold: true
+                            }
                         }
                     }
                 }

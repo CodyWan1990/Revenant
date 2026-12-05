@@ -133,6 +133,26 @@ ShellRoot {
         const row = find(runningApps, c => c instanceof Row);
         check(row && row.spacing === 11, "RunningApps spacing comes from itemSpacing");
 
+        console.warn("— Running apps focus decoration");
+        runningApps.bar = { preview: true, implicitHeight: 32, profile: { widgetStyle: "pills" } };
+        const icons = row.children.filter(child => child.focused !== undefined);
+        const focused = icons.find(icon => icon.focused);
+        const unfocused = icons.find(icon => !icon.focused);
+        const mark = icon => icon?.children.find(child => child instanceof Rectangle && child.visible);
+        check(focused && unfocused && mark(focused)?.height === 3 && mark(unfocused)?.width === 4,
+              "existing instances keep the focus underline and the other windows' dots in preview");
+        for (const [value, isExpected] of [
+            ["highlight", shape => shape.border.width === 0 && shape.color.a > 0 && shape.radius === 0],
+            ["box", shape => shape.border.width === 1 && shape.color.a === 0],
+            ["bubble", shape => shape.border.width === 0 && shape.color.a > 0 && shape.radius === Services.Ui.pillRadius(shape.height)]
+        ]) {
+            runningApps.instance = { itemSpacing: 11, style: "underline", focusDecoration: value };
+            const shape = mark(focused);
+            check(shape && isExpected(shape) && !mark(unfocused), value + " marks only the focused window");
+        }
+        check(find(runningApps, c => c.effectiveStyle !== undefined)?.effectiveStyle === "none",
+              "focus decoration works on Pills with the Classic widget decoration suppressed");
+
         console.warn("— Headset icon");
         check(Services.Icons.glyph("headset", "emoji") === "\u{1F3A7}", "emoji glyph");
         check(Services.Icons.glyph("headset", "material") !== "", "a Material name");

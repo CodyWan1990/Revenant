@@ -258,9 +258,12 @@ ShellRoot {
         const cards = type => OptionSpec.groups(cat.rows(type)).map(g => g.id + ":" + g.rows.filter(r => r.key || r.type === "parts").map(r => r.key).join(","));
         check(eq(cards("clock"), ["main:show,weekdayFormat,dateFormat,timeFormat", "appearance:colorText,dayIcon,timeIcon",
                                   "actions:onLeftClick,onMiddleClick,onRightClick"]), "Clock's cards (" + cards("clock") + ")");
-        check(eq(cards("workspaces").map(c => c.split(":")[0]), ["main", "appearance", "actions", "advanced"])
-            && cards("workspaces")[2] === "actions:scrollEnabled,reverseScroll,onMiddleClick,onRightClick"
-            && cards("workspaces")[3] === "advanced:focusedGlyph,visibleGlyph,otherGlyph,urgentGlyph,itemSpacing,tagPadding",
+        check(eq(cards("workspaces"), [
+            "main:format,indicator,vacantMode,bold",
+            "appearance:tagScale,underlineHeight,itemSpacing,tagPadding,activeColor,visibleColor,urgentColor,occupiedColor,vacantColor,hoverColor",
+            "actions:scrollEnabled,reverseScroll,onMiddleClick,onRightClick",
+            "advanced:focusedGlyph,visibleGlyph,urgentGlyph,otherGlyph"
+        ]),
             "Workspaces' cards (" + cards("workspaces").join(" | ") + ")");
         check(eq(cards("media"), ["main:format,hideWhenPaused", "appearance:maxWidth,showControls,visualizer,vizBars",
                                    "actions:onLeftClick,onMiddleClick,onRightClick,onScroll", "advanced:maxChars,preferredPlayer"]), "Media's cards (" + cards("media").join(" | ") + ")");
@@ -362,6 +365,46 @@ ShellRoot {
         page.refreshStops();
     }
 
+    function workspaceTabCases() {
+        open({ type: "workspaces", format: "{index}", focusedGlyph: "F", scrollEnabled: true });
+        const tabs = walk(page.contentItem, i => i.current === "main" && i.keyAdjust !== undefined && i.sections !== undefined, [])[0];
+        const markers = walk(page.contentItem, i => i.collapsible && i.title === "State markers", [])[0];
+        const keys = () => shells().filter(row => row.visible && row.keyed).map(row => row.spec.key);
+        const seen = keys();
+        check(tabs && eq(tabs.sections.map(tab => tab.title), ["Labels", "Buttons", "Colours", "Mouse"])
+              && eq(seen, ["format", "indicator", "vacantMode", "bold"]),
+              "Workspaces opens on the compact Labels tab");
+        check(markers && !markers.expanded, "state markers start folded");
+        markers.toggle();
+        seen.push(...keys());
+        check(shells().some(row => row.spec.key === "focusedGlyph" && row.visible && row.value === "F"),
+              "expanding State markers shows the saved override");
+        page.refreshStops();
+        page.setCursor(page.nav.stops.findIndex(stop => stop.item === tabs));
+        page.adjust(1);
+        page.refreshStops();
+        seen.push(...keys());
+        check(tabs.current === "appearance" && keys().includes("surface") && keys().includes("tagPadding"),
+              "Right switches to Buttons with both layout and widget style");
+        tabs.selected("colours");
+        page.refreshStops();
+        seen.push(...keys());
+        const visibleColour = shells().find(row => row.spec.key === "visibleColor");
+        check(keys().length === 6 && page.nav.stops.some(stop => stop.item === visibleColour)
+              && !page.nav.stops.some(stop => stop.item.spec?.key === "tagPadding"),
+              "Colours shows six state selectors and the cursor stays on its visible controls");
+        patches = [];
+        visibleColour.valueEdited("cyan");
+        check(eq(patches, [{ visibleColor: "cyan" }]), "Colours saves the existing workspace option key");
+        tabs.selected("actions");
+        seen.push(...keys());
+        check(keys().includes("onMiddleClick") && keys().includes("reverseScroll"),
+              "Mouse shows click actions and the enabled scroll controls");
+        check(OptionSpec.allKeys(page.rows).every(key => seen.includes(key)), "every workspace option is reachable across its tabs");
+        tabs.selected("main");
+        walk(page.contentItem, i => i.collapsible && i.title === "State markers", [])[0].toggle();
+    }
+
     function stopCases() {
         console.warn("— every control a stop; saves the same keys as before");
         const types = Services.WidgetCatalog.types;
@@ -391,9 +434,12 @@ ShellRoot {
         check(reach, "every visible row's controls are stops, on every type");
         check(keysSame, "every row saves the keys the old editor saved");
         check(resets, "every row's reset clears all its keys");
+        workspaceTabCases();
 
         for (const type of ["workspaces", "visualizer", "runningApps"]) {
             open({ type, iconSet: "none", surface: "polybar" });
+            if (type === "workspaces")
+                page.openWorkspaceTab("appearance");
             const visibleRows = shells().filter(s => s.visible).map(s => s.spec.key);
             check(!visibleRows.includes("iconSet") && ["surface", "style", "color"].every(k => visibleRows.includes(k)),
                 type + " hides only the shared Icon row");
@@ -786,7 +832,6 @@ ShellRoot {
                 // Let the initial df finish before replacing its readings with fixture data.
                 if (!Services.Settings.ready || !Services.Disks.ready) return;
                 console.warn("— legacy Disks in the editor and on disk");
-                Services.Disks.poll.running = false;
                 Services.Disks.mounts = ["/", "/home", "/var"].map(target => ({
                     target, name: target, size: 100, used: 20, avail: 80, percent: 20, fstype: "fixture", source: "fixture"
                 }));
@@ -815,6 +860,7 @@ ShellRoot {
                     parts.keyActivate();
                 }
                 root.openDisk("fixed-glyphs");
+                root.page.openWorkspaceTab("appearance");
                 root.diskHeader().resetAll();
                 root.diskRow("color").valueEdited("cyan");
                 root.openDisk("toggled");
@@ -866,6 +912,7 @@ ShellRoot {
                 root.check(root.eq(root.checkedDrives(), ["/home"]) && !("path" in root.page.widget)
                            && root.diskRow("shown").value.showFree === true, "reloading saved settings retains the migrated selection and edit");
                 root.openDisk("fixed-glyphs");
+                root.page.openWorkspaceTab("appearance");
                 root.check(root.page.widget.iconSet === "none" && root.diskRow("color").value === "cyan"
                            && !root.diskRow("iconSet").visible, "reloading Workspaces retains the colour and still hides the saved icon choice");
                 stop();
@@ -883,6 +930,8 @@ ShellRoot {
     }
 
     Component.onCompleted: {
+        // Let the first reading finish, then seed the drive fixture without a later poll racing it.
+        Services.Disks.poll.running = false;
         specCases();
         actionCases();
         wheelCases();

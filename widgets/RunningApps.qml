@@ -16,6 +16,8 @@ Item {
     readonly property color accent: Services.Colors.byKey(instance.color, Services.Colors.accent)
     readonly property string scope: instance.scope ?? "workspace"
     readonly property int iconSize: instance.iconSize ?? 18
+    readonly property string focusDecoration: ["highlight", "box", "bubble"].includes(instance.focusDecoration)
+        ? instance.focusDecoration : "underline"
 
     /// The options editor's preview has no screen: its bar names one, and it
     /// shows sample apps when that monitor has none.
@@ -23,7 +25,6 @@ Item {
     readonly property string output: bar?.screen?.name ?? bar?.screenName ?? ""
     readonly property var visibleWs: Services.Wm.workspaces.find(w => w.output === root.output && w.isActive) ?? null
     readonly property var outputWsIds: Services.Wm.workspaces.filter(w => w.output === root.output).map(w => w.id)
-    readonly property var focusedId: Services.Wm.windows.length > 0 ? Services.Wm.windows[0].id : -1
 
     /// In stable order (by con_id) so icons don't shuffle as focus moves.
     readonly property var ownApps: Services.Wm.windows
@@ -34,6 +35,10 @@ Item {
     readonly property var apps: preview && ownApps.length === 0
         ? [{ id: -2, appId: "firefox", title: "Firefox" }, { id: -3, appId: "kitty", title: "Terminal" }]
         : ownApps
+    readonly property var focusedId: {
+        const focused = Services.Wm.windows[0]?.id ?? -1;
+        return preview && !apps.some(app => app.id === focused) ? (apps[0]?.id ?? -1) : focused;
+    }
 
     function iconFor(appId) {
         const e = appId ? DesktopEntries.heuristicLookup(appId) : null;
@@ -66,6 +71,17 @@ Item {
                     width: root.iconSize + 8
                     height: root.bar ? root.bar.implicitHeight - 4 : 28
 
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.margins: root.focusDecoration === "bubble" ? 2 : 1
+                        visible: app.focused && root.focusDecoration !== "underline"
+                        radius: root.focusDecoration === "bubble" ? Services.Ui.pillRadius(height) : 0
+                        color: root.focusDecoration === "box" ? "transparent" : Services.Colors.withAlpha(
+                            root.accent, root.focusDecoration === "bubble" ? 0.36 : 0.24)
+                        border.color: root.accent
+                        border.width: root.focusDecoration === "box" ? 1 : 0
+                    }
+
                     Image {
                         anchors.centerIn: parent
                         width: root.iconSize
@@ -85,10 +101,11 @@ Item {
                         font.pixelSize: root.iconSize - 4
                         font.bold: true
                     }
-                    // Focus marker under the focused window's icon.
+                    // In Underline, the other open windows keep their small dots.
                     Rectangle {
                         anchors.bottom: parent.bottom
                         anchors.horizontalCenter: parent.horizontalCenter
+                        visible: root.focusDecoration === "underline"
                         width: app.focused ? root.iconSize : 4
                         height: 3
                         radius: Services.Ui.pillRadius(height)

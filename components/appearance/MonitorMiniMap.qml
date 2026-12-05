@@ -6,7 +6,7 @@ import ".." as Components
 /// The monitors as a picture: one box per screen (Quickshell.screens), laid
 /// out and scaled from their real geometry, each showing its wallpaper with a
 /// MiniBar along the top. Read-only map (MonitorsPage has the editable one).
-/// Used by the Now strip (CurrentLook) and the wallpaper target picker.
+/// Used by the Now strip (CurrentLook).
 ///
 ///   wallpapers   a set { "*": path, <output>: path } (default: what's on screen)
 ///   selected     output name drawn as the target (fill under its name +
@@ -93,6 +93,7 @@ Item {
                     sourceSize.width: parent.width * 2
                     sourceSize.height: parent.height * 2
                     fillMode: Image.PreserveAspectCrop
+                    clip: true
                     asynchronous: true
                     // A new picture fades in; no size animation.
                     opacity: status === Image.Ready ? 1 : 0

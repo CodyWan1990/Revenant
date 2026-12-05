@@ -4,8 +4,7 @@ import "../../appearance" as Appearance
 import "../../../components/settings" as SettingsUi
 
 /// Appearance ▸ Themes & wallpapers. A coordinator, top to bottom:
-///   Now strip   Appearance.CurrentLook: the monitors as they look now, Save
-///               as look, Back to <previous theme>
+///   Now strip   Appearance.CurrentLook: the live desktop and its actions
 ///   Tabs        Looks · Colours · Wallpapers (SettingsUi.PageTabs)
 ///   Tab body    LooksView (Settings.themePresets) · ColoursView (themes) ·
 ///               WallpapersView (pictures, per monitor); only the current one
@@ -19,6 +18,7 @@ SettingsUi.SettingsPage {
     id: root
     anchors.fill: parent
     horizontalPadding: Services.Ui.spaceXl
+    contentSpacing: Services.Ui.spaceLg
     trailingScrollPadding: 0
     Component.onCompleted: { Services.Theme.refresh(); Services.Wallpaper.refresh(); }
     onPageShownChanged: if (pageShown) Services.Wallpaper.refresh()
@@ -49,6 +49,7 @@ SettingsUi.SettingsPage {
 
     /// Height left for the tab body under the strip and the tabs.
     readonly property int bodyHeight: Math.max(Services.Ui.px(320),
+        tab === "looks" ? looksView.minimumHeight : 0,
         height - tabStrip.y - tabStrip.height - contentSpacing - verticalPadding * 2)
 
     /// Esc (SettingsWindow): the innermost open thing first; false = nothing
@@ -62,8 +63,8 @@ SettingsUi.SettingsPage {
     }
 
     /// Keys the cursor's stop didn't take (SettingsPage.keyPress): Ctrl+1/2/3
-    /// open a tab; plain typing goes to the current tab's search (Looks has
-    /// none). Any other Ctrl/Alt combination is left alone.
+    /// open a tab; plain typing goes to the current tab's search, if shown.
+    /// Any other Ctrl/Alt combination is left alone.
     function pageKey(key, text, modifiers) {
         if (modifiers & Qt.AltModifier)
             return false;
@@ -76,15 +77,16 @@ SettingsUi.SettingsPage {
         }
         if (tab === "colours") return coloursView.typeKey(key, text);
         if (tab === "wallpapers") return wallpapersView.typeKey(key, text);
+        if (looksView.searchField) return looksView.searchField.typeKey(key, text);
         looksView.armedId = "";     // any other key cancels an armed Delete
         return false;
     }
 
     /// Vim mode's `/` (SettingsWindow.vimSearch): the cursor onto the current
-    /// tab's search field, typing. false on Looks, which has none.
+    /// tab's search field, typing.
     function vimSearch() {
         const field = tab === "colours" ? coloursView.searchField
-            : tab === "wallpapers" ? wallpapersView.searchField : null;
+            : tab === "wallpapers" ? wallpapersView.searchField : looksView.searchField;
         if (!field)
             return false;
         moveCursorTo(field);
@@ -104,7 +106,9 @@ SettingsUi.SettingsPage {
     Appearance.CurrentLook {
         id: nowStrip
         x: root.horizontalPadding; width: root.rowWidth
+        showWallpaperAction: root.tab !== "wallpapers"
         onStopsChanged: Qt.callLater(root.refreshStops)
+        onLookSaved: root.openTab("looks")
         onMonitorClicked: output => {
             root.wallpaperTarget = output;
             root.openTab("wallpapers");
@@ -116,8 +120,6 @@ SettingsUi.SettingsPage {
         x: root.horizontalPadding; width: root.rowWidth
         sections: root.tabs
         current: root.tab
-        counts: ({ looks: (Services.Settings.themePresets ?? []).length, colours: Services.Theme.themes.length,
-                   wallpapers: Services.Wallpaper.files.length })
         onSelected: id => root.openTab(id)
     }
 
@@ -148,7 +150,6 @@ SettingsUi.SettingsPage {
             opacity: keyNavSkip ? 0 : 1
             visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: Services.Ui.durOpen } }
-            onStopsChanged: Qt.callLater(root.refreshStops)
         }
 
         Appearance.WallpapersView {

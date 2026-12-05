@@ -28,7 +28,7 @@ Components.OverlayPanel {
         themeSelectedIndex = Math.max(0,
             Services.Theme.themes.findIndex(theme => theme.slug === Services.Theme.currentSlug));
     }
-    onFocusRequested: themesView.focusView()
+    onFocusRequested: if (!creatingTheme) themesView.focusView()
 
     // ─── Themes state ─── (filtered grid model lives in ThemesView)
     property int themeSelectedIndex: 0

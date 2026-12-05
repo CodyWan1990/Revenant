@@ -22,6 +22,7 @@ Components.Card {
     property string type: ""
     property Component leading: null
     property Component trailing: null
+    property int rowColumns: 1
 
     title: group.title
     collapsible: group.id === "advanced"
@@ -40,11 +41,30 @@ Components.Card {
     }
 
     Repeater {
-        model: root.group.rows
+        model: root.rowColumns === 1 ? root.group.rows : []
+        delegate: optionRow
+    }
 
-        delegate: OptionRowShell {
+    Flow {
+        id: rowFlow
+        width: parent.width
+        spacing: Services.Ui.spaceLg
+        visible: root.rowColumns > 1
+
+        Repeater {
+            model: root.rowColumns > 1 ? root.group.rows : []
+            delegate: optionRow
+        }
+    }
+
+    Component {
+        id: optionRow
+
+        OptionRowShell {
             required property var modelData
-            width: parent?.width ?? 0
+            width: parent === rowFlow
+                ? Math.floor((rowFlow.width - (root.rowColumns - 1) * rowFlow.spacing) / root.rowColumns)
+                : (parent?.width ?? 0)
             visible: root.host?.rowVisible(modelData) ?? true
             spec: modelData
             value: root.host?.rowValue(modelData)
