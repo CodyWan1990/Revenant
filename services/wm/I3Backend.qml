@@ -33,6 +33,7 @@ WmBackend {
     /// activation are applied. An i3 restart keeps it: the old state stays
     /// until the new one arrives.
     ready: active && internal.replied.length === 3
+    focusedWindowId: active ? internal.focusedWindowId : null
 
     /// ShellScreen of the focused workspace's output (RandR output name == i3 output name).
     focusedScreen: {

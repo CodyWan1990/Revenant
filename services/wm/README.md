@@ -10,17 +10,18 @@ that say `Services.I3` keep working.
 |---|---|
 | `WmBackend.qml` | the contract: every property, signal and function a backend provides, with no-op defaults, and the `features` keys |
 | `I3Backend.qml` | i3: `i3-msg -t subscribe` stream in, `get_workspaces` / `get_tree` / `get_outputs` to refresh, `i3-msg` commands out |
+| `BspwmBackend.qml` | BSPWM: `bspc subscribe report` stream in, `bspc wm -d` snapshots, X11 title events, desktop and window focus commands |
 | `NoneBackend.qml` | no supported WM running: empty lists, every feature off |
 
 ## The interface (`Services.Wm`)
 
 | Member | |
 |---|---|
-| `backend` | id of the selected backend: `"i3"` \| `"none"`; `""` until Settings has loaded (no backend is active then) |
+| `backend` | id of the selected backend: `"i3"` \| `"bspwm"` \| `"none"`; `""` until Settings has loaded |
 | `ready` | the selected backend has its first full state (false while `backend` is `""`) |
 | `features` | `{ workspaces, windows, focusWindow, resizeFloating, i3Config, keybindList }`, all bools (see `WmBackend.qml`) |
 | `has(feature)` | `features[feature] === true`; `""` / undefined is true (no requirement) |
-| `workspaces`, `windows`, `focusedWindowTitle`, `primaryOutput`, `focusedScreen` | as before in `Services.I3` |
+| `workspaces`, `windows`, `focusedWindowId`, `focusedWindowTitle`, `primaryOutput`, `focusedScreen` | current desktops, windows, focus, and outputs |
 | `focusMoved()` | signal |
 | `focusWorkspace(idx)`, `focusWindow(id)`, `quit()`, `resizeFloating(title, w, h)` | |
 | `keybindScript` | the backend's keybind cheat-sheet script, relative to `scripts/` (`"i3/keybinds.py"`), or `""` for none; read by `KeybindsPanel.qml` |
@@ -28,7 +29,7 @@ that say `Services.I3` keep working.
 | `impl` | the selected backend (the inactive `none` one while `backend` is `""`) |
 
 Selection: the `wm.backend` setting (`Settings.wmBackend`): `"auto"` (default),
-`"i3"` or `"none"`. `auto` runs the detection rules in `Wm.qml`, first match wins,
+`"i3"`, `"bspwm"` or `"none"`. `auto` runs the detection rules in `Wm.qml`, first match wins,
 else `none`.
 
 ## Adding a backend (bspwm, awesome, …)
@@ -53,7 +54,7 @@ Every place a backend touches:
    reducer, like `tests/i3backend.qml`.
 
 Only the files in this folder may run a WM's IPC tool from QML, with one
-exception: `services/Wm.qml`'s detection probe (`i3 --get-socketpath`), which
+exception: `services/Wm.qml`'s detection probe, which
 picks the backend. `scripts/` are exempt; `scripts/dev/check-architecture.sh`
 enforces it.
 UI that only makes sense for one WM declares the feature it needs

@@ -33,7 +33,7 @@ QtObject {
     /// What this backend can do. Every key is always present (Wm.features
     /// is read as `features.<key>` from bindings):
     ///   workspaces      `workspaces` is populated and focusWorkspace() works
-    ///   windows         `windows` / `focusedWindowTitle` are populated
+    ///   windows         `windows`, `focusedWindowId` and `focusedWindowTitle` are populated
     ///   focusWindow     focusWindow(id) works
     ///   resizeFloating  resizeFloating(title, w, h) resizes and re-centres a floating window
     ///   i3Config        the WM reads the i3 config, so the i3 config editors apply. In
@@ -58,6 +58,8 @@ QtObject {
     property var workspaces: []
     /// All open windows, most-recently-used first: [{ id, title, appId, workspaceId }].
     property var windows: []
+    /// ID of the focused window (null when no window has focus).
+    property var focusedWindowId: null
     /// Title of the currently focused window ("" when none).
     property string focusedWindowTitle: ""
     /// RandR primary output name ("" until known).

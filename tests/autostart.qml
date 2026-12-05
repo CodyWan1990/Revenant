@@ -160,10 +160,9 @@ print(json.dumps(out))
             page.run("list");
             break;
         case 12:
-            check(Services.Wm.backend === "i3" || Services.Wm.backend === "none",
-                  "wm.backend bspwm (unknown) resolves like auto: " + Services.Wm.backend);
-            check(page.message === "" && (Services.Wm.backend === "i3" || !page.entries.some(e => e.source === "i3")),
-                  "and the page lists without error, i3 exec lines only if that found i3");
+            check(Services.Wm.backend === "bspwm", "wm.backend bspwm selects BSPWM");
+            check(page.message === "" && !page.entries.some(e => e.source === "i3"),
+                  "BSPWM lists startup items without i3 exec lines");
             Services.Settings.wmBackend = "auto";
             finish();
             return;

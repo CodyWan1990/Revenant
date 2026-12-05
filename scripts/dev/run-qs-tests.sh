@@ -54,7 +54,7 @@ run_fixture() {
     shift 3
     HOME="$box/home" XDG_CONFIG_HOME="$box/home/.config" \
         XDG_CACHE_HOME="$box/home/.cache" XDG_STATE_HOME="$box/home/.state" \
-        XDG_RUNTIME_DIR="$runtime" PATH="$root/tests/bin:$PATH" I3SHELL_TEST=1 \
+        XDG_RUNTIME_DIR="$runtime" PATH="$root/tests/bin:$PATH" I3SHELL_TEST=1 BSPWM_SOCKET= \
         QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
         env "$@" setsid "${dbus[@]}" qs -p "$box/cfg" >"$log" 2>&1 &
     local pid=$!
@@ -78,6 +78,14 @@ run_one() {
     cp -a "$root"/{assets,components,lib,panels,plugins,scripts,services,widgets} "$box/cfg/"
     cp "$root/tests/$name.qml" "$box/cfg/shell.qml"
     case "$name" in
+        bspwmbackend)
+            mkdir -p "$box/home/bspwm-fake"
+            cp "$root/tests/fixtures/bspwm-state.json" "$box/home/bspwm-fake/state.json"
+            touch "$box/home/bspwm-fake/events"
+            printf '%s\n' '{"1024":"Terminal","1025":"Browser","1026":"Files"}' > "$box/home/bspwm-fake/titles"
+            printf '%s\n' 'import os' 'os.execlp("tail", "tail", "-n", "+1", "-s", ".05", "-f", os.path.join(os.environ["HOME"], "bspwm-fake/titles"))' \
+                > "$box/cfg/scripts/system/window-titles.py"
+            fixture_env=(I3SOCK=) ;;
         network|settingssearch|settingslifecycle)
             cp "$root/tests/fixtures/network/Wifi.qml" "$box/cfg/services/Wifi.qml" ;;
         defaultappshandoff|plugins)

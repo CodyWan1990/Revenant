@@ -1,0 +1,11 @@
+#!/bin/sh
+# BSPWM tests use a private state file and event stream. Never contact the live WM.
+fake="$HOME/bspwm-fake"
+[ -d "$fake" ] || exit 1
+case "$*" in
+    'query -M') printf '%s\n' 0x100 0x200 ;;
+    'wm -d') cat "$fake/state.json" ;;
+    'subscribe report') printf 'WMright:F1:f3:LT\n'; exec tail -n 0 -s .05 -f "$fake/events" ;;
+    'desktop '*|'node '*|quit) printf '%s\n' "$*" >> "$fake/commands" ;;
+    *) exit 1 ;;
+esac

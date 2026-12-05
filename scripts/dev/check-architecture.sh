@@ -46,7 +46,7 @@ done
 # fine; .qml and .js files are scanned, scripts/ are exempt (they are
 # .sh/.py). Shell QML uses Services.Wm, not the deprecated
 # Services.I3 forwarder.
-WM_PROBE_LINE='property var probeCommand: ["sh", "-c", "command -v i3 >/dev/null && exec i3 --get-socketpath >/dev/null"]'
+WM_PROBE_LINE='property var probeCommand: ["sh", "-c", "if bspc query -M >/dev/null 2>&1; then exit 2; fi; command -v i3 >/dev/null && i3 --get-socketpath >/dev/null 2>&1 || exit 1"]'
 wm_hits="$(WM_PROBE_LINE="$WM_PROBE_LINE" python3 -B - "$root" <<'EOF'
 import os, re, sys
 from pathlib import Path

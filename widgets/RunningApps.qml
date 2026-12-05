@@ -5,7 +5,7 @@ import "../services" as Services
 import "../components" as Components
 import "../components/bar" as BarUi
 
-/// Running apps: an icon per open window (from i3's tree), click to focus.
+/// Running apps: an icon per open window, click to focus.
 /// Modelled on Dux Shell's RunningApps (MIT). Scope: the workspace this bar's
 /// monitor shows (default), every window on this monitor, or all windows.
 Item {
@@ -26,7 +26,7 @@ Item {
     readonly property var visibleWs: Services.Wm.workspaces.find(w => w.output === root.output && w.isActive) ?? null
     readonly property var outputWsIds: Services.Wm.workspaces.filter(w => w.output === root.output).map(w => w.id)
 
-    /// In stable order (by con_id) so icons don't shuffle as focus moves.
+    /// In stable ID order so icons don't shuffle as focus moves.
     readonly property var ownApps: Services.Wm.windows
         .filter(w => root.scope === "all"
             || (root.scope === "output" && root.outputWsIds.indexOf(w.workspaceId) >= 0)
@@ -36,7 +36,7 @@ Item {
         ? [{ id: -2, appId: "firefox", title: "Firefox" }, { id: -3, appId: "kitty", title: "Terminal" }]
         : ownApps
     readonly property var focusedId: {
-        const focused = Services.Wm.windows[0]?.id ?? -1;
+        const focused = Services.Wm.focusedWindowId ?? -1;
         return preview && !apps.some(app => app.id === focused) ? (apps[0]?.id ?? -1) : focused;
     }
 

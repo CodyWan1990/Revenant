@@ -34,6 +34,7 @@ QtObject {
     readonly property var workspaces: impl.workspaces
     /// Open windows, most-recently-used first: [{ id, title, appId, workspaceId }].
     readonly property var windows: impl.windows
+    readonly property var focusedWindowId: impl.focusedWindowId
     /// Title of the focused window ("" when none).
     readonly property string focusedWindowTitle: impl.focusedWindowTitle
     /// RandR primary output name ("" until known). The tray and the full
@@ -55,9 +56,10 @@ QtObject {
 
     // ─── Backends: one instance each, one active ───
     readonly property Backends.I3Backend i3: Backends.I3Backend { active: root.backend === "i3" }
+    readonly property Backends.BspwmBackend bspwm: Backends.BspwmBackend { active: root.backend === "bspwm" }
     readonly property Backends.NoneBackend none: Backends.NoneBackend { active: root.backend === "none" }
     /// Backend id -> instance: the ids wm.backend accepts besides "auto".
-    readonly property var backends: ({ i3: i3, none: none })
+    readonly property var backends: ({ i3: i3, bspwm: bspwm, none: none })
     /// The selected backend; while `backend` is "", the inactive none one
     /// (empty state, every feature off).
     readonly property Backends.WmBackend impl: internal.known(backend) ? backends[backend] : none
@@ -74,21 +76,22 @@ QtObject {
         /// i3 exports I3SOCK to everything it starts, the shell included.
         /// (Writable for tests/wm.qml.)
         property string i3Sock: Quickshell.env("I3SOCK") ?? ""
-        /// `i3 --get-socketpath` answered 0.
+        property string bspwmSock: Quickshell.env("BSPWM_SOCKET") ?? ""
         property bool i3Answered: false
-        readonly property var signals: ({ i3: i3Sock !== "" || i3Answered })
+        property bool bspwmAnswered: false
+        readonly property var signals: ({
+            i3: i3Sock !== "" || i3Answered,
+            bspwm: bspwmSock !== "" || bspwmAnswered
+        })
 
-        // ─── The i3 probe ───
-        // Asked only while it can change the choice: wm.backend is auto and
-        // I3SOCK is unset. The shell can start before i3 is reachable, so a
-        // failed probe is retried after each of probeDelays (ms), then left.
-        readonly property bool probeWanted: Services.Settings.ready && i3Sock === "" && !i3Answered
+        // Probe only in auto mode without an inherited socket or a successful probe.
+        readonly property bool probeWanted: Services.Settings.ready && !signals.i3 && !signals.bspwm
             && isAuto(Services.Settings.wmBackend)
-        // Through sh, so a system without i3 logs no "failed to start".
-        property var probeCommand: ["sh", "-c", "command -v i3 >/dev/null && exec i3 --get-socketpath >/dev/null"]
+        // BSPWM answers with exit 2, i3 with exit 0.
+        property var probeCommand: ["sh", "-c", "if bspc query -M >/dev/null 2>&1; then exit 2; fi; command -v i3 >/dev/null && i3 --get-socketpath >/dev/null 2>&1 || exit 1"]
         property var probeDelays: [1000, 3000, 10000]
         property int probeRetries: 0
-        function probe() { if (probeWanted) i3Probe.run(probeCommand); }
+        function probe() { if (probeWanted) wmProbe.run(probeCommand); }
         onProbeWantedChanged: {
             probeTimer.stop();
             probeRetries = 0;
@@ -96,10 +99,11 @@ QtObject {
         }
         Component.onCompleted: probe()
 
-        property Lib.QueuedProcess i3Probe: Lib.QueuedProcess {
+        property Lib.QueuedProcess wmProbe: Lib.QueuedProcess {
             onFinished: code => {  // qmllint disable signal-handler-parameters
                 if (!internal.probeWanted) return;
                 if (code === 0) { internal.i3Answered = true; return; }
+                if (code === 2) { internal.bspwmAnswered = true; return; }
                 if (internal.probeRetries >= internal.probeDelays.length) return;
                 internal.probeTimer.interval = internal.probeDelays[internal.probeRetries++];
                 internal.probeTimer.start();
@@ -107,11 +111,10 @@ QtObject {
         }
         property Timer probeTimer: Timer { onTriggered: internal.probe() }
 
-        /// Running WM from `signals`, first match wins. One line per backend
-        /// (bspwm: BSPWM_SOCKET / `bspc wm -g`; awesome: `awesome-client`).
-        /// Until the probe answers, "none": nothing i3-only flashes up.
+        /// Running WM from `signals`, first match wins.
         function detect(signals) {
             if (signals.i3) return "i3";
+            if (signals.bspwm) return "bspwm";
             return "none";
         }
 

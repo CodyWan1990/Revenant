@@ -1,0 +1,26 @@
+{
+  "focusedMonitorId": 256,
+  "primaryMonitorId": 256,
+  "focusHistory": [{"nodeId": 1024}, {"nodeId": 1026}, {"nodeId": 1025}, {"nodeId": 1024}],
+  "monitors": [
+    {
+      "id": 512, "name": "DP-1", "focusedDesktopId": 513,
+      "desktops": [
+        {"id": 513, "name": "2", "focusedNodeId": 0, "root": null}
+      ]
+    },
+    {
+      "id": 256, "name": "DP-0", "focusedDesktopId": 257,
+      "desktops": [
+        {"id": 257, "name": "1", "focusedNodeId": 1024,
+         "root": {"firstChild": {"id": 1024, "client": {"className": "kitty", "urgent": false}},
+                  "secondChild": {"id": 1027, "hidden": true, "client": {"className": "scratch"}}}},
+        {"id": 259, "name": "3", "focusedNodeId": 1025,
+         "root": {"firstChild": {"id": 1025, "client": {"className": "firefox", "urgent": false}},
+                  "secondChild": {"id": 1026, "client": {"instanceName": "thunar", "urgent": true}}}},
+        {"id": 260, "name": "chat", "focusedNodeId": 0, "root": {"client": null}},
+        {"id": 261, "name": "3: work", "focusedNodeId": 0, "root": null}
+      ]
+    }
+  ]
+}

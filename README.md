@@ -50,14 +50,14 @@ changing i3 or its config. See [App theme templates](plugins/README.md) for the 
 IPC targets, and what stays available.
 The window-manager seam is `Services.Wm` (`services/Wm.qml`), which forwards
 to one backend in `services/wm/`: `i3` (a long-lived `i3-msg -t subscribe`
-in, `i3-msg` commands out) or `none` (no supported WM). The `wm.backend`
-setting picks it (`auto`, `i3`, `none`; `auto` retries the i3 probe after
+in, `i3-msg` commands out), `bspwm` (workspaces, windows, and focus), or `none`
+(no supported WM). The `wm.backend`
+setting picks it (`auto`, `i3`, `bspwm`, `none`; `auto` retries detection after
 1 s, 3 s and 10 s, then stays `none` until the setting changes or the shell
-restarts). Without i3: the Workspaces, Running apps and Keybinds widgets hide
-(and the bar editor doesn't offer them); Alt+Tab and the `windowswitcher`
-/ `keybinds` IPC calls show a "Not available" notification; the launcher
-starts a new window instead of focusing an open one; the Keybinds and
-Windows & gaps pages and Autostart's i3 `exec` lines are off. The contract and how
+restarts). Workspaces, Running apps, Window title and the window switcher
+support i3 and BSPWM. BSPWM reads titles through X11 using python-xlib.
+Keybinds, Windows & gaps, and Autostart's i3 `exec` lines are specific to i3.
+The contract and how
 to add a backend: [`services/wm/README.md`](services/wm/README.md).
 
 ## Install
@@ -158,13 +158,10 @@ package availability and separate approvals for optional steps.
 
 - **Quickshell ≥ 0.3** (with X11 support), Python 3
 - **i3 ≥ 4.20**: the default and recommended window manager, but optional.
-  Without i3 the shell uses its `none` backend (`wm.backend`): monitors from
-  `xrandr`, log out through `loginctl` (systemd-logind), screenshot window
-  snapping through EWMH (python3-xlib); the Workspaces and Running apps
-  widgets, Alt+Tab, the launcher's focus-existing-window, the Keybinds editor,
-  Windows & gaps, the keybind cheat sheet and i3 autostart lines are
-  unavailable (see the window-manager paragraph near the top, or *Window
-  managers* in `AGENTS.md`). Package `i3`
+  BSPWM is supported for desktops and window switching. With other
+  window managers the `none` backend uses `xrandr` for outputs and
+  `loginctl` for logout. Screenshot window snapping outside i3 uses
+  EWMH through python-xlib. Package `i3`
   (Debian, Fedora) / `i3-wm` (Arch); the tables below include it
 - **NetworkManager** (Wi-Fi, connections) and **PipeWire** (volume, OSD,
   visualiser), **BlueZ** for Bluetooth

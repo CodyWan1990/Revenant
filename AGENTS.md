@@ -293,26 +293,26 @@ Settings → Themes & wallpapers → Colours; the theme builder there writes the
 
 ## Window managers
 
-`Services.Wm` picks a backend: `i3`, or `none` (no supported WM: empty
+`Services.Wm` picks a backend: `i3`, `bspwm` (workspaces, windows, and focus), or `none` (empty
 workspace/window lists, monitors from `xrandr`, log out via `loginctl`).
-The `wm.backend` key in `settings.json` sets it: `"auto"` (default: i3 if it
-answers), `"i3"` or `"none"`; it applies live. `auto` takes i3 when `I3SOCK`
-is set, else asks `i3 --get-socketpath`, retrying after 1 s, 3 s and 10 s,
-then gives up: if i3 appears later, `auto` stays `none` until the setting
-changes or the shell restarts.
+The `wm.backend` key in `settings.json` sets it to `"auto"` (default),
+`"i3"`, `"bspwm"` or `"none"` and applies live. Auto uses `I3SOCK` or
+`BSPWM_SOCKET` when inherited. Otherwise it probes for the running WM and
+retries after 1 s, 3 s and 10 s.
 
-Without i3 (the `none` backend):
+On BSPWM, Workspaces and Running apps use desktop and window state from
+`bspc`, and window titles come from X11 through python-xlib.
 
-- the Workspaces, Running apps and Keybinds bar widgets hide (also when
-  already on the bar), and the bar editor doesn't offer them;
-- Alt+Tab / IPC `windowswitcher` and IPC `keybinds` send a "Not available"
-  notification instead of opening;
-- the launcher's "focus the existing window" launches a new one instead;
+With the `none` backend, the Workspaces and Running apps widgets hide,
+`windowswitcher` reports that it is unavailable, and the launcher opens new
+windows. Outside i3:
+
+- the Keybinds widget and IPC are unavailable;
 - Settings → Keybinds and Windows & gaps are hidden, and Autostart's i3
   `exec` lines are off;
 - screenshot window snapping uses EWMH (`scripts/screenshot/ewmh-windows.py`,
   python3-xlib);
-- log out is `loginctl terminate-session` (this session only).
+- log out uses `bspc quit` on BSPWM or `loginctl terminate-session` on `none`.
 
 Adding a backend: the shell's `services/wm/README.md`.
 

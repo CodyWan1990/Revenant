@@ -303,7 +303,7 @@ QtObject {
     property bool screenshotAskName: false
 
     /// Window-manager backend (services/Wm.qml): "auto" (detect the running
-    /// WM) or a backend id (a key of Wm.backends: "i3", "none"); anything
+    /// WM) or a backend id (a key of Wm.backends: "i3", "bspwm", "none"); anything
     /// else counts as "auto".
     property string wmBackend: "auto"
 

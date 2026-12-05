@@ -51,6 +51,10 @@ ShellRoot {
         target: Services.Wm.none
         function onActiveChanged() { if (!Services.Settings.ready) root.activeBeforeSettings = true; }
     }
+    Connections {
+        target: Services.Wm.bspwm
+        function onActiveChanged() { if (!Services.Settings.ready) root.activeBeforeSettings = true; }
+    }
 
     /// sh -c `script` (in $HOME); its stdout lands in `shOut`.
     property string shOut: ""
@@ -159,11 +163,11 @@ ShellRoot {
             case 7:
                 // A real probe still running (headless, auto's i3 probe fails
                 // and retries) would spend retries of the fake one below.
-                if (W.internal.i3Probe.busy) return;
+                if (W.internal.wmProbe.busy) return;
                 check(W.backend === W.internal.detect(W.internal.signals), "\"auto\" follows detection");
-                Services.Settings.wmBackend = "bspwm";
+                Services.Settings.wmBackend = "bogus";
                 check(W.backend === W.internal.detect(W.internal.signals) && W.impl === W.backends[W.backend],
-                      "an unknown wm.backend (bspwm) is treated as auto: " + W.backend);
+                      "an unknown wm.backend is treated as auto: " + W.backend);
                 console.warn("— i3 probe retries (I3SOCK unset)");
                 check(JSON.stringify(W.internal.probeDelays) === "[1000,3000,10000]", "the probe retries after 1 s, 3 s and 10 s");
                 // Off, then back to auto, so the fake probe starts a fresh
@@ -213,7 +217,7 @@ ShellRoot {
                        "no backend is chosen or active until Settings has loaded");
 
             console.warn("— contract");
-            check(["i3", "none", ""].includes(W.backend), "backend is a known id (or \"\" before Settings)");
+            check(["i3", "bspwm", "none", ""].includes(W.backend), "backend is a known id (or \"\" before Settings)");
             check(sameKeys(W.i3.features) && allFeatures(W.i3.features, true), "i3 backend: every feature, all on");
             check(sameKeys(none.features) && allFeatures(none.features, false), "none backend: every feature, all off");
             check(sameKeys(W.features), "Wm.features carries exactly the contract keys");
@@ -222,12 +226,14 @@ ShellRoot {
             check(none.focusedScreen === (Quickshell.screens[0] ?? null), "none backend: focusedScreen falls back to a screen");
 
             console.warn("— forwarding");
-            check(Object.keys(W.backends).sort().join(",") === "i3,none"
-                  && W.backends.i3 === W.i3 && W.backends.none === W.none, "backends maps each id to its instance");
+            check(Object.keys(W.backends).sort().join(",") === "bspwm,i3,none"
+                  && W.backends.i3 === W.i3 && W.backends.bspwm === W.bspwm && W.backends.none === W.none,
+                  "backends maps each id to its instance");
             check(W.impl === (W.backends[W.backend] ?? W.none), "impl is the selected backend");
             check(W.i3.keybindScript === "i3/keybinds.py" && none.keybindScript === ""
                   && W.keybindScript === W.impl.keybindScript, "keybindScript: i3's lister, none has none, Wm forwards it");
-            check(W.i3.active === (W.backend === "i3") && W.none.active === (W.backend === "none"),
+            check(W.i3.active === (W.backend === "i3") && W.none.active === (W.backend === "none")
+                  && W.bspwm.active === (W.backend === "bspwm"),
                   "only the selected backend is active");
             check(Services.I3.workspaces === W.workspaces, "deprecated Services.I3 forwards to Wm");
 
@@ -239,6 +245,7 @@ ShellRoot {
             console.warn("— selection");
             const R = W.internal.resolve;
             check(R("auto", { i3: true }) === "i3", "auto with an i3 signal -> i3");
+            check(R("auto", { bspwm: true }) === "bspwm", "auto with a BSPWM signal -> bspwm");
             check(R("auto", { i3: false }) === "none", "auto without one -> none");
             check(R("i3", { i3: false }) === "i3" && R("none", { i3: true }) === "none", "an explicit backend wins over detection");
             check(R("bogus", { i3: true }) === "i3" && R("", { i3: false }) === "none"
