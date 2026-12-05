@@ -45,11 +45,11 @@ def owned_dir(name, parent, mask=0o022):
         raise
 
 
-def owned_file(name, parent):
+def owned_file(name, parent, mask=0o022):
     with opened(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, parent) as fd:
         info = os.fstat(fd)
         if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid()
-                or info.st_mode & 0o022 or mount(fd) != mount(parent)):
+                or info.st_mode & mask or mount(fd) != mount(parent)):
             raise ValueError(f'Refusing linked, foreign or mounted file: {name}')
         with os.fdopen(os.dup(fd), 'rb') as stream:
             data = stream.read(LIMIT + 1)

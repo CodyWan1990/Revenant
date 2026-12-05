@@ -40,6 +40,46 @@ class ThemeTemplatesTest(unittest.TestCase):
         )
         return json.loads(result.stdout)
 
+    def test_kitty_switch_reuses_the_linked_config_and_preserves_other_includes(self):
+        config = self.home / 'custom kitty'
+        self.env['KITTY_CONFIG_DIRECTORY'] = str(config)
+        config.mkdir()
+        self.assertIn('message', self.worker('disconnect-kitty')['templates']['kitty'])
+        self.assertFalse((config / 'kitty.conf').exists())
+        target = self.home / 'dotfiles/kitty.conf'
+        target.parent.mkdir()
+        original = b'# keep me\r\ninclude my-colors.conf\r\nfont_size 12'
+        target.write_bytes(original)
+        target.chmod(0o664)
+        link = config / 'kitty.conf'
+        link.symlink_to(target)
+        include = b'include ' + os.fsencode(self.generated / 'kitty/revenant.conf')
+        args = ('["kitty"]', json.dumps(PALETTE), '[]')
+        reply = self.worker('setup', *args)['templates']['kitty']
+        self.assertIn('message', reply, reply)
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(target.read_bytes(), original + b'\r\n' + include)
+        self.assertEqual(target.stat().st_mode & 0o777, 0o664)
+        backup, = target.parent.glob('kitty.conf.before-revenant-*')
+        self.assertEqual(backup.read_bytes(), original)
+        inode = target.stat().st_ino
+        self.assertIn('message', self.worker('setup', *args)['templates']['kitty'])
+        self.assertEqual(target.stat().st_ino, inode)
+        self.assertIn('message', self.worker('disconnect-kitty')['templates']['kitty'])
+        self.assertEqual(target.read_bytes(), original)
+        self.assertTrue((self.generated / 'kitty/revenant.conf').is_file())
+        # Existing manual includes use the same palette and follow the switch.
+        custom = config / 'custom.conf'
+        custom.write_bytes(b'background #233448\n')
+        palette_file = self.generated / 'kitty/revenant.conf'
+        palette_file.unlink()
+        palette_file.symlink_to(custom)
+        target.write_bytes(b'include $XDG_CONFIG_HOME/' + REPO.name.encode()
+                           + b'/integrations/kitty/revenant.conf\ninclude custom.conf\n')
+        self.assertIn('message', self.worker('disconnect-kitty')['templates']['kitty'])
+        self.assertEqual(target.read_bytes(), b'include custom.conf\n')
+        self.assertEqual(custom.read_bytes(), b'background #233448\n')
+
     def test_qt_setup_preserves_other_settings_and_is_safe_to_repeat(self):
         tools = self.home / 'bin'
         tools.mkdir()

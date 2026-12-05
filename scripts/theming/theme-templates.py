@@ -211,7 +211,7 @@ def selinux_label(name, folder, prior):
         return os.getxattr(fd, 'security.selinux') if attributes else None
 
 
-def replace_file(destination, folder, prior, data, *, selinux_label=None):
+def replace_file(destination, folder, prior, data, *, selinux_label=None, mask=0o022):
     leaf = destination.name
     stage = '.revenant-theme-' + uuid.uuid4().hex
     fd = os.open(stage, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=folder)
@@ -231,18 +231,18 @@ def replace_file(destination, folder, prior, data, *, selinux_label=None):
         if prior is None:
             rename(stage, leaf, folder, 1)  # No replace.
         else:
-            if owned_file(leaf, folder) != prior:
+            if owned_file(leaf, folder, mask) != prior:
                 raise ValueError(f'Managed theme changed while publishing: {destination}')
             rename(stage, leaf, folder, 2)  # Exchange keeps a concurrent replacement recoverable.
             keep_stage = True
             try:
-                old_stamp, old_data = owned_file(stage, folder)
+                old_stamp, old_data = owned_file(stage, folder, mask)
                 replaced_expected = (old_stamp[:-1], old_data) == (prior[0][:-1], prior[1])
             except (OSError, ValueError):
                 replaced_expected = False
             if not replaced_expected:
                 try:
-                    stamp, current = owned_file(leaf, folder)
+                    stamp, current = owned_file(leaf, folder, mask)
                     if stamp[:2] == staged_id and current == data:
                         rename(stage, leaf, folder, 2)
                         keep_stage = False
@@ -444,29 +444,76 @@ def setup_folder(base, parts, *, create=False):
         yield base / Path(*parts), folder
 
 
-def edit_app_config(base, relative, update, *, write=True):
+def edit_app_config(base, relative, update, *, write=True, create=True, mask=0o022):
     try:
-        with setup_folder(base, relative.parts[:-1], create=write) as (directory, folder):
+        with setup_folder(base, relative.parts[:-1], create=write and create) as (directory, folder):
             path = directory / relative.name
             try:
-                prior = owned_file(path.name, folder)
+                prior = owned_file(path.name, folder, mask)
             except FileNotFoundError:
                 prior = None
             original = prior[1] if prior else b''
             contents = update(original)
             if not write:
                 return prior is not None and original == contents
-            if prior and original == contents:
+            if original == contents:
                 return
             label = selinux_label(path.name, folder, prior) if prior else None
             if prior:
                 backup = path.with_name(f'{path.name}.before-revenant-{uuid.uuid4().hex[:12]}')
                 replace_file(backup, folder, None, original, selinux_label=label)
-            replace_file(path, folder, prior, contents, selinux_label=label)
+            replace_file(path, folder, prior, contents, selinux_label=label, mask=mask)
     except FileNotFoundError:
-        if write:
+        if write and create:
             raise
         return False
+
+
+def kitty_config(logical, enabled):
+    if directory := os.environ.get('KITTY_CONFIG_DIRECTORY'):
+        config = Path(directory).expanduser() / 'kitty.conf'
+    else:
+        config = logical.parent / 'kitty/kitty.conf'
+        fallback = Path.home() / '.config/kitty/kitty.conf'
+        if not os.path.lexists(config) and os.path.lexists(fallback):
+            config = fallback
+    if not config.is_absolute():
+        raise ValueError('Kitty theme setup needs an absolute configuration directory.')
+    palette = logical / 'integrations/kitty/revenant.conf'
+    palette_target = palette.parent.resolve() / palette.name
+    target = config.resolve(strict=os.path.lexists(config))
+    if not (target.is_relative_to(Path.home().resolve()) or target.parent == config.parent.resolve()):
+        raise ValueError('Kitty theme setup needs a user config linked within your home.')
+
+    def update(original):
+        if b'\0' in original:
+            raise ValueError('The Kitty configuration is not a text file.')
+        lines = original.splitlines(keepends=True)
+        kept = []
+        for index, line in enumerate(lines):
+            option = line.strip().split(None, 1)
+            continued = index + 1 < len(lines) and lines[index + 1].lstrip().startswith(b'\\')
+            if len(option) == 2 and option[0] == b'include' and not continued:
+                include = config.parent / Path(os.path.expanduser(os.path.expandvars(os.fsdecode(option[1]))))
+                if include.parent.resolve() / include.name == palette_target:
+                    continue
+            kept.append(line)
+        contents = b''.join(kept)
+        if not enabled:
+            if kept and kept[-1] != lines[-1] and not original.endswith(b'\n'):
+                return contents.removesuffix(b'\r\n') if contents.endswith(b'\r\n') else contents.removesuffix(b'\n')
+            return contents
+        if len(kept) == len(lines) - 1 and kept == lines[:-1]:
+            return original
+        newline = b'\r\n' if b'\r\n' in original else b'\n'
+        directive = b'include ' + os.fsencode(palette)
+        if contents and not contents.endswith(b'\n'):
+            return contents + newline + directive
+        return contents + directive + newline
+
+    # Stow and Git checkouts can have group-writable files under a user-owned directory.
+    edit_app_config(target.parent, Path(target.name), update, create=enabled, mask=0o002)
+    return {'message': 'Kitty palette include added.' if enabled else 'Kitty palette include removed.'}
 
 
 def theme_link(base, relative, target, *, write=True):
@@ -705,8 +752,8 @@ def apply(logical, ids, raw_palette, disabled, *, setup=False, i3=False):
     if not all(isinstance(values, list) and all(isinstance(item, str) for item in values)
                for values in (ids, disabled)):
         raise ValueError('Theme templates and disabled hooks must be lists of names.')
-    if setup and (len(ids) != 1 or ids[0] not in ('qt', 'gtk')):
-        raise ValueError('Choose Qt or GTK for one-time setup.')
+    if setup and (len(ids) != 1 or ids[0] not in ('kitty', 'qt', 'gtk')):
+        raise ValueError('Choose Kitty, Qt or GTK for app theme setup.')
     palette = {role: raw_palette[role].lower() for role in ROLES}
     logical.mkdir(parents=True, exist_ok=True)
     with opened(root.parent, DIR) as parent, ExitStack() as stack:
@@ -729,6 +776,9 @@ def apply(logical, ids, raw_palette, disabled, *, setup=False, i3=False):
                     if not re.fullmatch(r'[\w./ +@-]+', str(logical)) or any(p != p.strip() for p in logical.parts):
                         raise ValueError('The Settings path cannot be used in a literal Kitty include.')
                     put('kitty/revenant.conf', kitty_palette(palette))
+                    if setup:
+                        results[app] = kitty_config(logical, True)
+                        continue
                     message = 'Kitty palette ready.'
                 elif app == 'qt':
                     message = 'Qt palette ready.'
@@ -763,6 +813,9 @@ if __name__ == '__main__':
         op, config, *args = sys.argv[1:]
         if op == 'status' and not args:
             results = setup_status(Path(config))
+        elif op == 'disconnect-kitty' and not args:
+            template_root(Path(config))
+            results = {'kitty': kitty_config(Path(config), False)}
         elif op in ('apply', 'setup'):
             selected, colours, off, *options = args
             results = apply(Path(config), json.loads(selected), json.loads(colours), json.loads(off),

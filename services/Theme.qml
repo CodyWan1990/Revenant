@@ -148,10 +148,15 @@ QtObject {
         internal.queueTemplates(internal.capturePalette(root.pathFor(root.activeSlug)));
     }
 
-    function setupTemplate(id) {
-        if ((id !== "qt" && id !== "gtk") || root.templatesRunning || root.loading || !Services.Settings.ready)
+    function setupTemplate(id, enabled = true) {
+        if (root.templatesRunning || !Services.Settings.ready || (enabled && root.loading)
+                || (id !== "kitty" && (!enabled || (id !== "qt" && id !== "gtk"))))
             return;
         internal.setupId = id;
+        if (!enabled) {
+            internal.templateWorker.run("disconnect-kitty", [Services.Paths.configDir]);
+            return;
+        }
         internal.setupSlug = root.activeSlug;
         const args = [Services.Paths.configDir, JSON.stringify([id]),
             internal.capturePalette(root.pathFor(internal.setupSlug)), JSON.stringify(Services.Settings.themeHooksDisabled)];
@@ -333,7 +338,7 @@ QtObject {
             script: "theming/theme-templates.py"
             onRunningChanged: if (!running) Qt.callLater(internal.pumpTemplates)
             onSucceeded: (result, operation) => {
-                if (operation !== "setup") {
+                if (operation === "apply") {
                     internal.templateResults = result.templates;
                     return;
                 }
@@ -342,13 +347,20 @@ QtObject {
                 internal.setupId = "";
                 if (!status.error) {
                     const enabled = Services.Settings.themeTemplates;
-                    if (!enabled.includes(id)) Services.Settings.themeTemplates = enabled.concat(id);
-                    if (internal.setupSlug !== root.activeSlug) root.reapplyTemplates();
+                    if (operation === "disconnect-kitty") {
+                        Services.Settings.themeTemplates = enabled.filter(value => value !== id);
+                        const results = Object.assign({}, internal.templateResults);
+                        delete results[id];
+                        internal.templateResults = results;
+                    } else {
+                        if (!enabled.includes(id)) Services.Settings.themeTemplates = enabled.concat(id);
+                        if (internal.setupSlug !== root.activeSlug) root.reapplyTemplates();
+                    }
                 }
                 root.templateSetupFinished(id, status);
             }
             onFailed: (message, operation) => {
-                if (operation === "setup") {
+                if (operation !== "apply") {
                     const id = internal.setupId;
                     internal.setupId = "";
                     root.templateSetupFinished(id, { error: message });

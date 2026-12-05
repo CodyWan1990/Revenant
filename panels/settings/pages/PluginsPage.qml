@@ -71,7 +71,7 @@ SettingsUi.SettingsPage {
 
         Repeater {
             model: [
-                { id: "kitty", name: "Kitty Theme", description: "Add this include to the Kitty config you use.",
+                { id: "kitty", name: "Kitty Theme", description: "Add the current palette to kitty.conf. Turn off to remove it.",
                   setup: "include " + Services.Paths.configDir + "/integrations/kitty/revenant.conf" },
                 { id: "qt", name: "Qt Theme", description: "Use the Revenant palette with Fusion in qt5ct and qt6ct.",
                   setup: Services.Paths.configDir + "/integrations/qt/palette.conf" },
@@ -98,8 +98,13 @@ SettingsUi.SettingsPage {
                     label: modelData.name
                     description: modelData.description
                     enabled: Services.Settings.ready && Services.Theme.templateSetupId !== modelData.id
+                        && (modelData.id !== "kitty" || (!Services.Theme.templatesRunning && (checked || !Services.Theme.loading)))
                     checked: Services.Settings.themeTemplates.includes(modelData.id)
                     onToggled: value => {
+                        if (modelData.id === "kitty") {
+                            Services.Theme.setupTemplate(modelData.id, value);
+                            return;
+                        }
                         const ids = Services.Settings.themeTemplates;
                         Services.Settings.themeTemplates = value ? ids.concat(modelData.id)
                             : ids.filter(id => id !== modelData.id);

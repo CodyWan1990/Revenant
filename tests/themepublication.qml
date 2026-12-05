@@ -56,6 +56,8 @@ ShellRoot {
             const theme = Services.Theme;
             const config = Services.Paths.configDir;
             const base = config + "/integrations/";
+            const kittyConfig = Services.Paths.home + "/.config/kitty/kitty.conf";
+            const customKitty = "font_size 12\ninclude local.conf\n";
             const disk = JSON.parse(root.read(Quickshell.env("HOME") + "/dotfiles/settings.json") || "{}");
             const page = win.loadedPage;
             if (!page || !settings.ready || theme.loading || !theme.slugs.includes("nord")) return;
@@ -69,9 +71,10 @@ ShellRoot {
                 root.check(settings.themeTemplates.join() === "qt,kde" && !kitty.checked,
                            "legacy opt-ins migrate and other templates default off");
                 root.check(!root.read(base + "qt/palette.conf"), "startup does not publish templates");
-                Services.Colors.previewSlug = "dracula";
+                root.check(root.read(kittyConfig) === customKitty, "startup preserves kitty.conf");
+                Services.Colors.previewSlug = "nord";
                 root.find(page, "kdeThemeToggle").toggled(false);
-                kitty.toggled(true);
+                kitty.keyActivate();
                 root.find(page, "gtkThemeToggle").toggled(true);
                 root.find(page, "i3ThemeToggle").toggled(true);
                 settings.i3SettingsEnabled = false;
@@ -79,10 +82,13 @@ ShellRoot {
                 root.step++;
                 break;
             case 1:
-                if (disk.bar?.height !== 34) return;
-                root.check(disk.theme?.templates?.join() === "qt,kitty,gtk,i3" && disk.plugins?.i3Settings?.enabled === false,
+                if (disk.bar?.height !== 34 || !disk.theme?.templates?.includes("kitty")) return;
+                root.check(disk.theme?.templates?.join() === "qt,gtk,i3,kitty" && disk.plugins?.i3Settings?.enabled === false,
                            "the linked Settings file saves template opt-outs, i3 editor preference and bar height");
-                root.check(!root.read(base + "kitty/revenant.conf"), "toggles and preview do not publish");
+                root.check(!root.read(base + "qt/palette.conf"), "other toggles and preview do not publish");
+                root.check(root.read(kittyConfig) === customKitty + "include " + base + "kitty/revenant.conf\n"
+                           && root.read(base + "kitty/revenant.conf").includes("background #282a36"),
+                           "enabling Kitty appends its include and publishes the default Dracula palette");
                 theme.reapplyExternals();
                 root.step++;
                 break;
@@ -109,11 +115,12 @@ ShellRoot {
                            "committing Nord publishes the opted-in Kitty and Qt palettes");
                 root.check(root.read(base + "i3/colors.config").includes("client.background #2e3440"),
                            "i3 publishes from a fresh setup with its editors disabled");
-                kitty.toggled(false);
+                kitty.keyActivate();
                 root.step++;
                 break;
             case 5:
                 if (disk.theme?.templates?.join() !== "qt,gtk,i3") return;
+                root.check(root.read(kittyConfig) === customKitty, "disabling Kitty removes only the Revenant include");
                 theme.apply("gruvbox");
                 root.step++;
                 break;

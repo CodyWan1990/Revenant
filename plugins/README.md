@@ -24,12 +24,16 @@ its normal reload controls. GTK3 can reload through `xsettingsd`.
 
 ## Use Kitty theme
 
-Enable **Kitty Theme** and apply a theme. Copy the include line shown in
-Plugins into the Kitty config your instance uses, after any base colour
-includes. At the default settings path it points to
-`~/.config/revenant/integrations/kitty/revenant.conf`. Reload Kitty’s config or
-reopen it. Kitty’s native watcher can pick up later updates on compatible
-versions.
+Turn on **Kitty Theme** to publish the current palette and append its
+include to your Kitty configuration after your existing settings. Turning
+it off removes that palette include. The previous configuration is backed up
+beside `kitty.conf` when it changes, and the generated palette remains available.
+
+Setup uses your per-user Kitty configuration path, including
+`KITTY_CONFIG_DIRECTORY` when set in the shell’s environment. For Kitty
+launched with a separate `--config` file, use the include shown in Plugins
+in that file. Use Kitty’s config reload shortcut if the change does not apply
+immediately.
 
 ## Use Qt theme
 

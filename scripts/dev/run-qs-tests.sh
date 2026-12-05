@@ -97,12 +97,13 @@ run_one() {
             chmod 755 "$hook_dir/"*.sh ;;
         themepublication)
             cp -a "$root/themes" "$box/cfg/"
-            mkdir -p "$box/home/.config/cfg" "$box/home/dotfiles" "$box/bin"
+            mkdir -p "$box/home/.config/"{cfg,kitty} "$box/home/dotfiles" "$box/bin"
             printf '%s\n' '{"plugins":{"kdeTheme":true,"qtTheme":true}}' > "$box/home/dotfiles/settings.json"
             ln -s "$box/home/dotfiles/settings.json" "$box/home/.config/cfg/settings.json"
+            printf '%s\n' 'font_size 12' 'include local.conf' > "$box/home/.config/kitty/kitty.conf"
             printf '#!/bin/sh\nexit 1\n' > "$box/bin/qt5ct"
             chmod 755 "$box/bin/qt5ct"
-            fixture_env+=(DISPLAY= XDG_DATA_HOME="$box/home/.local/share"
+            fixture_env+=(DISPLAY= KITTY_CONFIG_DIRECTORY="$box/home/.config/kitty" XDG_DATA_HOME="$box/home/.local/share"
                           QT_QPA_PLATFORMTHEME=qt5ct PATH="$box/bin:$root/tests/bin:$PATH") ;;
     esac
     if [[ $name == plugins ]]; then

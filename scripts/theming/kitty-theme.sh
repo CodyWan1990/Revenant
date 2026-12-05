@@ -1,3 +1,3 @@
 #!/bin/sh
-printf '%s\n' 'Use Settings → Shell → Plugins → Kitty Theme, then Apply a theme and add the displayed include.' >&2
+printf '%s\n' 'Toggle Kitty Theme in Settings → Shell → Plugins to add or remove the palette include.' >&2
 exit 1
