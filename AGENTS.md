@@ -302,14 +302,20 @@ retries after 1 s, 3 s and 10 s.
 
 On BSPWM, Workspaces and Running apps use desktop and window state from
 `bspc`, and window titles come from X11 through python-xlib.
+**Settings → Window manager → Workspaces** (`settingsPage bspwm_workspaces`)
+moves existing workspaces between monitors and saves their placement.
+**Settings → Window manager → Windows & gaps** (`settingsPage bspwm_options`)
+applies global BSPWM options and remembers the changes for future sessions.
+**Settings → Shell → Plugins → BSPWM Theme** enables themed borders and split
+preselection feedback. See [the plugin guide](plugins/README.md#use-bspwm-theme).
 
 With the `none` backend, the Workspaces and Running apps widgets hide,
 `windowswitcher` reports that it is unavailable, and the launcher opens new
 windows. Outside i3:
 
 - the Keybinds widget and IPC are unavailable;
-- Settings → Keybinds and Windows & gaps are hidden, and Autostart's i3
-  `exec` lines are off;
+- Settings → Keybinds and the i3 Windows & gaps page are hidden, and
+  Autostart's i3 `exec` lines are off;
 - screenshot window snapping uses EWMH (`scripts/screenshot/ewmh-windows.py`,
   python3-xlib);
 - log out uses `bspc quit` on BSPWM or `loginctl terminate-session` on `none`.

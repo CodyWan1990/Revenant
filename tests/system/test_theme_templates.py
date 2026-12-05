@@ -216,6 +216,27 @@ class ThemeTemplatesTest(unittest.TestCase):
         self.assertIn("message", self.apply("i3", disabled=("i3",))["templates"]["i3"])
         self.assertIn("client.focused #123456", path.read_text())
 
+    def test_bspwm_palette_is_managed_and_live_only_in_bspwm(self):
+        binaries = self.home / 'bin'
+        binaries.mkdir()
+        tool = binaries / 'bspc'
+        tool.write_text('#!/bin/sh\ncase $# in\n2) printf "#000000\\n" ;;\n3) printf "%s %s\\n" "$2" "$3" >> "$HOME/bspwm.log" ;;\nesac\n')
+        tool.chmod(0o700)
+        self.env['PATH'] = str(binaries) + ':' + self.env['PATH']
+        log = self.home / 'bspwm.log'
+        palette = self.generated / 'bspwm/colors.conf'
+        self.assertIn('message', self.apply('bspwm')['templates']['bspwm'])
+        self.assertFalse(log.exists())
+        self.assertIn('focused_border_color #123456', palette.read_text())
+
+        self.env['REVENANT_WM_BACKEND'] = 'bspwm'
+        self.assertIn('message', self.apply('bspwm')['templates']['bspwm'])
+        self.assertIn('focused_border_color #123456', log.read_text())
+        old_log = log.read_text()
+        palette.write_text(palette.read_text() + '# local edit\n')
+        self.assertIn('foreign or edited', self.apply('bspwm')['templates']['bspwm']['error'])
+        self.assertEqual(log.read_text(), old_log)
+
     def test_adopts_unchanged_palette_with_legacy_kitty_seal(self):
         self.apply("kitty")
         path = self.generated / "kitty/revenant.conf"

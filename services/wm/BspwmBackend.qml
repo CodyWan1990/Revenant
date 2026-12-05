@@ -26,6 +26,40 @@ WmBackend {
             ?? Quickshell.screens[0] ?? null;
     }
 
+    readonly property bool optionsBusy: internal.optionsTool.running
+    readonly property var monitorNames: internal.monitorNames
+    signal optionsLoaded(var values)
+    signal optionsApplied(var values, string warning)
+    signal optionsFailed(string message)
+    signal placementFinished(var applied, string message, bool failed)
+    signal workspaceAdded(string name, string error)
+    signal workspaceEdited(var result, string error)
+
+    function loadOptions() {
+        return ready && !internal.restorePending
+            && internal.optionsTool.run("list", [Services.Paths.configDir]);
+    }
+
+    function applyOptions(changes) {
+        return ready && !internal.restorePending
+            && internal.optionsTool.run("apply", [Services.Paths.configDir, JSON.stringify(changes)]);
+    }
+
+    function placeWorkspaces(changes) {
+        return ready && !internal.restorePending
+            && internal.optionsTool.run("place", [Services.Paths.configDir, JSON.stringify(changes)]);
+    }
+
+    function addWorkspace(name, output) {
+        return ready && !internal.restorePending && internal.optionsTool.run("add", [Services.Paths.configDir,
+            JSON.stringify({ workspace: name, output })]);
+    }
+
+    function editWorkspace(workspace, name) {
+        return ready && !internal.restorePending && internal.optionsTool.run("edit", [Services.Paths.configDir,
+            JSON.stringify({ id: workspace.id, workspace: workspace.name, name })]);
+    }
+
     function focusWorkspace(idx) {
         const workspace = workspaces.find(w => w.idx === idx);
         if (active && workspace)
@@ -48,10 +82,13 @@ WmBackend {
         internal.snapshot.queue = [];
         internal.snapshot.running = false;
         internal.haveState = false;
+        internal.reportReceived = false;
+        internal.restorePending = false;
         internal.focusedDesktop = null;
         internal.focusedNode = null;
         internal.clients = [];
         internal.titles = {};
+        internal.monitorNames = [];
         workspaces = [];
         primaryOutput = "";
     }
@@ -59,11 +96,73 @@ WmBackend {
     readonly property QtObject internal: QtObject {
         id: internal
         property bool haveState: false
+        property bool reportReceived: false
+        property bool restorePending: false
         property var focusedDesktop: null
         property var focusedNode: null
         property var clients: []
         property var titles: ({})
+        property var monitorNames: []
         property int delay: 1000
+
+        function restoreOptions() {
+            if (!root.ready || !restorePending || optionsTool.running) return;
+            restorePending = false;
+            const options = Services.Settings.bspwmOptions;
+            const themed = Services.Settings.themeTemplates.includes("bspwm");
+            const placement = Services.Settings.bspwmWorkspacePlacement;
+            const removed = Services.Settings.bspwmRemovedWorkspaces;
+            if (!themed && !Object.keys(options ?? {}).length && !placement?.length && !removed?.length) return;
+            optionsTool.run("restore", [Services.Paths.configDir, JSON.stringify(options ?? {}),
+                themed ? "theme" : "", JSON.stringify(placement ?? []), JSON.stringify(removed ?? [])]);
+        }
+
+        function saveWorkspaceEdit(result) {
+            const settings = Services.Settings;
+            const saved = settings.bspwmWorkspacePlacement;
+            const prior = result.lastWithName ? saved.find(row => row.workspace === result.workspace) : undefined;
+            const changed = saved.filter(row => row !== prior);
+            if (result.lastWithName && !prior?.created)
+                settings.bspwmRemovedWorkspaces = [...new Set(settings.bspwmRemovedWorkspaces.concat(result.workspace))];
+            if (result.name !== null) {
+                const origin = prior?.renamedFrom ?? (result.lastWithName && !prior?.created ? result.workspace : "");
+                changed.push(Object.assign({ workspace: result.name, output: result.output, created: true },
+                    origin && origin !== result.name ? { renamedFrom: origin } : {}));
+            }
+            settings.bspwmWorkspacePlacement = changed;
+        }
+
+        property Lib.JsonScript optionsTool: Lib.JsonScript {
+            script: "bspwm/bspwm_config.py"
+            fallbackError: "Could not read or apply BSPWM settings."
+            onRunningChanged: if (!running) Qt.callLater(internal.restoreOptions)
+            onSucceeded: (result, operation) => {
+                if (operation === "list") root.optionsLoaded(result.values);
+                else if (operation === "apply") {
+                    Services.Settings.bspwmOptions = Object.assign({}, Services.Settings.bspwmOptions, result.applied);
+                    root.optionsApplied(result.values, result.warning);
+                } else if (operation === "place" || operation === "add") {
+                    const saved = Services.Settings.bspwmWorkspacePlacement ?? [];
+                    const applied = result.applied.map(row => Object.assign({}, saved.find(prior => prior.workspace === row.workspace), row));
+                    if (applied.length) Services.Settings.bspwmWorkspacePlacement = saved.filter(
+                        row => !applied.some(edit => edit.workspace === row.workspace)).concat(applied);
+                    internal.debounce.start();
+                    if (operation === "add") root.workspaceAdded(applied[0].workspace, "");
+                    else root.placementFinished(applied, result.warning, !!result.warning);
+                } else if (operation === "edit") {
+                    internal.saveWorkspaceEdit(result);
+                    internal.debounce.start();
+                    root.workspaceEdited(result, "");
+                } else if (result.warning) console.warn("BSPWM settings:", result.warning);
+            }
+            onFailed: (message, operation) => {
+                if (operation === "restore") console.warn("BSPWM settings:", message);
+                else if (operation === "place") root.placementFinished([], message, true);
+                else if (operation === "add") root.workspaceAdded("", message);
+                else if (operation === "edit") root.workspaceEdited(null, message);
+                else root.optionsFailed(message);
+            }
+        }
 
         function collect(node, workspaceId, flags, byId) {
             if (!node) return;
@@ -93,10 +192,11 @@ WmBackend {
                     }
                     const flags = { occupied: false, urgent: false };
                     collect(ws.root, ws.id, flags, byId);
-                    const number = ws.name.match(/^(\d+)(?:$|:)/);
-                    const idx = number ? Number(number[1]) : null;
+                    const number = Number(ws.name.match(/^(\d+)(?:$|:)/)?.[1]);
+                    const idx = Number.isSafeInteger(number) ? number : null;
                     workspaces.push({
-                        id: ws.id, idx: Number.isSafeInteger(idx) ? idx : null, name: ws.name, output: monitor.name,
+                        id: ws.id, idx: idx, name: ws.name, output: monitor.name,
+                        indexLabel: idx ?? ws.name,
                         isActive: visible, isFocused: focused, isOccupied: flags.occupied,
                         isUrgent: flags.urgent, activeWindowId: null
                     });
@@ -116,6 +216,8 @@ WmBackend {
             }
             if (JSON.stringify(workspaces) !== JSON.stringify(root.workspaces))
                 root.workspaces = workspaces;
+            const outputs = state.monitors.map(monitor => monitor.name);
+            if (JSON.stringify(outputs) !== JSON.stringify(monitorNames)) monitorNames = outputs;
             root.primaryOutput = state.monitors.find(m => m.id === state.primaryMonitorId)?.name ?? "";
             if (!byId.has(node)) node = null;
             const ordered = [];
@@ -134,7 +236,9 @@ WmBackend {
             const moved = haveState && (focusedDesktop !== desktop || focusedNode !== node);
             focusedDesktop = desktop;
             focusedNode = node;
+            if (!haveState) restorePending = true;
             haveState = true;
+            restoreOptions();
             if (moved) root.focusMoved();
         }
 
@@ -145,8 +249,14 @@ WmBackend {
             stdout: SplitParser {
                 onRead: line => {
                     if (!root.active) return;
-                    try { internal.titles = JSON.parse(line); }
-                    catch (error) { console.warn("BSPWM: invalid window titles:", error); }
+                    try {
+                        const update = JSON.parse(line);
+                        if (update.wmRestarted) {
+                            // BSPWM keeps its report stream open across an in-place restart.
+                            internal.restorePending = true;
+                            internal.debounce.restart();
+                        } else internal.titles = update;
+                    } catch (error) { console.warn("BSPWM: invalid X11 window update:", error); }
                 }
             }
         }
@@ -154,7 +264,7 @@ WmBackend {
         property Lib.QueuedProcess snapshot: Lib.QueuedProcess {
             stdout: StdioCollector { id: data }
             onFinished: code => {
-                if (!root.active || code !== 0) return;
+                if (!root.active || !internal.reportReceived || code !== 0) return;
                 try { internal.applyState(JSON.parse(data.text)); }
                 catch (error) { console.warn("BSPWM: invalid WM snapshot:", error); }
             }
@@ -172,12 +282,15 @@ WmBackend {
             stdout: SplitParser {
                 onRead: line => {
                     if (!root.active || !line.trim()) return;
+                    internal.reportReceived = true;
                     internal.delay = 1000;
                     internal.debounce.start();
                 }
             }
             onExited: {  // qmllint disable signal-handler-parameters
                 if (!root.active) return;
+                internal.reportReceived = false;
+                internal.haveState = false;
                 internal.retry.interval = internal.delay;
                 internal.delay = Math.min(internal.delay * 2, 30000);
                 internal.retry.start();

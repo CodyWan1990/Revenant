@@ -44,10 +44,9 @@ Claude Code reads `CLAUDE.md` rather than `AGENTS.md`: the shell's `CLAUDE.md`
 imports it, and so does the one created in `~/.config/revenant/`.
 
 Revenant does not require or manage a compositor. **Settings → Shell → Plugins**
-controls app theme templates and the i3 editor preference. **i3 Settings** is on by default and contributes
-only on a backend with `i3Config`. Turning it off hides its editors without
-changing i3 or its config. See [App theme templates](plugins/README.md) for the scope,
-IPC targets, and what stays available.
+controls app theme templates and the window-manager editor preferences.
+The i3 and BSPWM editors are available by default in their respective sessions.
+See [App theme templates](plugins/README.md) for setup and IPC targets.
 The window-manager seam is `Services.Wm` (`services/Wm.qml`), which forwards
 to one backend in `services/wm/`: `i3` (a long-lived `i3-msg -t subscribe`
 in, `i3-msg` commands out), `bspwm` (workspaces, windows, and focus), or `none`
@@ -158,7 +157,7 @@ package availability and separate approvals for optional steps.
 
 - **Quickshell ≥ 0.3** (with X11 support), Python 3
 - **i3 ≥ 4.20**: the default and recommended window manager, but optional.
-  BSPWM is supported for desktops and window switching. With other
+  BSPWM supports desktops, window switching, and its theme and options plugins. With other
   window managers the `none` backend uses `xrandr` for outputs and
   `loginctl` for logout. Screenshot window snapping outside i3 uses
   EWMH through python-xlib. Package `i3`
@@ -347,9 +346,10 @@ images clipmenud stored as text (xclip answers its text request with the
 image bytes).
 
 Screenshots: Print freezes every monitor as a BMP in `$XDG_RUNTIME_DIR` and
-opens `panels/ScreenshotSelector.qml`, one window spanning all outputs
-(`fullscreen enable global`, rule in `i3/revenant.config`). Click a
-window or monitor, or drag an area; drag the handles to adjust; draw with
+opens `panels/ScreenshotSelector.qml` across all outputs. On i3 the shipped
+rule uses `fullscreen enable global`. On BSPWM the selector positions itself
+at the root origin. Click a window or monitor, or drag an area. Drag the
+handles to adjust, or draw with
 pen / arrow / rectangle / highlighter (V P A R M, colours 1–5, Ctrl+Z). Enter or
 Ctrl+C copies, Ctrl+S saves (folder, date-time name format and an optional
 name prompt in Settings → Screenshots), Shift+Enter does both,
@@ -440,7 +440,7 @@ runs the enabled personal scripts. Other switchers
 [the hook-writing guide](AGENTS.md) for the script interface.
 
 Use [Settings → Shell → Plugins](plugins/README.md) to opt in to the
-built-in Kitty, Qt, GTK, KDE and i3 theme templates. They run on Apply and
+built-in Kitty, Qt, GTK, KDE, i3 and BSPWM theme templates. They run on Apply and
 have a separate **Apply current theme to templates** button. Follow each
 app’s setup guide to connect it to the generated palette.
 

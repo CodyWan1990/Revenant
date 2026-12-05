@@ -80,7 +80,9 @@ SettingsUi.SettingsPage {
                 { id: "kde", name: "KDE Theme", description: "Select a generated scheme through Plasma’s scheme tool.",
                   setup: "" },
                 { id: "i3", name: "i3 Theme", description: "Include the generated colours after your window rules. Reload i3 to use them.",
-                  setup: "include " + (Services.Paths.configDir + "/integrations/i3/colors.config").replace(/ /g, "\\ ") }
+                  setup: "include " + (Services.Paths.configDir + "/integrations/i3/colors.config").replace(/ /g, "\\ ") },
+                { id: "bspwm", name: "BSPWM Theme", description: "Use the current palette for window borders and preselection feedback in BSPWM.",
+                  setup: "" }
             ]
 
             delegate: Column {
@@ -176,6 +178,16 @@ SettingsUi.SettingsPage {
             checked: Services.Settings.i3SettingsEnabled
             enabled: Services.Settings.ready
             onToggled: value => Services.Settings.i3SettingsEnabled = value
+        }
+
+        Components.SettingsToggle {
+            objectName: "bspwmSettingsToggle"
+            width: parent.width
+            label: "BSPWM Settings"
+            description: "Show Workspaces and Windows & gaps in BSPWM sessions."
+            checked: Services.Settings.bspwmSettingsEnabled
+            enabled: Services.Settings.ready
+            onToggled: value => Services.Settings.bspwmSettingsEnabled = value
         }
     }
 

@@ -20,6 +20,8 @@ import uuid
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / 'shared'))
+sys.path.insert(0, str(HERE.parent / 'bspwm'))
+import bspwm_config
 from integration_io import DIR, HEX, file_stamp, identity, mount, opened, owned_dir, owned_file, rename
 
 hooks = runpy.run_path(str(HERE / 'theme-hooks.py'))
@@ -767,7 +769,7 @@ def apply(logical, ids, raw_palette, disabled, *, setup=False, i3=False):
         results = {}
         for app in dict.fromkeys(ids):
             try:
-                if app not in ('kitty', 'qt', 'gtk', 'kde', 'i3'):
+                if app not in ('kitty', 'qt', 'gtk', 'kde', 'i3', 'bspwm'):
                     continue
                 if hooks['custom_hook_enabled'](logical, app) and (
                         app not in disabled or app not in hooks['saved_disabled_ids']()):
@@ -798,6 +800,14 @@ def apply(logical, ids, raw_palette, disabled, *, setup=False, i3=False):
                         continue
                 elif app == 'kde':
                     message = kde_scheme(root, logical, palette, put)
+                elif app == 'bspwm':
+                    body = bspwm_config.palette_body(palette)
+                    put(bspwm_config.PALETTE_FILE, body)
+                    if os.environ.get('REVENANT_WM_BACKEND') == 'bspwm':
+                        bspwm_config.apply_palette(body)
+                        message = 'BSPWM colours applied.'
+                    else:
+                        message = 'BSPWM palette ready for your next BSPWM session.'
                 else:
                     put('i3/colors.config', ''.join(f'client.{name} ' + ' '.join(palette[role] for role in roles.split())
                                                     + '\n' for name, roles in I3_COLOURS.items()).encode())

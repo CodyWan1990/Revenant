@@ -17,6 +17,7 @@ import "." as Services
 /// page) are extra words the sidebar search finds it by; see searchHit().
 QtObject {
     readonly property bool i3Editors: Services.Settings.i3SettingsEnabled && Services.Wm.has("i3Config")
+    readonly property bool bspwmEditor: Services.Settings.bspwmSettingsEnabled && Services.Wm.backend === "bspwm"
 
     readonly property var structure: [
         { id: "appearance", text: "Appearance", nerd: "", material: "palette", children: [
@@ -48,7 +49,7 @@ QtObject {
             { id: "weather", text: "Weather", nerd: "", material: "wb_cloudy",
               source: "settings/pages/WeatherPage.qml" },
             { id: "plugins", text: "Plugins", nerd: "󰐱", material: "apps",
-              keywords: ["KDE Theme", "Plasma", "Dolphin", "Kate", "Okular", "GTK Theme", "Qt Theme", "Kitty Theme"],
+              keywords: ["KDE Theme", "Plasma", "Dolphin", "Kate", "Okular", "GTK Theme", "Qt Theme", "Kitty Theme", "BSPWM Theme"],
               source: "settings/pages/PluginsPage.qml" }
         ] },
         { separator: true },
@@ -73,6 +74,13 @@ QtObject {
                 source: Qt.resolvedUrl("../plugins/i3settings/KeybindEditorPage.qml") },
               { id: "i3_options", text: "Windows & gaps", nerd: "", material: "tune",
                 source: Qt.resolvedUrl("../plugins/i3settings/I3OptionsPage.qml") }
+          ] : bspwmEditor ? [
+              { id: "bspwm_workspaces", text: "Workspaces", nerd: "", material: "view_agenda",
+                keywords: ["bspwm", "desktop", "monitor", "assign", "placement", "split workspaces"],
+                source: Qt.resolvedUrl("../plugins/bspwmsettings/BspwmWorkspacesPage.qml") },
+              { id: "bspwm_options", text: "Windows & gaps", nerd: "", material: "tune",
+                keywords: ["bspwm", "borders", "tiling", "split", "monocle", "focus"],
+                source: Qt.resolvedUrl("../plugins/bspwmsettings/BspwmOptionsPage.qml") }
           ] : [] },
         { separator: true },
         { id: "system", text: "System", nerd: "", material: "settings", children: [

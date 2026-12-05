@@ -10,9 +10,10 @@ Item {
     // expanded list with no room of its own and the rows below painting over
     // it — reading as a see-through list. Item.height follows implicitHeight
     // when nothing sets it, so plain-Column call sites are unaffected.
-    implicitHeight: expanded ? 48 + listBox.height + 8 : 48
+    implicitHeight: headerHeight + (expanded ? listBox.height + 8 : 0)
 
     property string label: ""
+    property int headerHeight: 48
     property var model: []
     property string currentValue: ""
     property var descriptions: ({})
@@ -136,7 +137,7 @@ Item {
 
         Rectangle {
             width: parent.width
-            height: 48
+            height: root.headerHeight
             color: "transparent"
 
             RowLayout {

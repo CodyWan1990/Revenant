@@ -14,6 +14,8 @@ Rectangle {
     border.color: Services.Colors.outlineVariant
 
     required property var selector
+    scale: selector.devicePixelRatio
+    transformOrigin: Item.TopLeft
 
     /// Show the name field for `action` (save | both | open), filled in.
     function startNaming(text) {
@@ -25,11 +27,14 @@ Rectangle {
 
     readonly property var s: selector.selection ?? { x: 0, y: 0, w: 0, h: 0 }
     readonly property var mon: selector.monitorFor(s)
-    readonly property int gap: 10
-    x: Math.max(mon.x + 8, Math.min(mon.x + mon.w - width - 8, s.x + s.w - width))
-    y: s.y + s.h + gap + height <= mon.y + mon.h ? s.y + s.h + gap
-        : s.y - gap - height >= mon.y ? s.y - gap - height
-        : s.y + s.h - height - gap
+    readonly property real gap: 10 * scale
+    readonly property real screenWidth: width * scale
+    readonly property real screenHeight: height * scale
+    x: Math.max(mon.x + 8 * scale,
+        Math.min(mon.x + mon.w - screenWidth - 8 * scale, s.x + s.w - screenWidth))
+    y: s.y + s.h + gap + screenHeight <= mon.y + mon.h ? s.y + s.h + gap
+        : s.y - gap - screenHeight >= mon.y ? s.y - gap - screenHeight
+        : s.y + s.h - screenHeight - gap
 
     Column {
         id: toolColumn

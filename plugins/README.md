@@ -94,6 +94,46 @@ The Settings IPC targets `plugins`, `theme_hooks`, `i3_integration`,
 `keybinds`, `i3_options` and `keybinds_default_apps` keep their names.
 `theme_hooks` opens Personal, and `i3_integration` opens Plugins.
 
+## Use BSPWM Theme
+
+Enable **BSPWM Theme** and choose **Apply current theme to templates**. The
+template uses the theme’s selection, comment and blue colours for unfocused,
+active and focused borders, and blue for split preselection feedback. It
+applies them immediately in BSPWM and restores the last published palette
+when BSPWM connects again. In-place restart detection uses python-xlib.
+Turn off any competing personal `bspwm` theme hook before enabling the template.
+
+## Use BSPWM Settings
+
+Open **Settings → Window manager → Workspaces** (`settingsPage bspwm_workspaces`)
+to choose a monitor for each existing workspace. **Apply placement** moves
+the workspaces with their windows and saves the displayed assignments.
+**Save current placement** remembers the split you already have, and **Forget
+saved placement** returns control to `bspwmrc` at the next login. Each monitor
+keeps at least one workspace. Saved assignments use unique workspace names
+and monitor names, and restoration skips missing workspaces or monitors.
+
+Use **Add workspace** below the list to create a new workspace by name or
+number and choose its monitor. Revenant recreates these workspaces at login
+when their monitors are available. **Forget saved placement** keeps the
+workspaces you added and their selected monitors.
+
+Use **Edit** beside any workspace to rename or remove it. Removing a workspace
+moves its windows to a neighboring workspace on the same monitor. Each
+monitor needs one workspace. Renames and removals persist, including for
+workspaces from `bspwmrc`. Shortcuts that refer to a workspace by name need
+to use its current name.
+
+In a BSPWM session, open **Settings → Window manager → Windows & gaps**
+(`settingsPage bspwm_options`). The page reads the running window manager.
+Choose **Apply changes** to set your edits and remember the successfully
+applied values for future BSPWM sessions. Gap and border changes apply
+globally, including to existing desktops and windows.
+
+The **BSPWM Settings** switch controls whether these pages are shown. Saved
+values live under `plugins.bspwmSettings.options` in `settings.json`. Remove
+an option there to let `bspwmrc` set it again on the next BSPWM restart.
+
 ## Use personal theme scripts
 
 Personal lists executable scripts under `hooks/theme.d/`. You can turn a

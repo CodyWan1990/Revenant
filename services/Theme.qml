@@ -336,6 +336,7 @@ QtObject {
 
         property Lib.JsonScript templateWorker: Lib.JsonScript {
             script: "theming/theme-templates.py"
+            environment: ({ REVENANT_WM_BACKEND: Services.Wm.backend })
             onRunningChanged: if (!running) Qt.callLater(internal.pumpTemplates)
             onSucceeded: (result, operation) => {
                 if (operation === "apply") {

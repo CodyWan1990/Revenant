@@ -160,7 +160,7 @@ Item {
                     id: wsLabel
                     anchors.centerIn: parent
                     text: Services.Fmt.fill(root.opts.format, {
-                        index: wsButton.modelData.idx,
+                        index: wsButton.modelData.indexLabel ?? wsButton.modelData.idx,
                         name: wsButton.dispVal,
                         indicator: root.indicatorFor(wsButton.urgent, wsButton.focused, wsButton.active)
                     })

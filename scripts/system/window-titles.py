@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stream X11 client titles as JSON, keyed by window ID."""
+"""Stream X11 client titles and window-manager start events as JSON."""
 import json
 import sys
 
@@ -13,6 +13,7 @@ def watch():
     dpy = display.Display()
     root = dpy.screen().root
     clients = dpy.intern_atom("_NET_CLIENT_LIST")
+    wm_check = dpy.intern_atom("_NET_SUPPORTING_WM_CHECK")
     name = dpy.intern_atom("_NET_WM_NAME")
     utf8 = dpy.intern_atom("UTF8_STRING")
     titles = {}
@@ -49,6 +50,9 @@ def watch():
     while True:
         event = dpy.next_event()
         if event.type != X.PropertyNotify:
+            continue
+        if event.window.id == root.id and event.atom == wm_check and event.state == X.PropertyNewValue:
+            print('{"wmRestarted":true}', flush=True)
             continue
         if event.window.id == root.id and event.atom == clients:
             previous = titles.copy()

@@ -24,6 +24,7 @@ PanelWindow {  // qmllint disable uncreatable-type
     // on different edges that flipped the profile, which moved the window
     // back — a loop that flickered the bar between top and bottom.
     required property var modelData
+    property bool screenshotActive: false
     screen: modelData
     readonly property string outputName: modelData?.name ?? ""
 
@@ -82,11 +83,11 @@ PanelWindow {  // qmllint disable uncreatable-type
         bar: bar
     }
 
-    // Toasts drop under this bar, on the screen i3 has focused (or every bar
-    // until the first i3 reply names one).
+    // Toasts on the focused screen must leave the screenshot picker clickable.
     NotificationToast {
         bar: bar
-        isThisScreen: !Services.Wm.focusedScreen || Services.Wm.focusedScreen === bar.screen
+        isThisScreen: !bar.screenshotActive
+            && (!Services.Wm.focusedScreen || Services.Wm.focusedScreen === bar.screen)
     }
 
     // Volume / mic OSD, same screen rule as the toasts.

@@ -309,6 +309,11 @@ QtObject {
 
     /// Preference for the bundled i3 editors, independent of WM selection.
     property bool i3SettingsEnabled: true
+    property bool bspwmSettingsEnabled: true
+    /// Only the global BSPWM options the user has applied from Settings.
+    property var bspwmOptions: ({})
+    property var bspwmWorkspacePlacement: []
+    property var bspwmRemovedWorkspaces: []
     /// IDs of app theme templates to publish on committed theme changes.
     property var themeTemplates: []
 
@@ -383,7 +388,11 @@ QtObject {
         screenshotNameFormat: "screenshots.nameFormat",
         screenshotAskName: "screenshots.askName",
         wmBackend: "wm.backend",
-        i3SettingsEnabled: "plugins.i3Settings.enabled"
+        i3SettingsEnabled: "plugins.i3Settings.enabled",
+        bspwmSettingsEnabled: "plugins.bspwmSettings.enabled",
+        bspwmOptions: "plugins.bspwmSettings.options",
+        bspwmWorkspacePlacement: "plugins.bspwmSettings.workspacePlacement",
+        bspwmRemovedWorkspaces: "plugins.bspwmSettings.removedWorkspaces"
     })
 
     // These hold widget-instance arrays, not scalars, so they go through
@@ -397,7 +406,7 @@ QtObject {
 
     // Plain object maps. Like sectionProps they are `var`, so `!==` compares by
     // reference and would reassign on every load; they need a value compare.
-    readonly property var objectProps: ["themeWallpapers", "themePresets", "wallpaperDirs", "themeHooksDisabled", "launcherRecentApps", "barMonitorProfiles", "barPresets", "themeTemplates"]
+    readonly property var objectProps: ["themeWallpapers", "themePresets", "wallpaperDirs", "themeHooksDisabled", "launcherRecentApps", "barMonitorProfiles", "barPresets", "themeTemplates", "bspwmOptions", "bspwmWorkspacePlacement", "bspwmRemovedWorkspaces"]
 
     /// Settings whose default follows other settings. The declarations above
     /// bind to these, and a key deleted from settings.json gets the binding
@@ -736,6 +745,13 @@ QtObject {
                     if (prop === "themeTemplates" && v === undefined) v = legacyTemplates(j?.plugins);
                     if (prop === "themeTemplates" && v !== undefined)
                         v = Array.isArray(v) ? [...new Set(v.filter(id => typeof id === "string"))] : [];
+                    if (prop === "bspwmWorkspacePlacement" && v !== undefined)
+                        v = Array.isArray(v) ? v.filter(row => typeof row?.workspace === "string"
+                            && row.workspace && typeof row.output === "string" && row.output)
+                            .map(row => Object.assign({ workspace: row.workspace, output: row.output, created: row.created === true },
+                                typeof row.renamedFrom === "string" && row.renamedFrom ? { renamedFrom: row.renamedFrom } : {})) : [];
+                    if (prop === "bspwmRemovedWorkspaces" && v !== undefined)
+                        v = Array.isArray(v) ? [...new Set(v.filter(name => typeof name === "string" && name))] : [];
                     if (v !== undefined) present[prop] = true;
                     if (dirty[prop]) continue;
                     if (v === undefined) {

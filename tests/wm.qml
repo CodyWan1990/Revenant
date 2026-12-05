@@ -239,8 +239,8 @@ ShellRoot {
 
             console.warn("— settings sidebar");
             const tabs = Services.SettingsTabs.structure.find(e => e.id === "wm").children;
-            check(tabs.length === (W.has("i3Config") ? 2 : 0),
-                  "Keybinds and Windows & gaps follow the i3Config capability");
+            check(tabs.length === (W.has("i3Config") || W.backend === "bspwm" ? 2 : 0),
+                  "the sidebar exposes editors for the selected backend");
 
             console.warn("— selection");
             const R = W.internal.resolve;

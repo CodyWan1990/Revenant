@@ -69,7 +69,7 @@ ShellRoot {
     Variants {
         model: Quickshell.screens
 
-        Panels.TopBar {}
+        Panels.TopBar { screenshotActive: screenshotSelector.visible }
     }
 
     Panels.AppLauncher {

@@ -7,7 +7,7 @@ import "../components/screenshot/Geometry.js" as Geometry
 import "../components/screenshot/Shapes.js" as Shapes
 
 /// Screenshot selector: the frozen capture of every monitor in one global
-/// fullscreen window (rule in i3/revenant.config), Flameshot
+/// fullscreen window, Flameshot
 /// style. Click a window or a monitor, or drag an area; then adjust it, draw on
 /// it and copy / save. Opened by scripts/screenshot/screenshot-capture.sh over IPC
 /// (screenshotSelect); the PNG encode, clipboard and file happen afterwards in
@@ -38,6 +38,7 @@ FloatingWindow {
     property bool busy: false
     property string naming: ""        // save | both | open while the name field is up
     property bool hadFocus: false
+    readonly property bool unmanaged: Services.Wm.backend === "bspwm"
 
     readonly property string fontFamily: Services.Settings.fontFamily
     readonly property var inks: [Services.Colors.color1, Services.Colors.color3,
@@ -47,18 +48,14 @@ FloatingWindow {
     readonly property var monitors: {
         const list = [];
         for (const s of Quickshell.screens)
-            list.push({ x: s.x, y: s.y, w: s.width, h: s.height });
+            list.push({ x: s.x, y: s.y, w: Math.round(s.width * s.devicePixelRatio),
+                h: Math.round(s.height * s.devicePixelRatio) });
         return list;
     }
-    // i3's global fullscreen covers the bounding box of the outputs; the
-    // capture starts at the root origin.
-    readonly property int originX: monitors.length ? Math.min(...monitors.map(m => m.x)) : 0
-    readonly property int originY: monitors.length ? Math.min(...monitors.map(m => m.y)) : 0
-    implicitWidth: monitors.length ? Math.max(...monitors.map(m => m.x + m.w)) - originX : 1920
-    implicitHeight: monitors.length ? Math.max(...monitors.map(m => m.y + m.h)) - originY : 1080
-    // Root extent, for clamping before the capture has decoded.
-    readonly property int rootWidth: originX + implicitWidth
-    readonly property int rootHeight: originY + implicitHeight
+    readonly property int rootWidth: monitors.length ? Math.max(...monitors.map(m => m.x + m.w)) : 1920
+    readonly property int rootHeight: monitors.length ? Math.max(...monitors.map(m => m.y + m.h)) : 1080
+    implicitWidth: Math.ceil(rootWidth / (screen?.devicePixelRatio ?? 1))
+    implicitHeight: Math.ceil(rootHeight / (screen?.devicePixelRatio ?? 1))
 
     // What the dimming, frame and size label follow.
     readonly property var shown: selection ?? dragRect ?? hover
@@ -128,7 +125,7 @@ FloatingWindow {
         crop.grabToImage(result => {
             if (result.saveToFile(out))
                 Quickshell.execDetached(["bash", Services.Paths.script("screenshot/screenshot-deliver.sh"),
-                    action, out, shot.saveDir, fileName]);
+                    action, out, shot.saveDir, fileName, crop.width + "x" + crop.height]);
             else
                 Quickshell.execDetached(["notify-send", "-u", "critical", "Screenshot", "Could not export the selection."]);
             shot.closeSelector();
@@ -200,8 +197,24 @@ FloatingWindow {
     onShapesChanged: inkCanvas.requestPaint()
     onSelectionChanged: inkCanvas.requestPaint()
 
-    // ─── Focus loss = something else took over (workspace key, new window) ───
     Item {
+        id: keys
+        focus: true
+        Keys.onPressed: e => shot.handleKey(e)
+
+        function placeWindow() {
+            const window = Window.window;
+            if (!window) return;
+            // BSPWM places managed windows within the focused output.
+            const flags = Qt.X11BypassWindowManagerHint | Qt.FramelessWindowHint;
+            window.flags = shot.unmanaged ? window.flags | flags : window.flags & ~flags;
+            if (shot.unmanaged) {
+                window.x = 0;
+                window.y = 0;
+            }
+        }
+
+        Window.onWindowChanged: placeWindow()
         Window.onActiveChanged: {
             if (Window.active) shot.hadFocus = true;
             else if (shot.visible && shot.hadFocus) shot.cancel();
@@ -209,17 +222,11 @@ FloatingWindow {
     }
 
     Item {
-        id: keys
-        focus: true
-        Keys.onPressed: e => shot.handleKey(e)
-    }
-
-    Item {
         id: stage
-        x: -shot.originX
-        y: -shot.originY
         width: frame.width
         height: frame.height
+        transformOrigin: Item.TopLeft
+        scale: 1 / shot.devicePixelRatio
 
         Image {
             id: frame
@@ -230,7 +237,9 @@ FloatingWindow {
             onStatusChanged: {
                 if (!shot.source) return;
                 if (status === Image.Ready) {
+                    keys.placeWindow();
                     shot.visible = true;
+                    if (shot.unmanaged) keys.Window.window?.requestActivate();
                     keys.forceActiveFocus();
                 } else if (status === Image.Error) {
                     Quickshell.execDetached(["notify-send", "-u", "critical", "Screenshot", "Could not load the capture."]);
@@ -418,7 +427,7 @@ FloatingWindow {
                 readonly property int hx: modelData[0]
                 readonly property int hy: modelData[1]
                 visible: shot.selection !== null && shot.tool === "select" && !shot.naming
-                width: 10; height: 10
+                width: 10 * shot.devicePixelRatio; height: width
                 x: crop.x + (hx + 1) / 2 * crop.width - width / 2
                 y: crop.y + (hy + 1) / 2 * crop.height - height / 2
                 color: shot.accent
@@ -427,7 +436,7 @@ FloatingWindow {
 
                 MouseArea {
                     anchors.fill: parent
-                    anchors.margins: -4
+                    anchors.margins: -4 * shot.devicePixelRatio
                     enabled: !shot.busy && !shot.naming
                     cursorShape: handle.hx === 0 ? Qt.SizeVerCursor
                         : handle.hy === 0 ? Qt.SizeHorCursor
@@ -454,7 +463,9 @@ FloatingWindow {
             visible: shot.shown !== null
             readonly property var r: shot.shown ?? { x: 0, y: 0, w: 0, h: 0 }
             x: r.x
-            y: r.y >= height + 6 ? r.y - height - 6 : r.y + 6
+            y: r.y >= (height + 6) * scale ? r.y - (height + 6) * scale : r.y + 6 * scale
+            scale: shot.devicePixelRatio
+            transformOrigin: Item.TopLeft
             width: sizeText.implicitWidth + 12
             height: sizeText.implicitHeight + 6
             color: Services.Colors.background
@@ -473,8 +484,10 @@ FloatingWindow {
             model: shot.selection ? [] : shot.monitors
             Rectangle {
                 required property var modelData
-                x: modelData.x + (modelData.w - width) / 2
-                y: modelData.y + 16
+                x: modelData.x + (modelData.w - width * scale) / 2
+                y: modelData.y + 16 * scale
+                scale: shot.devicePixelRatio
+                transformOrigin: Item.TopLeft
                 width: hintText.implicitWidth + 24
                 height: hintText.implicitHeight + 12
                 color: Services.Colors.background

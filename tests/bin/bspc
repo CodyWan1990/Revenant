@@ -6,6 +6,14 @@ case "$*" in
     'query -M') printf '%s\n' 0x100 0x200 ;;
     'wm -d') cat "$fake/state.json" ;;
     'subscribe report') printf 'WMright:F1:f3:LT\n'; exec tail -n 0 -s .05 -f "$fake/events" ;;
+    'config '*)
+        file="$fake/config/$2"
+        [ -f "$file" ] || exit 1
+        if [ "$#" = 3 ]; then printf '%s\n' "$3" > "$file"; else cat "$file"; fi ;;
+    'desktop '*" --to-monitor "*) exec python3 -B "$fake/desktop-move.py" "$fake" move "$2" "$4" ;;
+    'desktop '*" --rename "*) exec python3 -B "$fake/desktop-move.py" "$fake" rename "$2" "$4" ;;
+    'desktop '*" --remove") exec python3 -B "$fake/desktop-move.py" "$fake" remove "$2" "" ;;
+    'monitor '*" --add-desktops "*) exec python3 -B "$fake/desktop-move.py" "$fake" add "$4" "$2" ;;
     'desktop '*|'node '*|quit) printf '%s\n' "$*" >> "$fake/commands" ;;
     *) exit 1 ;;
 esac

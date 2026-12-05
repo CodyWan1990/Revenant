@@ -78,13 +78,24 @@ run_one() {
     cp -a "$root"/{assets,components,lib,panels,plugins,scripts,services,widgets} "$box/cfg/"
     cp "$root/tests/$name.qml" "$box/cfg/shell.qml"
     case "$name" in
-        bspwmbackend)
+        bspwmbackend|bspwmoptions)
             mkdir -p "$box/home/bspwm-fake"
             cp "$root/tests/fixtures/bspwm-state.json" "$box/home/bspwm-fake/state.json"
             touch "$box/home/bspwm-fake/events"
             printf '%s\n' '{"1024":"Terminal","1025":"Browser","1026":"Files"}' > "$box/home/bspwm-fake/titles"
             printf '%s\n' 'import os' 'os.execlp("tail", "tail", "-n", "+1", "-s", ".05", "-f", os.path.join(os.environ["HOME"], "bspwm-fake/titles"))' \
                 > "$box/cfg/scripts/system/window-titles.py"
+            mkdir "$box/home/bspwm-fake/config"
+            for option in window_gap=10 border_width=3 automatic_scheme=longest_side initial_polarity=second_child \
+                split_ratio=0.5 single_monocle=true gapless_monocle=true borderless_monocle=true \
+                focus_follows_pointer=false normal_border_color='#000000' active_border_color='#000000' \
+                focused_border_color='#000000' presel_feedback_color='#000000'; do
+                printf '%s\n' "${option#*=}" > "$box/home/bspwm-fake/config/${option%=*}"
+            done
+            if [[ $name == bspwmoptions ]]; then
+                cp -a "$root/themes" "$box/cfg/"
+                cp "$root/tests/fixtures/bspwm-desktop-move.py" "$box/home/bspwm-fake/desktop-move.py"
+            fi
             fixture_env=(I3SOCK=) ;;
         network|settingssearch|settingslifecycle)
             cp "$root/tests/fixtures/network/Wifi.qml" "$box/cfg/services/Wifi.qml" ;;

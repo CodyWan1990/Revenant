@@ -17,7 +17,8 @@ except ImportError:
     print("\n")
     sys.exit(0)
 
-SKIPPED_TYPES = ("_NET_WM_WINDOW_TYPE_DOCK", "_NET_WM_WINDOW_TYPE_DESKTOP")
+SKIPPED_TYPES = ("_NET_WM_WINDOW_TYPE_DOCK", "_NET_WM_WINDOW_TYPE_DESKTOP",
+                 "_NET_WM_WINDOW_TYPE_NOTIFICATION", "_NET_WM_WINDOW_TYPE_TOOLTIP")
 
 
 def cardinals(window, name, dpy):
@@ -26,8 +27,9 @@ def cardinals(window, name, dpy):
 
 
 def shown(window, dpy):
-    """Mapped (WMs unmap windows on hidden workspaces), not minimised, not a dock."""
-    if window.get_attributes().map_state != X.IsViewable:
+    """A visible application window, excluding popups and desktop chrome."""
+    attrs = window.get_attributes()
+    if attrs.map_state != X.IsViewable or attrs.override_redirect:
         return False
     hidden = dpy.intern_atom("_NET_WM_STATE_HIDDEN")
     if hidden in cardinals(window, "_NET_WM_STATE", dpy):
