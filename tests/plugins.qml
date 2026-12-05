@@ -103,15 +103,10 @@ ShellRoot {
             }
             switch (root.step++) {
             case 0:
-                root.check(settings.i3SettingsEnabled
-                           && !Services.PluginCatalog.kittyTheme.enabled,
-                           "i3 Settings defaults on and Kitty theme defaults off");
-                root.check(Services.PluginCatalog.bundled.map(p => p.pluginId).join(",") === "i3-settings,kitty-theme,gtk-theme,qt-theme,kde-theme"
-                           && !Services.PluginCatalog.provides("gtk-theme"),
-                           "GTK Theme is bundled and defaults off");
+                root.check(settings.i3SettingsEnabled && settings.themeTemplates.length === 0,
+                           "i3 editors default on and app templates opt in independently");
                 root.check(root.find(win.loadedPage, item => item.objectName === "gtkThemeToggle")?.checked === false,
-                           "the GTK Theme switch is off in the real Plugins Loader");
-                root.check(Services.PluginCatalog.appearancePages.length === 0, "no contributed Appearance pages");
+                           "the GTK theme switch is off in the real Plugins Loader");
                 root.check(win.isOpen && win.page.id === "plugins"
                            && win.visiblePages.some(p => p.id === "plugins" && p.child && p.category === "Shell"),
                            "the same Plugins route is now under Shell");
@@ -119,7 +114,7 @@ ShellRoot {
                            "manager shows the enabled preference");
                 win.openPage("i3_integration");
                 root.check(win.pageId === "plugins" && !tabs.pageById("i3_integration"),
-                           "retired integration id routes to the single Plugins switch");
+                           "retired integration id routes to Plugins");
                 win.openPage("about");
                 search.text = "kde theme";
                 break;

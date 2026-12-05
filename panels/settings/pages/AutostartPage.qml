@@ -92,8 +92,8 @@ SettingsUi.SettingsPage {
             kind: "warn"
             text: root.dexInstalled ? "" : "Startup apps need dex (the dex-autostart package on Fedora). "
                 + "After installing it, use the command name your package provides: dex or dex-autostart. "
-                + (Services.PluginCatalog.provides("i3-settings")
-                    ? Services.PluginCatalog.i3Settings.dexHint
+                + (Services.SettingsTabs.i3Editors
+                    ? "In your i3 config, add an `exec --no-startup-id` line with that command. "
                     : "Add that command to your window manager's startup. ")
                 + "Pass `--autostart --environment " + root.dexEnvironment + "`."
         }

@@ -57,24 +57,15 @@ class ThemeHooksTest(unittest.TestCase):
             prefixed.rename(custom)
 
             settings = root / 'settings.json'
-            for label, saved_off, live_off, saved_grant, live_grant, allowed in (
-                ('custom hook', False, False, False, False, True),
-                ('saved disable beats stale live list', True, False, False, False, False),
-                ('live disable beats stale disk', False, True, False, False, False),
-                ('saved grant blocks custom hook', False, False, True, False, False),
-                ('live grant blocks custom hook', False, False, False, True, False),
-            ):
-                with self.subTest(label=label):
+            for saved_off, live_off in ((False, False), (True, False), (False, True)):
+                with self.subTest(saved_off=saved_off, live_off=live_off):
                     log.unlink(missing_ok=True)
-                    off = ['qt', 'kde']
-                    policy = {'enabled': True, 'token': 'b' * 64} if saved_grant else {'enabled': False}
-                    settings.write_text(json.dumps({'theme': {'hooksDisabled': off + ['gtk'] * saved_off},
-                                                    'plugins': {'gtkTheme': policy}}))
+                    off = ['gtk'] if saved_off else []
+                    settings.write_text(json.dumps({'theme': {'hooksDisabled': off, 'templates': ['gtk']}}))
                     initial = settings.read_bytes()
                     run(SCRIPT.parent / 'apply-theme.sh', 'Fixture', *(['aaddef'] * 10),
-                        REVENANT_HOOKS_DISABLED=json.dumps(off + ['gtk'] * live_off),
-                        REVENANT_GTK_MANAGED=str(int(live_grant)))
-                    expected = ['gtk.sh:aaddef'] if allowed else []
+                        REVENANT_HOOKS_DISABLED=json.dumps(['gtk'] if live_off else []))
+                    expected = ['gtk.sh:aaddef'] if not (saved_off or live_off) else []
                     self.assertEqual(log.read_text().splitlines(), expected + ['45-observer.sh:aaddef'])
                     self.assertEqual(settings.read_bytes(), initial)
 

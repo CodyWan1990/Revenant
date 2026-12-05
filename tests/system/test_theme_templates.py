@@ -1,0 +1,199 @@
+"""Exercise the shipped template runner with isolated app configuration."""
+import errno
+import hashlib
+import json
+import os
+from pathlib import Path
+import runpy
+import signal
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+
+REPO = Path(__file__).resolve().parents[2]
+WORKER = REPO / "scripts/theming/theme-templates.py"
+PALETTE = dict.fromkeys("bg fg comment selection red green yellow blue mauve cyan".split(), "#123456")
+
+
+class ThemeTemplatesTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name)
+        config = self.home / "config"
+        config.mkdir()
+        self.root = config / REPO.name
+        self.generated = self.root / "integrations"
+        self.env = dict(HOME=temp.name, PATH=os.defpath, XDG_CONFIG_HOME=str(config),
+                        XDG_DATA_HOME=str(self.home / "share"))
+
+    def apply(self, *ids, palette=PALETTE, disabled=()):
+        result = subprocess.run(
+            [sys.executable, "-B", str(WORKER), "apply", str(self.root),
+             json.dumps(ids), json.dumps(palette), json.dumps(disabled)],
+            env=self.env, capture_output=True, text=True, check=True, timeout=10,
+        )
+        return json.loads(result.stdout)
+
+    def test_publishes_fixed_paths_and_updates_only_managed_files(self):
+        self.assertIn("error", self.apply("kitty", palette={"bg": "invalid"}))
+        self.assertFalse(self.root.exists())
+        wrap = self.home / "dotfiles" / REPO.name
+        wrap.mkdir(parents=True)
+        self.root.symlink_to(wrap, target_is_directory=True)
+        base = self.home / "share/themes/adw-gtk3-dark/gtk-3.0"
+        base.mkdir(parents=True)
+        for leaf in ("gtk.css", "gtk-dark.css"):
+            (base / leaf).write_text("window {}\n")
+        replies = self.apply("kitty", "qt", "gtk", "i3")["templates"]
+        self.assertTrue(all("message" in result for result in replies.values()), replies)
+        kitty = self.generated / "kitty/revenant.conf"
+        qt = self.generated / "qt/palette.conf"
+        gtk = self.generated / "gtk/gtk4.css"
+        i3 = self.generated / "i3/colors.config"
+        for path in (kitty, qt, gtk, i3):
+            self.assertIn("#123456", path.read_text())
+        gtk3 = self.generated / "gtk/RevenantGtkA/gtk-3.0/gtk.css"
+        self.assertIn((base / "gtk.css").as_uri(), gtk3.read_text())
+        original = kitty.stat()
+        self.apply("kitty")
+        self.assertEqual((original.st_ino, original.st_mtime_ns),
+                         (kitty.stat().st_ino, kitty.stat().st_mtime_ns))
+
+        gtk.write_text(gtk.read_text() + "/* My edits */\n")
+        sentinel = self.home / "outside"
+        sentinel.write_text("custom")
+        qt.unlink()
+        qt.symlink_to(sentinel)
+        changed = dict(PALETTE, bg="#654321")
+        replies = self.apply("qt", "gtk", "i3", palette=changed)["templates"]
+        self.assertIn("error", replies["qt"])
+        self.assertIn("error", replies["gtk"])
+        self.assertEqual(sentinel.read_text(), "custom")
+        self.assertIn("My edits", gtk.read_text())
+        self.assertIn("client.background #654321", i3.read_text())
+        self.assertIn("background #123456", kitty.read_text())
+
+    def test_migrates_previous_i3_colours_and_reports_conflicting_hook(self):
+        path = self.generated / "i3/colors.config"
+        self.generated.mkdir(parents=True, mode=0o700)
+        path.parent.mkdir(mode=0o700)
+        body = b"# No colours published yet. Your existing i3 colours are unchanged.\n"
+        digest = hashlib.sha256(os.fsencode(path) + b"\0" + body).hexdigest()
+        path.write_bytes(f"# Revenant i3 integration v1: {digest}\n".encode() + body)
+        path.chmod(0o600)
+        hooks = self.root / "hooks/theme.d"
+        hooks.mkdir(parents=True)
+        hook = hooks / "10-i3.sh"
+        hook.write_text("#!/bin/sh\nexit 0\n")
+        hook.chmod(0o700)
+
+        self.assertIn("personal i3 hook", self.apply("i3")["templates"]["i3"]["error"])
+        self.assertTrue(path.read_bytes().endswith(body))
+        (self.root / "settings.json").write_text('{"theme":{"hooksDisabled":["i3"]}}')
+        self.assertIn("message", self.apply("i3", disabled=("i3",))["templates"]["i3"])
+        self.assertIn("client.focused #123456", path.read_text())
+
+    def test_adopts_unchanged_palette_with_legacy_kitty_seal(self):
+        self.apply("kitty")
+        path = self.generated / "kitty/revenant.conf"
+        body = b"# Managed by Revenant. Do not edit.\nbackground #ffffff\n"
+        path.write_bytes(body)
+
+        def identity(entry):
+            info = entry.stat()
+            return info.st_dev, info.st_ino
+
+        def digest(value):
+            return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+        pin = digest([str(path), str(self.root), [], identity(self.root)])
+        seal = digest([pin, identity(path.parent), identity(path), hashlib.sha256(body).hexdigest()])
+        try:
+            os.setxattr(path, 'user.revenant.kitty.v1', seal.encode())
+        except OSError as error:
+            if error.errno != errno.ENOTSUP:
+                raise
+            self.skipTest('legacy palettes need extended attributes')
+        self.assertIn("message", self.apply("kitty")["templates"]["kitty"])
+        self.assertIn("background #123456", path.read_text())
+
+    def test_qt_palette_changes_notify_existing_qtct_directories(self):
+        configs = []
+        for tool in ('qt5ct', 'qt6ct'):
+            config = self.root.parent / tool / f'{tool}.conf'
+            config.parent.mkdir()
+            config.write_bytes(b'[Appearance]\nstyle=Fusion\n')
+            os.utime(config.parent, (1, 1))
+            configs.append(config)
+        contents = [(path.read_bytes(), path.stat().st_mtime_ns) for path in configs]
+        self.assertIn('Live reload requested', self.apply('qt')['templates']['qt']['message'])
+        notified = [path.parent.stat().st_mtime_ns for path in configs]
+        self.assertTrue(all(stamp > 1_000_000_000 for stamp in notified))
+        self.assertEqual(contents, [(path.read_bytes(), path.stat().st_mtime_ns) for path in configs])
+        self.assertIn('message', self.apply('qt')['templates']['qt'])
+        self.assertEqual(notified, [path.parent.stat().st_mtime_ns for path in configs])
+
+    def test_gtk3_alternates_slots_and_only_edits_the_live_theme_name(self):
+        base = self.home / 'share/themes/adw-gtk3-dark/gtk-3.0'
+        base.mkdir(parents=True)
+        for leaf in ('gtk.css', 'gtk-dark.css'):
+            (base / leaf).write_text('window {}\n')
+        for slot in ('RevenantGtkA', 'RevenantGtkB'):
+            (base.parents[1] / slot).symlink_to(self.generated / 'gtk' / slot)
+        config = self.root.parent / 'xsettingsd/xsettingsd.conf'
+        config.parent.mkdir()
+        initial = b'# settings\r\nNet/ThemeName "Adwaita" # desktop\r\nGtk/CursorThemeSize 24\r\n'
+        config.write_bytes(initial)
+        config.chmod(0o640)
+        current = b'Adwaita'
+
+        def reload(pidfd, signum):
+            nonlocal current
+            self.assertEqual((pidfd, signum), (41, signal.SIGHUP))
+            current = worker['THEME_NAME'].search(config.read_bytes())[1]
+            for leaf in ('gtk.css', 'gtk-dark.css'):
+                self.assertTrue((self.generated / 'gtk' / current.decode() / 'gtk-3.0' / leaf).is_file())
+
+        with patch.dict(os.environ, {**self.env, 'DISPLAY': ':fixture'}, clear=True):
+            worker = runpy.run_path(str(WORKER))
+            apply = worker['apply']
+            with (patch.dict(apply.__globals__, xsettingsd_provider=lambda _: (config, 41, lambda: current)),
+                  patch.object(signal, 'pidfd_send_signal', side_effect=reload) as request):
+                self.assertIn('switched live', apply(self.root, ['gtk'], PALETTE, [])['gtk']['message'])
+                self.assertEqual(config.read_bytes(), initial.replace(b'Adwaita', b'RevenantGtkA'))
+                a = self.generated / 'gtk/RevenantGtkA/gtk-3.0/gtk.css'
+                first = a.read_bytes()
+                self.assertIn('switched live', apply(self.root, ['gtk'], dict(PALETTE, bg='#654321'), [])['gtk']['message'])
+                self.assertEqual(config.read_bytes(), initial.replace(b'Adwaita', b'RevenantGtkB'))
+                self.assertEqual(a.read_bytes(), first)
+                self.assertEqual(config.stat().st_mode & 0o777, 0o640)
+                self.assertEqual(request.call_count, 2)
+                config.write_bytes(initial)
+                result = apply(self.root, ['gtk'], PALETTE, [])['gtk']
+                self.assertIn('matching the live selection', result['error'])
+                self.assertEqual(config.read_bytes(), initial)
+                self.assertEqual(request.call_count, 2)
+
+    def test_kde_uses_native_tool_only_when_enabled(self):
+        binaries = self.home / "bin"
+        binaries.mkdir()
+        tool = binaries / "plasma-apply-colorscheme"
+        tool.write_text(
+            '#!/bin/sh\numask 077\n'
+            'test -s "$XDG_DATA_HOME/color-schemes/$1.colors" || exit 1\n'
+            'printf "[General]\\nColorScheme=%s\\n" "$1" > "$XDG_CONFIG_HOME/kdeglobals"\n'
+        )
+        tool.chmod(0o700)
+        self.env["PATH"] = str(binaries) + ":" + os.defpath
+        globals_file = self.root.parent / "kdeglobals"
+        self.apply("kitty")
+        self.assertFalse(globals_file.exists())
+        self.assertIn("Selected RevenantA", self.apply("kde")["templates"]["kde"]["message"])
+        self.assertIn("already selected", self.apply("kde")["templates"]["kde"]["message"])
+        self.assertIn("Selected RevenantB", self.apply("kde", palette=dict(PALETTE, bg="#654321"))
+                      ["templates"]["kde"]["message"])
+        self.assertIn("ColorScheme=RevenantB", globals_file.read_text())

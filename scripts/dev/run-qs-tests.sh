@@ -92,82 +92,12 @@ run_one() {
             printf '%s\n' '#!/bin/sh' '# theme-hook: Hermes' '# Hermes colours.' \
                 'echo "hermes $THEME_SLUG" >> "$HOME/hooks.log"' > "$hook_dir/40-hermes.sh"
             chmod 755 "$hook_dir/"*.sh ;;
-        kdetheme)
-            cp -a "$root/themes" "$box/cfg/"
-            mkdir -p "$box/home/.config/cfg" "$box/home/.state/cfg" "$box/bin"
-            printf '%s\n' nord > "$box/home/.state/cfg/current"
-            printf '%s\n' '{}' > "$box/home/.config/cfg/settings.json"
-            chmod 600 "$box/home/.config/cfg/settings.json"
-            install -m 755 "$root/tests/fixtures/kde-theme/"{python3,plasma-apply-colorscheme} "$box/bin/"
-            fixture_env=(FIXTURE_PYTHON3="$(command -v python3)" PATH="$box/bin:$root/tests/bin:$PATH") ;;
-        qttheme)
-            cp -a "$root/themes" "$box/cfg/"
-            mkdir -p "$box/home/.config/"{cfg,qt5ct,qt6ct} "$box/home/.state/cfg"
-            printf 'nord\n' > "$box/home/.state/cfg/current"
-            printf '{"theme":{"hooksDisabled":["kde"]},"plugins":{"qtTheme":{"enabled":true,"token":"%064d"}}}\n' 0 > "$box/home/.config/cfg/settings.json"
-            chmod 600 "$box/home/.config/cfg/settings.json"
-            printf '[Appearance]\nstyle=Fusion\ncustom_palette=true\ncolor_scheme_path=%s\n' \
-                "$box/home/.config/cfg/integrations/qt/palette.conf" > "$box/home/.config/qt5ct/qt5ct.conf"
-            printf '[Appearance]\nstyle=Breeze\n' > "$box/home/.config/qt6ct/qt6ct.conf"
-            install -m 755 "$root/tests/fixtures/i3-auto/apply-theme-externals.sh" "$box/cfg/scripts/theming/apply-theme-externals.sh"
-            mkdir "$box/bin"
-            install -m 755 "$root/tests/fixtures/qt-theme/python3" "$box/bin/python3"
-            fixture_env=(FIXTURE_PYTHON3="$(command -v python3)" PATH="$box/bin:$root/tests/bin:$PATH") ;;
-        kittytheme|kittyenablecommit)
-            cp -a "$root/themes" "$box/cfg/"
-            mkdir -p -m 700 "$box/home/.config/cfg" "$box/home/.state/cfg"
-            printf 'nord\n' > "$box/home/.state/cfg/current"
-            if [[ $name == kittyenablecommit ]]; then
-                printf '%s\n' '{}' > "$box/home/.config/cfg/settings.json"
-                chmod 600 "$box/home/.config/cfg/settings.json"
-            fi
-            install -m 755 "$root/tests/fixtures/i3-auto/apply-theme-externals.sh" "$box/cfg/scripts/theming/apply-theme-externals.sh"
-            mkdir "$box/bin"
-            install -m 755 "$root/tests/fixtures/kitty-theme/python3" "$box/bin/python3"
-            fixture_env=(FIXTURE_PYTHON3="$(command -v python3)" PATH="$box/bin:$root/tests/bin:$PATH") ;;
         themepublication)
-            if ! command -v i3 >/dev/null || ! command -v bwrap >/dev/null \
-                || ! bwrap --unshare-all --ro-bind / / -- true; then
-                printf '%s\n' 'SKIP: theme publication needs offline i3 and bubblewrap' > "$work/$name.log"
-                return
-            fi
-            cp -a "$root"/{i3,themes} "$box/cfg/"
-            mkdir -p -m 700 "$box/home/.config/cfg" "$box/home/i3-fake" "$box/home/.state/cfg" "$box/bin"
-            printf 'nord\n' > "$box/home/.state/cfg/current"
-            install -m 755 "$root/tests/fixtures/i3-auto/apply-theme-externals.sh" "$box/cfg/scripts/theming/apply-theme-externals.sh"
-            cp "$root/tests/fixtures/theme-publication/publication.py" "$box/home/"
-            install -m 755 "$root/tests/fixtures/theme-publication/python3" "$box/bin/python3"
-            HOME="$box/home" XDG_CONFIG_HOME="$box/home/.config" python3 -B "$box/home/publication.py" \
-                "$box/cfg/scripts/i3/integration.py" stage "$box/home/.config/cfg" "$box/home/i3-fake/config"
-            fixture_env=(I3SOCK=fixture FIXTURE_PYTHON3="$(command -v python3)" PATH="$box/bin:$root/tests/bin:$PATH") ;;
-        i3integration|i3autopublish)
-            cp -a "$root"/{i3,themes} "$box/cfg/"
-            mkdir -p -m 700 "$box/home/.config/cfg" "$box/home/i3-fake"
-            mkdir -p "$box/home/.state/cfg"
-            printf 'font pango:monospace 8\n' > "$box/home/i3-fake/config"
-            printf 'nord\n' > "$box/home/.state/cfg/current"
-            printf '%s\n' '{"theme":{"hooksDisabled":["i3","gtk","qt","kde"]}}' > "$box/home/.config/cfg/settings.json"
-            chmod 600 "$box/home/.config/cfg/settings.json"
-            fixture_env=(I3SOCK=fixture)
-            if [[ $name == i3autopublish ]]; then
-                mkdir -p "$box/home/.config/cfg/hooks/theme.d"
-                printf '#!/bin/sh\n# theme-hook: Fixture i3 hook\nexit 0\n' > "$box/home/.config/cfg/hooks/theme.d/10-i3.sh"
-                chmod +x "$box/home/.config/cfg/hooks/theme.d/10-i3.sh"
-                mkdir -p "$box/home/stow/.config"
-                mv "$box/home/.config/cfg" "$box/home/stow/.config/cfg"
-                ln -s "$box/home/stow/.config/cfg" "$box/home/.config/cfg"
-                python3 -c 'import json, sys; from pathlib import Path
-path = Path(sys.argv[1]); data = json.loads(path.read_text())
-approval = dict(version=1, id="a" * 32, fingerprint="b" * 64, main=sys.argv[2], pin=str(path.parent.resolve()))
-data["plugins"] = {"i3Settings": {"integration": {"publish": True, "approval": approval}}}
-path.write_text(json.dumps(data))' "$box/home/.config/cfg/settings.json" "$box/home/i3-fake/config"
-            fi
-            mkdir "$box/bin"
-            install -m 755 "$root/tests/fixtures/i3-auto/apply-theme-externals.sh" "$box/cfg/scripts/theming/apply-theme-externals.sh"
-            mv "$box/cfg/scripts/i3/integration.py" "$box/cfg/scripts/i3/real-integration.py"
-            install -m 644 "$root/tests/fixtures/i3-auto/stub-worker.py" "$box/cfg/scripts/i3/integration.py"
-            install -m 755 "$root/tests/fixtures/i3-auto/stub-python3" "$box/bin/python3"
-            fixture_env+=(FIXTURE_PYTHON3="$(command -v python3)" PATH="$box/bin:$root/tests/bin:$PATH") ;;
+            cp -a "$root/themes" "$box/cfg/"
+            mkdir -p "$box/home/.config/cfg" "$box/home/.state/cfg" "$box/home/dotfiles"
+            printf '%s\n' nord > "$box/home/.state/cfg/current"
+            printf '%s\n' '{"plugins":{"kdeTheme":true,"qtTheme":true}}' > "$box/home/dotfiles/settings.json"
+            ln -s "$box/home/dotfiles/settings.json" "$box/home/.config/cfg/settings.json" ;;
     esac
     if [[ $name == plugins ]]; then
         mkdir "$box/bin"
@@ -178,15 +108,9 @@ path.write_text(json.dumps(data))' "$box/home/.config/cfg/settings.json" "$box/h
     run_fixture "$box" "$run/$name" "$box/raw.log" "${fixture_env[@]}"
     case "$name" in
         gtkhookpolicy) restart=REVENANT_TEST_PERSONAL_RESTART ;;
-        kdetheme) restart=REVENANT_TEST_KDE_RESTART ;;
-        kittytheme) restart=REVENANT_TEST_KITTY_RESTART ;;
-        i3integration) restart=REVENANT_TEST_I3_RESTART ;;
         plugins) restart=REVENANT_TEST_PLUGINS_RESTART ;;
     esac
     if [[ -n $restart ]] && grep -q 'RESULT: all .* passed' "$box/raw.log"; then
-        if [[ $name == kdetheme ]]; then
-            printf '%s\n' '{"plugins":{"kdeTheme":true}}' > "$box/home/.config/cfg/settings.json"
-        fi
         # Keep the fixture HOME, but start a new instance and D-Bus session.
         mkdir -m 700 "$run/$name-restart"
         run_fixture "$box" "$run/$name-restart" "$box/restart.log" "${fixture_env[@]}" "$restart=1"
@@ -218,14 +142,10 @@ done
 wait
 
 failed=0
-skipped=0
 for name in "${names[@]}"; do
     log="$work/$name.log"
     if grep -q 'RESULT: all .* passed' "$log"; then
         echo "tests: $name — $(grep -c '  ok:' "$log") assertions passed"
-    elif [[ $name == themepublication ]] && grep -q '^SKIP:' "$log"; then
-        skipped=$((skipped + 1))
-        echo "tests: $name — $(<"$log")"
     else
         failed=$((failed + 1))
         echo "tests: $name FAILED" >&2
@@ -233,5 +153,5 @@ for name in "${names[@]}"; do
             || { echo "  (no RESULT line within ${timeout_s}s; last output:)" >&2; tail -15 "$log" >&2; }
     fi
 done
-echo "tests: $((${#names[@]} - skipped)) run in $((SECONDS - start))s ($skipped skipped)"
+echo "tests: ${#names[@]} run in $((SECONDS - start))s"
 [[ $failed -eq 0 ]]

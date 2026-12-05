@@ -1,3 +1,3 @@
 #!/bin/sh
-printf '%s\n' 'The direct Kitty theme writer was retired. Use Settings → Plugins → Kitty theme, then Apply a theme and add the shown include yourself.' >&2
+printf '%s\n' 'Use Settings → Shell → Plugins → Kitty Theme, then Apply a theme and add the displayed include.' >&2
 exit 1

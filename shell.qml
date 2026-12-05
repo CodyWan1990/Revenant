@@ -12,10 +12,6 @@ import "services/power" as Power
 /// Entry point — spawns a TopBar on every connected screen,
 /// plus single-instance overlay panels (launcher, etc.).
 ShellRoot {
-    readonly property var kittyTheme: Services.PluginCatalog.kittyTheme
-    readonly property var gtkTheme: Services.PluginCatalog.gtkTheme
-    readonly property var qtTheme: Services.PluginCatalog.qtTheme
-    readonly property var kdeTheme: Services.PluginCatalog.kdeTheme
     Component.onCompleted: Power.SleepPolicy.setPageShown(false)
 
     PersistentProperties {

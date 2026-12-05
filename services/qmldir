@@ -19,7 +19,6 @@ singleton DefaultApps DefaultApps.qml
 singleton Media Media.qml
 singleton Osd Osd.qml
 singleton SettingsTabs SettingsTabs.qml
-singleton PluginCatalog PluginCatalog.qml
 singleton Radio Radio.qml
 singleton Temps Temps.qml
 singleton Cava Cava.qml

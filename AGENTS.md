@@ -220,7 +220,7 @@ restart the shell.
 
 A theme switch runs hooks: small programs that each recolour one thing.
 - **Built-in integrations:** use [Settings → Shell → Plugins](plugins/README.md).
-  For i3 window colours, see [i3 Settings](plugins/README.md#use-i3-settings); it requires an existing loaded hub.
+  For i3 window colours, enable [i3 Theme](plugins/README.md#use-i3-theme), include the generated palette and reload i3.
   KDE Theme opts in to applying a KDE scheme on committed theme changes.
   For Qt Theme, select Fusion and the managed palette in qt5ct or qt6ct.
 - **Yours:** put user-created theme integrations in `~/.config/revenant/hooks/theme.d/` as executable scripts. They appear under **Settings → Shell → Plugins → Personal**, not Bundled.

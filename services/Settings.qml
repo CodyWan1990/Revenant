@@ -309,39 +309,8 @@ QtObject {
 
     /// Preference for the bundled i3 editors, independent of WM selection.
     property bool i3SettingsEnabled: true
-    property var i3Integration: ({ publish: false })
-    // Only a confirmed loaded-hub review supplies this compare-and-save token.
-    property string i3ApprovalSettingsDigest: ""
-    readonly property bool savedI3Enabled: internal.savedI3Enabled
-    function cancelI3Approval(previous) {
-        i3ApprovalSettingsDigest = "";
-        const wasLoading = internal.loading;
-        internal.loading = true;
-        i3Integration = previous;
-        internal.loading = wasLoading;
-        // Restoring the readback is not a new approval edit.
-        delete internal.dirty.i3Integration;
-    }
-    readonly property bool i3PolicyReadable: internal.validDocument
-    readonly property string savedI3Integration: internal.savedI3Integration
-    readonly property string i3IntegrationSaveError: internal.i3IntegrationSaveError
-    property var kittyTheme: ({ enabled: false })
-    property var kittyEnableRequest: null
-    signal kittyThemeSaved()
-    readonly property string savedKittyTheme: internal.savedKittyTheme
-    readonly property string kittyThemeSaveError: internal.kittyThemeSaveError
-    property var gtkTheme: ({ enabled: false })
-    property var gtkApprovalReview: null
-    readonly property string savedGtkTheme: internal.savedGtkTheme
-    readonly property string gtkThemeSaveError: internal.gtkThemeSaveError
-    property bool qtTheme: false
-    signal qtThemeSaved()
-    readonly property bool savedQtTheme: internal.savedQtTheme
-    readonly property string qtThemeSaveError: internal.qtThemeSaveError
-    property bool kdeTheme: false
-    readonly property bool savedKdeTheme: internal.savedKdeTheme && !internal.kdeThemeSaving
-    readonly property string kdeThemeSaveError: internal.kdeThemeSaveError
-
+    /// IDs of app theme templates to publish on committed theme changes.
+    property var themeTemplates: []
 
     /// True once settings.json has been read, or ruled absent. Anything that
     /// branches on a stored value must wait for this — before it, every
@@ -409,16 +378,12 @@ QtObject {
         themeWallpapers: "theme.wallpapers",
         themePresets: "theme.presets",
         themeHooksDisabled: "theme.hooksDisabled",
+        themeTemplates: "theme.templates",
         screenshotDir: "screenshots.directory",
         screenshotNameFormat: "screenshots.nameFormat",
         screenshotAskName: "screenshots.askName",
         wmBackend: "wm.backend",
-        i3SettingsEnabled: "plugins.i3Settings.enabled",
-        i3Integration: "plugins.i3Settings.integration",
-        kittyTheme: "plugins.kittyTheme",
-        gtkTheme: "plugins.gtkTheme",
-        qtTheme: "plugins.qtTheme",
-        kdeTheme: "plugins.kdeTheme"
+        i3SettingsEnabled: "plugins.i3Settings.enabled"
     })
 
     // These hold widget-instance arrays, not scalars, so they go through
@@ -432,7 +397,7 @@ QtObject {
 
     // Plain object maps. Like sectionProps they are `var`, so `!==` compares by
     // reference and would reassign on every load; they need a value compare.
-    readonly property var objectProps: ["themeWallpapers", "themePresets", "wallpaperDirs", "themeHooksDisabled", "launcherRecentApps", "barMonitorProfiles", "barPresets", "i3Integration", "kittyTheme", "gtkTheme"]
+    readonly property var objectProps: ["themeWallpapers", "themePresets", "wallpaperDirs", "themeHooksDisabled", "launcherRecentApps", "barMonitorProfiles", "barPresets", "themeTemplates"]
 
     /// Settings whose default follows other settings. The declarations above
     /// bind to these, and a key deleted from settings.json gets the binding
@@ -654,33 +619,7 @@ QtObject {
         property bool validDocument: false
         property string diskText: ""
         property string pendingText: ""
-        property string pendingIntegrationEdits: ""
-        property string pendingI3ApprovalDigest: ""
-        property string writerError: ""
-        property string savedI3Integration: ""
-        property string pendingI3Integration: ""
-        property string readbackI3Integration: ""
-        property string i3IntegrationSaveError: ""
-        property bool savedI3Enabled: false
-        property string savedKittyTheme: ""
-        property string kittyThemeSaveError: ""
-        property var pendingKittyEnable: null
-        property string pendingKittyPolicy: ""
-        property string readbackKittyPolicy: ""
-        property string savedGtkTheme: ""
-        property string gtkThemeSaveError: ""
-        property var pendingGtkReview: null
-        property string pendingGtkPolicy: ""
-        property string readbackGtkPolicy: ""
-        property bool savedQtTheme: false
-        property string qtThemeSaveError: ""
-        property string pendingQtPolicy: ""
-        property string readbackQtPolicy: ""
-        property bool savedKdeTheme: false
-        property bool kdeThemeSaving: false
-        property string kdeThemeSaveError: ""
-        property var pendingKdeEdit: null
-        property var readbackKdeEdit: null
+        property string pendingBase: ""
         property bool saveQueued: false
         property bool reading: true  // FileView preloads the initial settings
         property bool reloadRequested: false
@@ -728,49 +667,14 @@ QtObject {
                 requestReload();
                 return;
             }
-            const confirmingPolicy = readbackI3Integration && readbackI3Integration === JSON.stringify(root.i3Integration);
-            const confirmingKitty = readbackKittyPolicy && readbackKittyPolicy === JSON.stringify(root.kittyTheme);
-            // A missing or unreadable file is not a new persisted snapshot.
-            if (!text) validDocument = false;
-            else if (!validDocument || text !== diskText) {
+            if (!text) {
+                validDocument = false;
+                diskText = "";
+            } else if (!validDocument || text !== diskText) {
                 loadFromText(text);
                 diskText = text;
             }
-            // The writer can refuse to persist a grant even on a zero exit.
-            // Compare with the actual readback, not its requested payload.
-            const document = validDocument ? JSON.parse(text) : null;
-            const persisted = dig(document, root.schema.i3Integration);
-            const enabled = dig(document, root.schema.i3SettingsEnabled);
-            savedI3Enabled = validDocument && (enabled === undefined || enabled === true);
-            savedI3Integration = JSON.stringify(persisted) ?? "";
-            if (confirmingPolicy)
-                i3IntegrationSaveError = readbackI3Integration === savedI3Integration ? ""
-                    : "Could not confirm the automatic i3 publication setting on disk.";
-            readbackI3Integration = "";
-            savedKittyTheme = JSON.stringify(dig(document, root.schema.kittyTheme)) ?? "";
-            const kittyConfirmed = confirmingKitty && savedKittyTheme === readbackKittyPolicy
-                && savedKittyTheme === JSON.stringify(root.kittyTheme);
-            if (confirmingKitty && !kittyConfirmed)
-                kittyThemeSaveError = "Could not confirm the Kitty setting on disk.";
-            readbackKittyPolicy = "";
-            if (kittyConfirmed) root.kittyThemeSaved();
-            savedGtkTheme = JSON.stringify(dig(document, root.schema.gtkTheme)) ?? "";
-            if (readbackGtkPolicy && readbackGtkPolicy === JSON.stringify(root.gtkTheme) && savedGtkTheme !== readbackGtkPolicy)
-                gtkThemeSaveError = "Could not confirm the GTK setting on disk.";
-            readbackGtkPolicy = "";
-            const qt = dig(document, root.schema.qtTheme);
-            savedQtTheme = qtEnabled(qt);
-            const confirmingQt = readbackQtPolicy && readbackQtPolicy === JSON.stringify(root.qtTheme);
-            const qtConfirmed = confirmingQt && readbackQtPolicy === JSON.stringify(qt);
-            if (confirmingQt && !qtConfirmed) qtThemeSaveError = "Could not confirm the Qt setting on disk.";
-            readbackQtPolicy = "";
-            savedKdeTheme = dig(document, root.schema.kdeTheme) === true;
-            if (readbackKdeEdit !== null && readbackKdeEdit === root.kdeTheme && savedKdeTheme !== readbackKdeEdit)
-                kdeThemeSaveError = "Could not confirm the KDE setting on disk.";
-            readbackKdeEdit = null;
-            kdeThemeSaving = !!dirty.kdeTheme;
             loaded = true;
-            if (qtConfirmed && qt === true) root.qtThemeSaved();
             if (saveQueued && !saveTimer.running) saveToFile();
         }
 
@@ -782,14 +686,6 @@ QtObject {
         function scheduleSave(prop) {
             if (!loaded || loading) return;
             if (prop) dirty[prop] = true;
-            if (prop === "i3Integration") i3IntegrationSaveError = "";
-            if (prop === "kittyTheme") kittyThemeSaveError = "";
-            if (prop === "gtkTheme") gtkThemeSaveError = "";
-            if (prop === "qtTheme") qtThemeSaveError = "";
-            if (prop === "kdeTheme") {
-                kdeThemeSaving = true;
-                kdeThemeSaveError = "";
-            }
             saveTimer.restart();
         }
 
@@ -801,9 +697,28 @@ QtObject {
                 (o === undefined || o === null) ? undefined : o[k], obj);
         }
 
-        function qtEnabled(value) {
-            return value === true || (value?.enabled === true && typeof value.token === "string"
-                && Object.keys(value).length === 2 && value.token.length === 64 && /^[a-f0-9]+$/.test(value.token));
+        function legacyTemplates(plugins) {
+            if (!plugins) return undefined;
+            const result = [];
+            const hasToken = value => value?.enabled === true
+                && typeof value.token === "string" && /^[0-9a-f]{64}$/.test(value.token);
+            const kitty = plugins.kittyTheme;
+            if (kitty?.enabled === true && kitty.approval?.version === 1
+                    && /^[0-9a-f]{32}$/.test(kitty.approval.id)
+                    && /^[0-9a-f]{64}$/.test(kitty.approval.root)
+                    && typeof kitty.approval.parent === "string"
+                    && /^(|[0-9a-f]{64})$/.test(kitty.approval.parent))
+                result.push("kitty");
+            if (plugins.qtTheme === true || hasToken(plugins.qtTheme)) result.push("qt");
+            if (hasToken(plugins.gtkTheme)) result.push("gtk");
+            if (plugins.kdeTheme === true) result.push("kde");
+            const i3 = plugins.i3Settings;
+            if ((i3?.enabled === undefined || i3.enabled === true) && i3?.integration?.publish === true
+                    && i3.integration.approval?.version === 1
+                    && /^[0-9a-f]{32}$/.test(i3.integration.approval.id)
+                    && /^[0-9a-f]{64}$/.test(i3.integration.approval.fingerprint))
+                result.push("i3");
+            return result;
         }
 
         function loadFromText(raw) {
@@ -818,6 +733,9 @@ QtObject {
                 const present = {};
                 for (const prop in root.schema) {
                     let v = dig(j, root.schema[prop]);
+                    if (prop === "themeTemplates" && v === undefined) v = legacyTemplates(j?.plugins);
+                    if (prop === "themeTemplates" && v !== undefined)
+                        v = Array.isArray(v) ? [...new Set(v.filter(id => typeof id === "string"))] : [];
                     if (v !== undefined) present[prop] = true;
                     if (dirty[prop]) continue;
                     if (v === undefined) {
@@ -827,11 +745,7 @@ QtObject {
                         if (inFile[prop]) root.restoreDefault(prop);
                         continue;
                     }
-                    if (prop === "qtTheme") {
-                        root.qtTheme = qtEnabled(v);
-                    } else if (prop === "kdeTheme") {
-                        root.kdeTheme = v === true;
-                    } else if (root.sectionProps.indexOf(prop) >= 0) {
+                    if (root.sectionProps.indexOf(prop) >= 0) {
                         // normalizeSection mints new objects every call, and `var`
                         // properties compare by reference — so assigning an equal
                         // array still emits barLeftChanged. That resets TopBar's
@@ -887,211 +801,54 @@ QtObject {
         // status for writes; FileView only ever reads bytes from disk.
         property Process writer: Process {
             command: ["python3", "-c", `
-import hashlib, json, os, runpy, select, stat, sys, tempfile
-from contextlib import ExitStack
+import json, os, stat, sys, tempfile
 from pathlib import Path
 
-logical_path = Path(sys.argv[1])
-path = logical_path.resolve()
+logical = Path(sys.argv[1])
+path = logical.resolve()
+previous, payload = json.load(sys.stdin)
 path.parent.mkdir(parents=True, exist_ok=True)
-mode = None
-if path.exists():
-    info = path.stat()
-    if not stat.S_ISREG(info.st_mode) or not os.access(path, os.W_OK):
-        raise OSError(f"not a writable regular file: {path}")
-    mode = info.st_mode & 0o777
 
-edited_policy, expected_digest, kitty_enable, gtk_review, qt_edited, kde_edited = json.loads(sys.argv[2])
-payload = sys.stdin.buffer.readline() if expected_digest or kitty_enable or gtk_review else sys.stdin.buffer.read()
-data = json.loads(payload)  # Never publish a partial payload if its pipe closes early.
-plugin = data["plugins"]["i3Settings"]
-policy = plugin.get("integration")
-check_consent = isinstance(policy, dict) and policy.get("publish") is True
-if expected_digest and not check_consent:
-    raise ValueError("expected a confirmed i3 publication approval")
-def stamp():
+def current():
+    if logical.resolve() != path:
+        sys.exit(75)
     try:
         info = path.stat()
-        return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
     except FileNotFoundError:
-        return None
+        return "", None
+    if not stat.S_ISREG(info.st_mode) or not os.access(path, os.W_OK):
+        raise OSError(f"not a writable regular file: {path}")
+    return path.read_bytes().decode("utf-8"), info.st_mode & 0o777
 
-def unique(pairs):
-    obj = {}
-    for key, value in pairs:
-        if key in obj:
-            raise ValueError("duplicate settings key")
-        obj[key] = value
-    return obj
-
-if check_consent:
-    previous = None
-    old_bytes = b""
-    observed = stamp()
-    try:
-        old_bytes = path.read_bytes()
-        old = json.loads(old_bytes.decode("utf-8"), object_pairs_hook=unique)
-        old_plugin = old.get("plugins", {}).get("i3Settings", {})
-        if type(old_plugin.get("enabled", True)) is bool and old.get("wm", {}).get("backend", "auto") in ("auto", "i3", "none"):
-            previous = old_plugin.get("integration")
-    except (OSError, ValueError, AttributeError):
-        pass
-    if edited_policy and (not expected_digest or plugin.get("enabled", True) is not True
-                          or observed is None or f"{observed[0]}:{observed[1]}:{hashlib.sha256(old_bytes).hexdigest()}" != expected_digest):
-        raise ValueError("Settings changed after i3 approval review; review again")
-    # An unrelated Settings save must not turn ambiguous or removed consent
-    # into a valid grant by rewriting the last-wins QML view of settings.json.
-    if not edited_policy and previous != policy:
-        plugin["integration"] = {"publish": False}
-        payload = json.dumps(data, indent=2).encode("utf-8")
-kitty = data["plugins"].get("kittyTheme")
-kitty_enabled = isinstance(kitty, dict) and kitty.get("enabled") is True
-if kitty_enable and not kitty_enabled:
-    raise ValueError("expected Kitty enable request")
-if kitty_enabled and not kitty_enable:
-    # Never turn the general loader's last-wins view of duplicate, malformed
-    # or replaced consent into an enabled policy on an unrelated save.
-    kitty_observed = stamp()
-    try:
-        old_kitty = json.loads(path.read_bytes().decode("utf-8"), object_pairs_hook=unique)["plugins"]["kittyTheme"]
-    except (OSError, ValueError, KeyError, TypeError):
-        old_kitty = None
-    if json.dumps(old_kitty, sort_keys=True) != json.dumps(kitty, sort_keys=True):
-        data["plugins"]["kittyTheme"] = {"enabled": False}
-gtk = data["plugins"].get("gtkTheme")
-gtk_enabled = isinstance(gtk, dict) and gtk.get("enabled") is True
-if gtk_review and (not gtk_enabled or gtk_review["hooks"] != data.get("theme", {}).get("hooksDisabled", [])):
-    raise ValueError("expected reviewed GTK approval and matching hook settings")
-if gtk_enabled:
-    gtk_observed = stamp()
-if gtk_enabled and not gtk_review:
-    # An unrelated write must not turn malformed or removed consent into a grant.
-    try:
-        decode = runpy.run_path(sys.argv[4])["decode"]
-        old_gtk = decode(path.read_bytes().decode("utf-8"))["plugins"]["gtkTheme"]
-    except (OSError, ValueError, KeyError, TypeError):
-        old_gtk = None
-    if json.dumps(old_gtk, sort_keys=True) != json.dumps(gtk, sort_keys=True):
-        data["plugins"]["gtkTheme"] = {"enabled": False}
-preserve_qt = data["plugins"].get("qtTheme") is True and not qt_edited
-if preserve_qt:
-    # A routine save must not turn a stale or ambiguous load into consent.
-    qt_worker = runpy.run_path(sys.argv[5])
-    qt_observed = stamp()
-    try:
-        old_qt = qt_worker["decode"](path.read_bytes().decode("utf-8"))["plugins"]["qtTheme"]
-    except (OSError, ValueError, KeyError, TypeError):
-        old_qt = None
-    data["plugins"]["qtTheme"] = qt_worker["enabled"](old_qt)
-preserve_kde = data["plugins"].get("kdeTheme") is True and not kde_edited
-if kde_edited or preserve_kde:
-    kde_observed = stamp()
-    if logical_path.is_symlink() or (path.exists() and path.stat().st_nlink != 1):
-        raise ValueError("use a regular, unlinked Settings file for KDE Theme")
-if preserve_kde:
-    # Other settings edits must not restore withdrawn or ambiguous permission.
-    try:
-        decode = runpy.run_path(sys.argv[6])["decode"]
-        old_kde = decode(path.read_bytes().decode("utf-8"))["plugins"]["kdeTheme"]
-    except (OSError, ValueError, KeyError, TypeError):
-        old_kde = None
-    data["plugins"]["kdeTheme"] = old_kde is True
-if expected_digest or kitty_enable or kitty_enabled or gtk_enabled or preserve_qt or preserve_kde:
-    payload = json.dumps(data, indent=2, ensure_ascii=False).encode("utf-8")
+seen, mode = current()
+if previous != seen:
+    sys.exit(75)
 fd, temp = tempfile.mkstemp(dir=path.parent)
 try:
     with os.fdopen(fd, "wb") as stream:
         if mode is not None:
             os.fchmod(stream.fileno(), mode)
-        stream.write(payload)
+        stream.write(payload.encode("utf-8"))
         stream.flush()
         os.fsync(stream.fileno())
-    if check_consent and stamp() != observed:
-        raise ValueError("settings changed while saving i3 publication consent")
-    if expected_digest:
-        print("REVENANT_I3_APPROVAL_READY", file=sys.stderr, flush=True)
-        if not select.select([sys.stdin], [], [], 3)[0] or sys.stdin.buffer.readline() != b"save\\n":
-            raise ValueError("i3 approval was withdrawn before saving")
-        if logical_path.resolve() != path or stamp() != observed:
-            raise ValueError("settings changed at i3 approval commit")
-    if kitty_enabled and not kitty_enable and stamp() != kitty_observed:
-        raise ValueError("Settings changed while preserving Kitty consent")
-    if gtk_enabled and not gtk_review and stamp() != gtk_observed:
-        raise ValueError("Settings changed while preserving GTK consent")
-    with ExitStack() as checks:
-        if kitty_enable:
-            enable = runpy.run_path(sys.argv[3])["enable_write"]
-            check_kitty, kitty_root_fd = checks.enter_context(enable(logical_path.parent, kitty_enable["hooks"], kitty_enable["token"], kitty))
-            print("REVENANT_KITTY_ENABLE_READY", file=sys.stderr, flush=True)
-            if not select.select([sys.stdin], [], [], 3)[0] or sys.stdin.buffer.readline() != b"save\\n":
-                raise ValueError("Kitty enable was withdrawn before saving")
-        if gtk_review:
-            approve = runpy.run_path(sys.argv[4])["approval_write"]
-            check = checks.enter_context(approve(logical_path.parent, gtk_review["hooks"], gtk_review["token"], gtk,
-                                                already_locked=bool(kitty_enable)))
-            print("REVENANT_GTK_APPROVAL_READY", file=sys.stderr, flush=True)
-            if not select.select([sys.stdin], [], [], 3)[0] or sys.stdin.buffer.readline() != b"save\\n":
-                raise ValueError("GTK approval was withdrawn before saving")
-        if kitty_enable:
-            kitty_missing = check_kitty()
-            if logical_path.resolve() != path or kitty_enable["hooks"] != data.get("theme", {}).get("hooksDisabled", []):
-                raise ValueError("Settings path or Kitty hook policy changed before saving")
-        if gtk_review:
-            check()
-            if logical_path.resolve() != path or stamp() != gtk_observed:
-                raise ValueError("Settings changed at GTK approval commit")
-        if preserve_qt and (logical_path.resolve() != path or stamp() != qt_observed):
-            raise ValueError("Settings changed while saving Qt consent")
-        if (kde_edited or preserve_kde) and (logical_path.resolve() != path or logical_path.is_symlink() or stamp() != kde_observed):
-            raise ValueError("Settings changed while saving KDE Theme")
-        if kitty_enable and kitty_missing:
-            # An ordinary first save can win after the final Kitty check.
-            try:
-                os.link(Path(temp).name, path.name, src_dir_fd=kitty_root_fd,
-                        dst_dir_fd=kitty_root_fd, follow_symlinks=False)
-            except FileExistsError:
-                raise ValueError("Settings appeared before saving; enable Kitty again") from None
-        elif gtk_review and gtk_observed is None:
-            os.link(temp, path, follow_symlinks=False)
-        else:
-            os.replace(temp, path)
-        if kitty_enable:
-            os.fsync(kitty_root_fd)
+    if current() != (seen, mode):
+        sys.exit(75)
+    if mode is None:
+        try:
+            os.link(temp, path)
+        except FileExistsError:
+            sys.exit(75)
+    else:
+        os.replace(temp, path)
 finally:
     Path(temp).unlink(missing_ok=True)
-`, internal.settingsPath, internal.pendingIntegrationEdits, Services.Paths.script("theming/kitty-integration.py"), Services.Paths.script("theming/gtk-integration.py"), Services.Paths.script("theming/qt-integration.py"), Services.Paths.script("theming/kde-integration.py")]
-            stderr: SplitParser {
-                onRead: line => {
-                    if (line === "REVENANT_I3_APPROVAL_READY" && internal.pendingI3ApprovalDigest) {
-                        const granted = root.i3SettingsEnabled
-                            && root.i3ApprovalSettingsDigest === internal.pendingI3ApprovalDigest
-                            && JSON.stringify(root.i3Integration) === internal.pendingI3Integration;
-                        internal.writer.write(granted ? "save\n" : "cancel\n");
-                        if ((!internal.pendingKittyEnable && !internal.pendingGtkReview) || !granted) internal.writer.stdinEnabled = false;
-                    } else if (line === "REVENANT_KITTY_ENABLE_READY" && internal.pendingKittyEnable) {
-                        const granted = root.kittyEnableRequest === internal.pendingKittyEnable
-                            && JSON.stringify(root.themeHooksDisabled) === JSON.stringify(internal.pendingKittyEnable.hooks)
-                            && JSON.stringify(root.kittyTheme) === internal.pendingKittyPolicy;
-                        internal.writer.write(granted ? "save\n" : "cancel\n");
-                        if (!internal.pendingGtkReview || !granted) internal.writer.stdinEnabled = false;
-                    } else if (line === "REVENANT_GTK_APPROVAL_READY" && internal.pendingGtkReview) {
-                        const granted = root.gtkApprovalReview === internal.pendingGtkReview
-                            && JSON.stringify(root.themeHooksDisabled) === JSON.stringify(internal.pendingGtkReview.hooks)
-                            && JSON.stringify(root.gtkTheme) === internal.pendingGtkPolicy;
-                        internal.writer.write(granted ? "save\n" : "cancel\n");
-                        internal.writer.stdinEnabled = false;
-                    } else internal.writerError += line + "\n";
-                }
-            }
+`, internal.settingsPath]
+            stderr: StdioCollector { id: writerError }
             onStarted: {
-                if (internal.pendingI3ApprovalDigest || internal.pendingKittyEnable || internal.pendingGtkReview)
-                    this.write(JSON.stringify(JSON.parse(internal.pendingText)) + "\n");
-                else {
-                    this.write(internal.pendingText);
-                    this.stdinEnabled = false;
-                }
+                this.write(JSON.stringify([internal.pendingBase, internal.pendingText]));
+                this.stdinEnabled = false;
             }
-            onExited: (code, status) => internal.finishSave(code === 0 && status === 0, internal.writerError.trim()) // qmllint disable signal-handler-parameters
+            onExited: (code, status) => internal.finishSave(code === 0 && status === 0, writerError.text.trim(), code === 75 && status === 0) // qmllint disable signal-handler-parameters
             // 0.3 reports failed starts via runningChanged, without exited.
             onRunningChanged: if (!this.running && internal.pendingText)
                 internal.finishSave(false, "could not start settings writer")
@@ -1106,84 +863,12 @@ finally:
             }
             saveQueued = false;
             pendingText = toJson();
-            pendingI3ApprovalDigest = dirty.i3Integration ? root.i3ApprovalSettingsDigest : "";
-            pendingKittyPolicy = dirty.kittyTheme ? JSON.stringify(root.kittyTheme) : "";
-            pendingKittyEnable = dirty.kittyTheme ? root.kittyEnableRequest : null;
-            pendingGtkPolicy = dirty.gtkTheme ? JSON.stringify(root.gtkTheme) : "";
-            pendingGtkReview = dirty.gtkTheme ? root.gtkApprovalReview : null;
-            pendingQtPolicy = dirty.qtTheme ? JSON.stringify(root.qtTheme) : "";
-            pendingKdeEdit = dirty.kdeTheme ? root.kdeTheme : null;
-            pendingIntegrationEdits = JSON.stringify([!!dirty.i3Integration, pendingI3ApprovalDigest, pendingKittyEnable, pendingGtkReview, !!dirty.qtTheme, pendingKdeEdit !== null]);
-            pendingI3Integration = dirty.i3Integration ? JSON.stringify(root.i3Integration) : "";
-            writerError = "";
+            pendingBase = diskText;
             writer.stdinEnabled = true;
             writer.running = true;
         }
 
-        function finishSave(success, error) {
-            if (pendingKdeEdit !== null) {
-                if (success) readbackKdeEdit = pendingKdeEdit;
-                else if (pendingKdeEdit === root.kdeTheme)
-                    kdeThemeSaveError = "Could not save the KDE setting: " + (error || "Settings writer failed.");
-                pendingKdeEdit = null;
-            }
-            if (pendingQtPolicy) {
-                if (success) readbackQtPolicy = pendingQtPolicy;
-                else if (pendingQtPolicy === JSON.stringify(root.qtTheme)) {
-                    if (root.qtTheme) {
-                        loading = true;
-                        root.qtTheme = false;
-                        loading = false;
-                        delete dirty.qtTheme;
-                    }
-                    qtThemeSaveError = "Could not save the Qt setting: " + (error || "Settings writer failed.");
-                }
-                pendingQtPolicy = "";
-            }
-            if (pendingGtkPolicy) {
-                if (success) readbackGtkPolicy = pendingGtkPolicy;
-                if (pendingGtkPolicy === JSON.stringify(root.gtkTheme)) {
-                    if (!success) {
-                        if (pendingGtkReview) {
-                            loading = true;
-                            root.gtkTheme = { enabled: false };
-                            loading = false;
-                            delete dirty.gtkTheme;
-                        }
-                        gtkThemeSaveError = "Could not save the GTK setting: " + (error || "Settings writer failed.");
-                    }
-                    root.gtkApprovalReview = null;
-                }
-                pendingGtkPolicy = "";
-                pendingGtkReview = null;
-            }
-            if (pendingKittyPolicy) {
-                if (success) readbackKittyPolicy = pendingKittyPolicy;
-                if (pendingKittyPolicy === JSON.stringify(root.kittyTheme)) {
-                    if (!success) {
-                        if (pendingKittyEnable) {
-                            loading = true;
-                            root.kittyTheme = { enabled: false };
-                            loading = false;
-                        }
-                        kittyThemeSaveError = "Could not save the Kitty setting: " + (error || "Settings writer failed.");
-                    }
-                    root.kittyEnableRequest = null;
-                }
-                pendingKittyPolicy = "";
-                pendingKittyEnable = null;
-            }
-            if (pendingI3Integration) {
-                if (success) readbackI3Integration = pendingI3Integration;
-                if (pendingI3Integration === JSON.stringify(root.i3Integration)) {
-                    if (success) root.i3ApprovalSettingsDigest = "";
-                    else {
-                        root.cancelI3Approval(savedI3Integration ? JSON.parse(savedI3Integration) : { publish: false });
-                        i3IntegrationSaveError = "Could not save the automatic i3 publication setting: " + (error || "Settings writer failed.");
-                    }
-                }
-                pendingI3Integration = "";
-            }
+        function finishSave(success, error, changed = false) {
             if (success) {
                 const saved = JSON.parse(pendingText);
                 const present = {};
@@ -1199,6 +884,8 @@ finally:
                 }
                 inFile = present;
                 diskText = pendingText;
+            } else if (changed) {
+                saveQueued = true;
             } else {
                 console.warn("Settings: save failed:", error || "settings writer exited unsuccessfully");
             }

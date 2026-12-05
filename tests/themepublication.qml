@@ -2,108 +2,115 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import "services" as Services
 import "panels" as Panels
+import "services" as Services
 
 ShellRoot {
     id: root
-    readonly property var i3: Services.PluginCatalog.i3Settings
-    readonly property var kitty: Services.PluginCatalog.bundled.find(p => p.pluginId === "kitty-theme")
-    readonly property string folder: Services.Paths.configDir + "/integrations/"
     property int step: 0
     property int failures: 0
-    property int settled: 0
-    property string i3Before: ""
-    property string kittyBefore: ""
+    property string firstKittyPalette: ""
 
-    Panels.ThemePicker { id: picker; closeOnFocusLoss: false }
-    FileView { id: disk; blockAllReads: true; printErrors: false }
-    FileView { id: mode; path: Services.Paths.home + "/publication-mode"; blockWrites: true }
-    FileView { id: source; path: Services.Paths.themesDir + "/gruvbox.json"; blockAllReads: true; blockWrites: true }
+    Panels.SettingsWindow { id: win; closeOnFocusLoss: false }
+    FileView { id: file; blockAllReads: true; printErrors: false }
+    Component.onCompleted: win.openPage("plugins")
 
     function read(path) {
-        disk.path = "";
-        disk.path = "file://" + path;
-        return disk.text();
+        file.path = path;
+        file.reload();
+        return file.text();
     }
-    function mark(name) { return read(Services.Paths.home + "/" + name) === "ready"; }
+
+    function find(item, name) {
+        if (item.objectName === name) return item;
+        for (const child of item.children ?? []) {
+            const target = find(child, name);
+            if (target) return target;
+        }
+        return null;
+    }
+
     function check(ok, message) {
         console.warn((ok ? "  ok: " : "FAIL: ") + message);
         if (!ok) failures++;
     }
+
     function finish() {
         poll.stop();
-        console.warn(failures ? "RESULT: Theme publication FAILED" : "RESULT: all Theme publication tests passed");
+        console.warn(failures ? "RESULT: theme templates FAILED" : "RESULT: all theme templates passed");
     }
 
     Timer {
         id: poll
-        interval: 80
+        interval: 100
         repeat: true
         running: true
         property int ticks: 0
         onTriggered: {
-            if (++ticks > 175) {
-                root.check(false, "publication stalled at step " + root.step + ": " + root.i3.status + " / " + root.kitty.status);
-                root.finish(); return;
+            if (++ticks > 100) {
+                root.check(false, "theme templates timed out at step " + root.step);
+                root.finish();
+                return;
             }
-            if (!Services.Settings.ready || !Services.Wm.has("i3Config") || Services.Theme.loading) return;
-            const i3File = root.read(root.folder + "i3/colors.config");
-            const kittyFile = root.read(root.folder + "kitty/revenant.conf");
-            const payloads = root.read(Services.Paths.home + "/i3-payloads").trim().split("\n").filter(Boolean);
-            const outcome = root.i3.integrationWriteOutcome;
+            const settings = Services.Settings;
+            const theme = Services.Theme;
+            const config = Services.Paths.configDir;
+            const base = config + "/integrations/";
+            const disk = JSON.parse(root.read(Quickshell.env("HOME") + "/dotfiles/settings.json") || "{}");
+            const page = win.loadedPage;
+            if (!page || !settings.ready || !theme.slugs.includes("nord") || !theme.currentSlug) return;
+            const kitty = root.find(page, "kittyThemeToggle");
+            if (!kitty) return;
             switch (root.step) {
             case 0:
-                if (!root.i3.policySaved || !root.kitty.saved) return;
-                mode.setText("projection");
-                picker.open(); picker.audition("dracula"); picker.applyPreview(); picker.audition("nord");
-                root.step++; break;
+                root.check(settings.themeTemplates.join() === "qt,kde" && !kitty.checked,
+                           "legacy opt-ins migrate and other templates default off");
+                root.check(!root.read(base + "qt/palette.conf"), "startup does not publish templates");
+                Services.Colors.previewSlug = "dracula";
+                root.find(page, "kdeThemeToggle").toggled(false);
+                kitty.toggled(true);
+                root.find(page, "i3ThemeToggle").toggled(true);
+                settings.i3SettingsEnabled = false;
+                settings.barHeight = 34;
+                root.step++;
+                break;
             case 1:
-                if (root.i3.integrationWorker.running || !outcome || root.kitty.outcome?.status !== "created") return;
-                root.check(payloads.length === 1 && Object.keys(JSON.parse(payloads[0])).sort().join(" ") === "bg blue fg red selection"
-                    && outcome.kind === "ok" && i3File.includes("client.focused #bd93f9 #282a36 #f8f8f2 #bd93f9 #bd93f9\n")
-                    && i3File.includes("client.urgent #ff5555 #282a36 #f8f8f2 #ff5555 #ff5555\n")
-                    && i3File.includes("client.unfocused #44475a #282a36 #f8f8f2 #44475a #44475a\n"),
-                    "actual QML worker argv has five committed roles and writes i3 colours: " + outcome.message);
-                root.check(kittyFile.includes("background #282a36\n") && picker.previewSlug === "nord",
-                    "the same Apply writes Kitty colours, not the later preview");
-                picker.close();
-                root.i3Before = i3File; root.kittyBefore = kittyFile;
-                mode.setText("contended");
-                picker.open(); picker.audition("gruvbox"); picker.applyPreview();
-                root.step++; break;
+                if (disk.bar?.height !== 34) return;
+                root.check(disk.theme?.templates?.join() === "qt,kitty,i3" && disk.plugins?.i3Settings?.enabled === false,
+                           "the linked Settings file saves template opt-outs, i3 editor preference and bar height");
+                root.check(!root.read(base + "kitty/revenant.conf"), "toggles and preview do not publish");
+                theme.reapplyExternals();
+                root.step++;
+                break;
             case 2:
-                if (!root.mark("contended-i3-at-lock") || ++root.settled < 3) return;
-                root.check(root.i3.integrationWorker.running && i3File === root.i3Before && kittyFile === root.kittyBefore,
-                    "the i3 worker waits while the real Kitty worker owns the root lock");
-                const changed = JSON.parse(source.text());
-                changed.palette.bg = "c14880";
-                source.setText(JSON.stringify(changed));
-                mode.setText("release");
-                root.step++; break;
+                root.check(!theme.templatesRunning && !root.read(base + "qt/palette.conf"),
+                           "rerunning personal hooks does not publish templates");
+                theme.apply("nord");
+                root.step++;
+                break;
             case 3:
-                if (root.i3.integrationWorker.running || root.kitty.outcome?.status !== "updated") return;
-                root.check(payloads.length === 2 && JSON.parse(payloads[1]).bg === "#282828" && outcome.kind === "ok"
-                    && i3File.includes("client.background #282828\n") && kittyFile.includes("background #282828\n"),
-                    "one contended Apply publishes the immutable palette to both private outputs: " + outcome.message);
-                root.i3Before = i3File;
-                mode.setText("revoke");
-                Services.Theme.apply("nord");
-                root.step++; break;
+                if (!theme.templateResults.kitty || theme.templatesRunning) return;
+                root.firstKittyPalette = root.read(base + "kitty/revenant.conf");
+                root.check(root.firstKittyPalette.includes("background #2e3440") && root.read(base + "qt/palette.conf").includes("#2e3440"),
+                           "committing Nord publishes the opted-in Kitty and Qt palettes");
+                root.check(root.read(base + "i3/colors.config").includes("client.background #2e3440"),
+                           "i3 publishes from a fresh setup with its editors disabled");
+                kitty.toggled(false);
+                root.step++;
+                break;
             case 4:
-                if (!root.mark("revoke-i3-at-lock")) return;
-                Services.Settings.i3SettingsEnabled = false;
-                root.step++; break;
+                if (disk.theme?.templates?.join() !== "qt,i3") return;
+                theme.apply("gruvbox");
+                root.step++;
+                break;
             case 5:
-                if (Services.Settings.savedI3Enabled) return;
-                mode.setText("release");
-                root.step++; break;
-            case 6:
-                if (root.i3.integrationWorker.running || !kittyFile.includes("background #2e3440\n")) return;
-                root.check(payloads.length === 3 && i3File === root.i3Before && outcome.kind === "error"
-                    && outcome.message.includes("not authorized on disk") && !root.mark("unexpected-reload"),
-                    "saved revocation while waiting blocks i3 without blocking Kitty or queuing a reload: " + outcome.message);
-                root.finish(); break;
+                if (!root.read(base + "qt/palette.conf").includes("#282828") || theme.templatesRunning) return;
+                root.check(root.read(base + "kitty/revenant.conf") === root.firstKittyPalette,
+                           "turning a template off keeps its last generated file");
+                root.check(root.read(base + "i3/colors.config").includes("client.background #282828"),
+                           "subsequent Apply updates the still-enabled i3 palette");
+                root.finish();
+                break;
             }
         }
     }

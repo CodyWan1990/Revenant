@@ -1,0 +1,496 @@
+#!/usr/bin/env python3
+"""Publish opted-in app themes to fixed, Revenant-managed paths."""
+from contextlib import ExitStack
+import fcntl
+import getopt
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import shutil
+import signal
+import socket
+import stat
+import subprocess
+import sys
+import time
+import uuid
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / 'shared'))
+from integration_io import DIR, HEX, file_stamp, identity, mount, opened, owned_dir, owned_file, rename
+
+hooks = runpy.run_path(str(HERE / 'theme-hooks.py'))
+ROLES = 'bg fg comment selection red green yellow blue mauve cyan'.split()
+
+ADWAITA = {
+    'accent_color': 'blue', 'accent_bg_color': 'blue', 'accent_fg_color': 'bg',
+    'window_bg_color': 'bg', 'window_fg_color': 'fg', 'view_bg_color': 'bg', 'view_fg_color': 'fg',
+    'headerbar_bg_color': 'selection', 'headerbar_fg_color': 'fg', 'headerbar_border_color': 'selection',
+    'headerbar_backdrop_color': 'bg', 'card_bg_color': 'selection', 'card_fg_color': 'fg',
+    'popover_bg_color': 'selection', 'popover_fg_color': 'fg', 'dialog_bg_color': 'bg', 'dialog_fg_color': 'fg',
+    'sidebar_bg_color': 'bg', 'sidebar_fg_color': 'fg', 'destructive_bg_color': 'red',
+    'destructive_fg_color': 'bg', 'destructive_color': 'red', 'success_color': 'green',
+    'success_bg_color': 'green', 'warning_color': 'yellow', 'warning_bg_color': 'yellow',
+    'error_color': 'red', 'error_bg_color': 'red',
+}
+GTK3 = dict(theme_bg_color='bg', theme_fg_color='fg', theme_base_color='bg', theme_text_color='fg',
+            theme_selected_bg_color='blue', theme_selected_fg_color='bg', insensitive_bg_color='bg',
+            insensitive_fg_color='comment', insensitive_base_color='selection', borders='selection',
+            unfocused_borders='selection')
+
+
+ACTIVE = 'fg selection fg comment bg comment fg fg fg bg bg black blue bg blue mauve selection bg selection fg comment blue'.split()
+DISABLED = 'comment selection fg comment bg comment comment fg comment bg bg black selection comment blue mauve selection bg selection fg comment blue'.split()
+
+GTK_SLOTS = ('RevenantGtkA', 'RevenantGtkB')
+THEME_NAME = re.compile(rb'(?m)^[^\S\r\n]*Net/ThemeName[ \t]+"([^"\\\r\n]+)"[ \t]*(?:#[^\r\n]*)?\r?$')
+
+I3_COLOURS = {
+    'focused': 'blue bg fg blue blue',
+    'focused_inactive': 'selection bg fg selection selection',
+    'unfocused': 'selection bg fg selection selection',
+    'urgent': 'red bg fg red red',
+    'placeholder': 'selection bg fg selection selection',
+    'background': 'bg',
+}
+
+
+def kitty_palette(palette):
+    directives = dict(background='bg', foreground='fg', selection_background='selection',
+                      selection_foreground='bg', cursor='fg', url_color='cyan',
+                      active_tab_foreground='bg', active_tab_background='fg',
+                      inactive_tab_foreground='bg', inactive_tab_background='comment')
+    normal = 'bg red green yellow blue mauve cyan fg'.split()
+    bright = 'comment red green yellow blue mauve cyan fg'.split()
+    directives.update((f'color{i}', role) for i, role in enumerate(normal + bright))
+    return ('cursor_text_color background\n' + ''.join(
+        f'{directive} {palette[role]}\n' for directive, role in directives.items())).encode('ascii')
+
+
+def qt_palette(palette):
+    palette = dict(palette, black='#000000')
+    return ('[ColorScheme]\n' + ''.join(f'{group}_colors=' + ', '.join(palette[role] for role in roles) + '\n'
+            for group, roles in (('active', ACTIVE), ('disabled', DISABLED), ('inactive', ACTIVE)))).encode('ascii')
+
+
+def refresh_qtct(config_home):
+    refreshed = False
+    with opened(config_home.resolve(), DIR) as parent, ExitStack() as stack:
+        for tool in ('qt5ct', 'qt6ct'):
+            try:
+                folder = owned_dir(tool, parent, mask=0o002)
+                stack.callback(os.close, folder)
+                # qtct watches its config directory for changes.
+                os.utime(folder, ns=(os.fstat(folder).st_atime_ns, time.time_ns()))
+                refreshed = True
+            except (OSError, ValueError):
+                continue
+    return refreshed
+
+
+def css_palette(palette, roles):
+    return ''.join(f'@define-color {name} {palette[role]};\n'
+                   for name, role in roles.items()).encode()
+
+
+def active_scheme(config):
+    try:
+        stamp, raw = owned_file('kdeglobals', config)
+    except FileNotFoundError:
+        stamp, raw = None, b''
+    general = False
+    selected = None
+    for line in raw.decode('utf-8-sig').split('\n'):
+        line = line.strip()
+        if line.startswith('['):
+            general = re.fullmatch(r'\[\s*General\s*\](?:\[\$i\])?', line) is not None
+        elif general and line.partition('=')[0].strip().split('[')[0] == 'ColorScheme':
+            match = re.fullmatch(r'ColorScheme\s*=\s*([\w .+@()-]+)', line)
+            if selected is not None or not match:
+                raise ValueError('Cannot verify the ColorScheme entry in kdeglobals.')
+            selected = match[1]
+    try:
+        found = file_stamp(os.stat('kdeglobals', dir_fd=config, follow_symlinks=False))
+    except FileNotFoundError:
+        found = None
+    if found != stamp:
+        raise ValueError('kdeglobals changed while reading the active scheme.')
+    return stamp, selected
+
+
+def checksum(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def marked(relative, data):
+    marker = f'Revenant generated theme: {checksum(os.fsencode(relative) + bytes(1) + data)}'
+    if relative.suffix == '.css':
+        marker = f'/* {marker} */'
+    else:
+        marker = ('; ' if relative == Path('qt/palette.conf') else '# ') + marker
+    return marker.encode() + b'\n' + data
+
+
+def legacy_seal(app, root, logical, root_fd, relative, folder, fd, data):
+    # Match the previous writers' seals so an edited or foreign file stays protected.
+    leaf_id = identity(fd)
+    if app == 'gtk':
+        key = [(*identity(root_fd), mount(root_fd)), str(Path('integrations') / relative),
+               (*leaf_id, mount(fd)), checksum(data)]
+        return checksum(json.dumps(key).encode())
+    if app == 'kde':
+        return checksum(repr((identity(folder), leaf_id)).encode() + data)
+    links = [[str(path), file_stamp(path.lstat()), os.readlink(path)]
+             for path in (*reversed(logical.parents), logical) if path.is_symlink()]
+    if app == 'kitty':
+        pin = checksum(json.dumps([str(logical / 'integrations' / relative), str(root), links,
+                                  identity(root_fd)], sort_keys=True).encode())
+    else:
+        pin = [str(logical), str(root), links, identity(root_fd)]
+    return checksum(json.dumps([pin, identity(folder), leaf_id, checksum(data)], sort_keys=True).encode())
+
+
+def is_managed(app, root, logical, root_fd, relative, folder, proof):
+    stamp, data = proof
+    _, _, body = data.partition(b'\n')
+    if marked(relative, body) == data:
+        return True
+    if app == 'i3':
+        path = root / 'integrations' / relative
+        marker = f'# Revenant i3 integration v1: {checksum(os.fsencode(path) + bytes(1) + body)}\n'
+        return data == marker.encode() + body
+    with opened(relative.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, folder) as fd:
+        if file_stamp(os.fstat(fd)) != stamp:
+            return False
+        try:
+            seal = os.getxattr(fd, f'user.revenant.{app}.v1')
+        except OSError:
+            return False
+        return seal == legacy_seal(app, root, logical, root_fd, relative, folder, fd, data).encode()
+
+
+def publish(root, logical, root_fd, relative, data):
+    app = relative.parts[0]
+    leaf = relative.name
+    data = marked(relative, data)
+    destination = root / 'integrations' / relative
+    with ExitStack() as stack:
+        folder = root_fd
+        for part in ('integrations', *relative.parts[:-1]):
+            try:
+                os.mkdir(part, mode=0o700, dir_fd=folder)
+            except FileExistsError:
+                pass
+            folder = owned_dir(part, folder)
+            stack.callback(os.close, folder)
+        try:
+            prior = owned_file(leaf, folder)
+        except FileNotFoundError:
+            prior = None
+        if prior:
+            if not is_managed(app, root, logical, root_fd, relative, folder, prior):
+                raise ValueError(f'Existing file is foreign or edited: {destination}')
+            if data == prior[1]:
+                return False
+        if logical.resolve() != root or destination.parent.resolve() != destination.parent:
+            raise ValueError(f'Managed theme directory changed: {destination.parent}')
+        replace_file(destination, folder, prior, data)
+        return True
+
+
+def replace_file(destination, folder, prior, data):
+    leaf = destination.name
+    stage = '.revenant-theme-' + uuid.uuid4().hex
+    fd = os.open(stage, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=folder)
+    keep_stage = False
+    try:
+        with os.fdopen(fd, 'wb') as stream:
+            if prior:
+                os.fchmod(stream.fileno(), stat.S_IMODE(prior[0][2]) & 0o666)
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+            staged_id = identity(stream.fileno())
+        if not os.path.samestat(destination.parent.stat(), os.fstat(folder)) or destination.is_symlink():
+            raise ValueError(f'Managed theme directory changed: {destination.parent}')
+        if prior is None:
+            rename(stage, leaf, folder, 1)  # No replace.
+        else:
+            if owned_file(leaf, folder) != prior:
+                raise ValueError(f'Managed theme changed while publishing: {destination}')
+            rename(stage, leaf, folder, 2)  # Exchange keeps a concurrent replacement recoverable.
+            keep_stage = True
+            try:
+                old_stamp, old_data = owned_file(stage, folder)
+                replaced_expected = (old_stamp[:-1], old_data) == (prior[0][:-1], prior[1])
+            except (OSError, ValueError):
+                replaced_expected = False
+            if not replaced_expected:
+                try:
+                    stamp, current = owned_file(leaf, folder)
+                    if stamp[:2] == staged_id and current == data:
+                        rename(stage, leaf, folder, 2)
+                        keep_stage = False
+                        os.fsync(folder)
+                except (OSError, ValueError):
+                    pass
+                recovery = f' Previous entry retained at {destination.with_name(stage)}.' if keep_stage else ''
+                raise ValueError(f'Managed theme changed during publication: {destination}.{recovery}')
+            keep_stage = False
+        os.fsync(folder)
+    finally:
+        if not keep_stage:
+            try:
+                os.unlink(stage, dir_fd=folder)
+            except FileNotFoundError:
+                pass
+
+
+def xsettingsd_provider(stack):
+    try:
+        from Xlib import display, error
+        from Xlib.ext import res
+    except ImportError as exc:
+        raise ValueError('GTK3 live reload needs python-xlib.') from exc
+    try:
+        conn = display.Display()
+        stack.callback(conn.close)
+        if conn.display.socket.family != socket.AF_UNIX:
+            raise ValueError('GTK3 live reload needs a local X11 display.')
+        screen = conn.get_default_screen()
+        atom = conn.intern_atom(f'_XSETTINGS_S{screen}', only_if_exists=True)
+        owner = conn.get_selection_owner(atom) if atom else None
+        if not owner:
+            raise ValueError('No active XSETTINGS provider.')
+        ids = conn.res_query_client_ids([{'client': owner.id, 'mask': res.LocalClientPIDMask}]).ids
+        if len(ids) != 1 or len(ids[0].value) != 1 or ids[0].value[0] < 2:
+            raise ValueError('Cannot identify the active XSETTINGS process.')
+        pid = ids[0].value[0]
+        pidfd = os.pidfd_open(pid)
+        stack.callback(os.close, pidfd)
+        proc = Path(f'/proc/{pid}')
+        executable = shutil.which('xsettingsd')
+        if (not executable or proc.stat().st_uid != os.getuid()
+                or not (proc / 'exe').samefile(executable)):
+            raise ValueError('The active XSETTINGS provider is not your xsettingsd process.')
+        env = dict(item.split('=', 1) for item in os.fsdecode((proc / 'environ').read_bytes()).split('\0')
+                   if '=' in item)
+        display_number = re.compile(r'^(?:unix/)?:(\d+)(?:\.\d+)?$')
+        current_display = display_number.fullmatch(os.environ.get('DISPLAY', ''))
+        provider_display = display_number.fullmatch(env.get('DISPLAY', ''))
+        if not current_display or not provider_display or current_display[1] != provider_display[1]:
+            raise ValueError('The xsettingsd process belongs to a different display.')
+        args = os.fsdecode((proc / 'cmdline').read_bytes()).rstrip('\0').split('\0')[1:]
+        options, rest = getopt.gnu_getopt(args, 'c:s:', ['config=', 'screen='])
+        configs = [Path(value) for key, value in options if key in ('-c', '--config')]
+        if rest or len(configs) > 1:
+            raise ValueError('Cannot determine the active xsettingsd config.')
+        if configs:
+            config = (proc / 'cwd').resolve() / configs[0]
+        else:
+            home = Path(env.get('HOME') or Path.home())
+            config_home = Path(env.get('XDG_CONFIG_HOME') or home / '.config')
+            legacy = home / '.xsettingsd'
+            config = legacy if os.access(legacy, os.R_OK) else config_home / 'xsettingsd/xsettingsd.conf'
+    except (error.XError, error.DisplayError, error.ConnectionClosedError, getopt.GetoptError) as exc:
+        raise ValueError(f'Could not check the active XSETTINGS provider: {exc}') from exc
+
+    def live_theme():
+        try:
+            if conn.get_selection_owner(atom) != owner:
+                raise ValueError('The active XSETTINGS provider changed.')
+        except (error.XError, error.DisplayError, error.ConnectionClosedError) as exc:
+            raise ValueError(f'Could not check the active XSETTINGS provider: {exc}') from exc
+        result = subprocess.check_output(['dump_xsettings', '-s', str(screen)], timeout=1,
+                                         stderr=subprocess.DEVNULL)
+        match = THEME_NAME.search(result)
+        return match[1] if match else None
+
+    return config, pidfd, live_theme
+
+
+def gtk3_live(root, render_slot, put, provider):
+    with ExitStack() as stack:
+        config, pidfd, live_theme = provider
+        path = config.resolve(strict=True)
+        config_home = hooks['CONFIG'].parent
+        if (not path.is_relative_to(Path.home().resolve()) and not path.is_relative_to(config_home.resolve())
+                or path.is_relative_to(root)):
+            raise ValueError('Use a separate user-owned xsettingsd config.')
+        lock_dir = config_home / 'xsettingsd'
+        lock_dir.mkdir(parents=True, exist_ok=True)
+        lock = stack.enter_context((lock_dir / '.revenant-appearance.lock').open('a'))
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        folder = stack.enter_context(opened(path.parent, DIR))
+        prior = owned_file(path.name, folder)
+        current = live_theme()
+        matches = list(THEME_NAME.finditer(prior[1]))
+        if len(matches) != 1 or matches[0][1] != current:
+            raise ValueError('The xsettingsd config must contain one theme matching the live selection.')
+        slot = GTK_SLOTS[1] if current == GTK_SLOTS[0].encode() else GTK_SLOTS[0]
+        for leaf, css in render_slot(slot).items():
+            put(leaf, css)
+        if config.resolve() != path or live_theme() != current:
+            raise ValueError('The xsettingsd config path or active theme changed before reload.')
+        with opened(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, folder) as config_fd:
+            if os.listxattr(config_fd):
+                raise ValueError('The xsettingsd config has extended attributes that would be lost.')
+        start, end = matches[0].span(1)
+        contents = prior[1][:start] + slot.encode() + prior[1][end:]
+        replace_file(path, folder, prior, contents)
+        try:
+            signal.pidfd_send_signal(pidfd, signal.SIGHUP)
+            for _ in range(10):
+                if live_theme() == slot.encode():
+                    return 'GTK3 theme switched live. Reopen libadwaita apps to refresh their palette.'
+                time.sleep(0.05)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            raise ValueError(f'Theme selection saved, but xsettingsd reload could not be confirmed: {exc}') from exc
+        raise ValueError('Theme selection saved, but xsettingsd did not report the new theme.')
+
+
+def gtk_files(root, palette, put):
+    shared = css_palette(palette, ADWAITA)
+    put('gtk/gtk4.css', shared)
+    data = Path(os.environ.get('XDG_DATA_HOME') or Path.home() / '.local/share')
+    bases = (folder / 'adw-gtk3-dark/gtk-3.0' for folder in (data / 'themes', Path('/usr/share/themes')))
+    leaves = ('gtk.css', 'gtk-dark.css')
+    base = next((path for path in bases if all((path / leaf).is_file() for leaf in leaves)), None)
+    if base is None:
+        return 'Libadwaita palette ready. Install adw-gtk3-dark for GTK3.'
+    base = base.absolute()
+
+    def render_slot(slot):
+        return {f'gtk/{slot}/gtk-3.0/{leaf}':
+                f'@import url("{(base / leaf).as_uri()}");\n'.encode() + shared + css_palette(palette, GTK3)
+                for leaf in leaves}
+
+    themes = data / 'themes'
+    reason = 'Link both GTK3 themes for live reload.'
+    if os.environ.get('DISPLAY') and all(
+            (themes / slot).is_symlink()
+            and (themes / slot).resolve() == root / 'integrations/gtk' / slot
+            for slot in GTK_SLOTS):
+        with ExitStack() as stack:
+            try:
+                provider = xsettingsd_provider(stack)
+                if provider[2]() is None:
+                    raise ValueError('xsettingsd has no active theme selection.')
+            except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                reason = str(exc)
+            else:
+                return gtk3_live(root, render_slot, put, provider)
+
+    for slot in GTK_SLOTS:
+        for leaf, css in render_slot(slot).items():
+            put(leaf, css)
+    return f'GTK palettes ready. {reason} Reopen apps after selecting a theme.'
+
+
+def kde_scheme(root, logical, palette, put):
+    tool = shutil.which('plasma-apply-colorscheme')
+    if not tool:
+        raise ValueError('plasma-apply-colorscheme is not available.')
+    with opened(logical.parent, os.O_RDONLY | os.O_DIRECTORY) as config:
+        current = active_scheme(config)
+        slot = 'RevenantB' if current[1] == 'RevenantA' else 'RevenantA'
+
+        def render(name):
+            roles = 'bg fg comment selection red green yellow blue mauve'.split()
+            return subprocess.check_output(
+                ['bash', str(HERE / 'kde-scheme.sh'), name, *(palette[role] for role in roles)], timeout=5)
+
+        if current[1] in ('RevenantA', 'RevenantB'):
+            relative = Path(f'kde/color-schemes/{current[1]}.colors')
+            active = root / 'integrations' / relative
+            try:
+                with opened(active.parent, DIR) as folder:
+                    _, contents = owned_file(active.name, folder)
+            except FileNotFoundError:
+                pass
+            else:
+                body = render(current[1])
+                if contents in (body, marked(relative, body)):
+                    return f'{current[1]} already selected with matching colours.'
+        put(f'kde/color-schemes/{slot}.colors', render(slot))
+        if (active_scheme(config) != current or logical.resolve() != root
+                or not os.path.samestat(logical.parent.stat(), os.fstat(config))):
+            raise ValueError('KDE settings changed before applying the scheme.')
+        env = dict(os.environ, XDG_DATA_HOME=str(root / 'integrations/kde'))
+        result = subprocess.run([tool, slot], env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                                text=True, errors='replace', timeout=30)
+        if result.returncode:
+            raise ValueError((result.stderr or result.stdout).strip()[-500:] or 'Plasma scheme selection failed.')
+        if active_scheme(config)[1] != slot:
+            raise ValueError(f'Plasma did not select {slot} in kdeglobals.')
+        return f'Selected {slot} in KDE.'
+
+
+def apply(logical, ids, raw_palette, disabled):
+    if logical != hooks['CONFIG']:
+        raise ValueError('Theme templates require this shell’s Settings directory.')
+    root = logical.resolve()
+    shell = HERE.parents[1]
+    if root.is_relative_to(shell) or shell.is_relative_to(root):
+        raise ValueError('Theme templates require a Settings directory separate from the shell.')
+    if not isinstance(raw_palette, dict) or any(
+            not isinstance(raw_palette.get(role), str) or not HEX.fullmatch(raw_palette[role]) for role in ROLES):
+        raise ValueError('Theme templates require a palette with six-digit RGB colours.')
+    if not all(isinstance(values, list) and all(isinstance(item, str) for item in values)
+               for values in (ids, disabled)):
+        raise ValueError('Theme templates and disabled hooks must be lists of names.')
+    palette = {role: raw_palette[role].lower() for role in ROLES}
+    logical.mkdir(parents=True, exist_ok=True)
+    with opened(root.parent, DIR) as parent, ExitStack() as stack:
+        fd = owned_dir(root.name, parent, mask=0o002)
+        stack.callback(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+
+        def put(relative, data):
+            return publish(root, logical, fd, Path(relative), data)
+
+        results = {}
+        for app in dict.fromkeys(ids):
+            try:
+                if app not in ('kitty', 'qt', 'gtk', 'kde', 'i3'):
+                    continue
+                if hooks['custom_hook_enabled'](logical, app) and (
+                        app not in disabled or app not in hooks['saved_disabled_ids']()):
+                    raise ValueError(f'Turn off the personal {app} hook before using this template.')
+                if app == 'kitty':
+                    if not re.fullmatch(r'[\w./ +@-]+', str(logical)) or any(p != p.strip() for p in logical.parts):
+                        raise ValueError('The Settings path cannot be used in a literal Kitty include.')
+                    put('kitty/revenant.conf', kitty_palette(palette))
+                    message = 'Kitty palette ready.'
+                elif app == 'qt':
+                    message = 'Qt palette ready.'
+                    if put('qt/palette.conf', qt_palette(palette)):
+                        if refresh_qtct(logical.parent):
+                            message += ' Live reload requested from qtct.'
+                        else:
+                            message += ' Reopen apps to use the new colours.'
+                elif app == 'gtk':
+                    message = gtk_files(root, palette, put)
+                elif app == 'kde':
+                    message = kde_scheme(root, logical, palette, put)
+                else:
+                    put('i3/colors.config', ''.join(f'client.{name} ' + ' '.join(palette[role] for role in roles.split())
+                                                    + '\n' for name, roles in I3_COLOURS.items()).encode())
+                    message = 'i3 palette ready. Reload i3 to use the new colours.'
+                results[app] = {'message': message}
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                results[app] = {'error': str(error)}
+        return results
+
+
+if __name__ == '__main__':
+    try:
+        op, config, selected, colours, off = sys.argv[1:]
+        if op != 'apply':
+            raise ValueError('Expected a theme template Apply.')
+        print(json.dumps({'templates': apply(Path(config), json.loads(selected), json.loads(colours), json.loads(off))}))
+    except (OSError, ValueError, TypeError, RuntimeError) as error:
+        print(json.dumps({'error': str(error)}))

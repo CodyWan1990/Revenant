@@ -294,15 +294,31 @@ ShellRoot {
             peer.setText(lastExternal);
             break;
         }
-        case 13:
+        case 13: {
             if (s.internal.diskText !== lastExternal) return;
             check(s.barRadius === 27, "external legacy radius applies after the local clear was committed");
             check(s.osdTimeoutMs === JSON.parse(s.internal.defaults.osdTimeoutMs),
                   "external deletion resets the timeout after its matching local commit");
             check(!s.internal.saveTimer.running && !s.internal.pendingText && readDisk() === lastExternal,
                   "readback does not schedule a write or change the external bytes");
+            const outside = JSON.parse(lastExternal);
+            outside.general = { fontSize: 29 };
+            peer.setText(JSON.stringify(outside));
+            s.osdTimeoutMs = 6400;
+            s.internal.saveTimer.stop();
+            s.internal.saveToFile();
+            step++;
+            break;
+        }
+        case 14: {
+            if (s.internal.pendingText || s.internal.reading || s.internal.reloadRequested) return;
+            const disk = JSON.parse(readDisk());
+            if (disk.osd?.timeoutMs !== 6400) return;
+            check(disk.general?.fontSize === 29 && s.fontSize === 29,
+                  "an external edit arriving before publication survives the queued Settings save");
             finish();
             break;
+        }
         }
     }
     property string attempted: ""

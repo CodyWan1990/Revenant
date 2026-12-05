@@ -13,10 +13,11 @@ import "." as Services
 /// Optional `requires: "<feature>"` (a key of Services.Wm.features, listed in
 /// services/wm/WmBackend.qml) on a page or category hides it while the
 /// running window manager's backend lacks that feature.
-/// Optional `plugin: "<id>"` requires that bundled plugin to contribute now.
 /// Optional `keywords: [...]` on a page (and on an alias, for one part of a
 /// page) are extra words the sidebar search finds it by; see searchHit().
 QtObject {
+    readonly property bool i3Editors: Services.Settings.i3SettingsEnabled && Services.Wm.has("i3Config")
+
     readonly property var structure: [
         { id: "appearance", text: "Appearance", nerd: "", material: "palette", children: [
             { id: "theme", text: "Themes & wallpapers", nerd: "", material: "format_paint",
@@ -25,8 +26,7 @@ QtObject {
               keywords: ["vim", "keys", "keyboard navigation"],
               source: "settings/pages/ShellStylePage.qml" },
             { id: "fonts", text: "Fonts & icons", nerd: "", material: "text_fields",
-              keywords: ["text size", "font size", "typeface"], source: "settings/pages/FontsPage.qml" },
-            ...Services.PluginCatalog.appearancePages
+              keywords: ["text size", "font size", "typeface"], source: "settings/pages/FontsPage.qml" }
         ] },
         { separator: true },
         { id: "bar", text: "Bar", nerd: "", material: "storage", children: [
@@ -68,7 +68,12 @@ QtObject {
         ] },
         { separator: true },
         { id: "wm", text: "Window manager", nerd: "", material: "web_asset",
-          children: Services.PluginCatalog.i3Settings.pages },
+          children: i3Editors ? [
+              { id: "keybinds", text: "Keybinds", nerd: "", material: "keyboard_capslock",
+                source: Qt.resolvedUrl("../plugins/i3settings/KeybindEditorPage.qml") },
+              { id: "i3_options", text: "Windows & gaps", nerd: "", material: "tune",
+                source: Qt.resolvedUrl("../plugins/i3settings/I3OptionsPage.qml") }
+          ] : [] },
         { separator: true },
         { id: "system", text: "System", nerd: "", material: "settings", children: [
             { id: "screen_power", text: "Screen & power", nerd: "", material: "bedtime",
@@ -88,9 +93,8 @@ QtObject {
         { id: "about", text: "About", nerd: "", material: "info", source: "settings/pages/AboutPage.qml" }
     ]
 
-    /// Both the WM requirement and the optional plugin gate must pass.
     function available(entry) {
-        return entry != null && Services.Wm.has(entry.requires) && Services.PluginCatalog.provides(entry.plugin);
+        return entry != null && Services.Wm.has(entry.requires);
     }
 
     /// Flattened for the sidebar list: { kind: "separator" | "category" | "page", … }.
@@ -106,7 +110,7 @@ QtObject {
                 continue;
             }
             if (!available(e)) continue;
-            if (e.children && e.children.length > 0) {
+            if (e.children) {
                 const shown = e.children.filter(c => available(c));
                 if (shown.length === 0) continue;
                 out.push({ kind: "category", id: e.id, text: e.text, nerd: e.nerd, material: e.material });
@@ -147,7 +151,10 @@ QtObject {
         network_details: { page: "network", section: "details",
                            keywords: ["connection details", "details", "troubleshooting", "ip address", "dns"] },
         connections: { page: "network", section: "saved", keywords: ["saved networks", "vpn", "connections"] }
-    }, Services.PluginCatalog.provides("i3-settings") ? Services.PluginCatalog.i3Settings.aliases : {})
+    }, i3Editors ? {
+        keybinds_default_apps: { page: "keybinds", section: "Default Apps",
+                                 keywords: ["default app shortcuts"], clearSearchOnAction: true }
+    } : {})
 
     /// How the sidebar search finds `page` for `query` (trimmed, lower case):
     /// null for no match; { alias: "" } when its title, category or own

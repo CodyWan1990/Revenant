@@ -1,7 +1,0 @@
-#!/bin/sh
-set -eu
-umask 077
-slot="$XDG_DATA_HOME/color-schemes/$1.colors"
-test -s "$slot"
-printf '%s\n' "$1" >> "$HOME/kde-calls"
-printf '[General]\nColorScheme=%s\n' "$1" > "$XDG_CONFIG_HOME/kdeglobals"

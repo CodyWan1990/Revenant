@@ -33,7 +33,6 @@ import os
 from pathlib import Path
 import re
 import signal
-import stat
 import subprocess
 import sys
 
@@ -122,39 +121,6 @@ def saved_disabled_ids():
         return set()
 
 
-def gtk_dispatch_allowed(fd):
-    # Check under the shared directory lock after the live hook list was
-    # captured. Saved opt-out and a pending/live managed grant both win.
-    if os.environ.get('REVENANT_GTK_MANAGED') == '1':
-        return False
-
-    def unique(items):
-        result = dict(items)
-        if len(result) != len(items):
-            raise ValueError('Cannot establish GTK hook policy with duplicate Settings keys')
-        return result
-
-    try:
-        settings_fd = os.open('settings.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
-    except FileNotFoundError:
-        return True
-    with os.fdopen(settings_fd, encoding='utf-8') as stream:
-        if not stat.S_ISREG(os.fstat(settings_fd).st_mode):
-            raise ValueError('GTK hook policy is not a regular Settings file')
-        text = stream.read(1024 * 1024 + 1)
-        if len(text) > 1024 * 1024:
-            raise ValueError('GTK hook policy exceeds the supported Settings size')
-        data = json.loads(text, object_pairs_hook=unique)
-    try:
-        managed = data.get('plugins', {}).get('gtkTheme', {})
-        off = data.get('theme', {}).get('hooksDisabled', [])
-        if not isinstance(off, list) or any(not isinstance(key, str) for key in off) or not isinstance(managed, dict):
-            raise ValueError('Invalid saved GTK hook policy')
-        return managed.get('enabled', False) is False and 'gtk' not in off
-    except (AttributeError, TypeError) as exc:
-        raise ValueError('Invalid saved GTK hook policy') from exc
-
-
 def scan(directory):
     hooks = {}
     try:
@@ -208,10 +174,6 @@ def custom_hooks(config, hook_id):
     return matching
 
 
-def kitty_hooks(config):
-    return custom_hooks(config, "kitty")
-
-
 def custom_hook_enabled(config, hook_id):
     return any(entry[-1] for entry in custom_hooks(config, hook_id))
 
@@ -261,40 +223,18 @@ def cmd_run(argv):
             continue
         try:
             with ExitStack() as stack:
-                if hook["id"] == "gtk":
-                    # On a fresh install there may be no Settings directory yet.
-                    # Do not dispatch without the same physical root lock that
-                    # the managed writer will take after cutover.
-                    CONFIG.mkdir(parents=True, exist_ok=True)
+                if hook["id"] in ("i3", "kitty", "gtk", "qt", "kde"):
+                    # Serialize competing writers even when invoked by an external switcher.
                     fd = os.open(CONFIG, os.O_RDONLY | os.O_DIRECTORY)
                     stack.callback(os.close, fd)
                     fcntl.flock(fd, fcntl.LOCK_EX)
                     if not os.path.samestat(CONFIG.stat(), os.fstat(fd)):
-                        raise ValueError('Settings root changed while waiting for the GTK hook lock')
-                    if not gtk_dispatch_allowed(fd):
-                        print('theme-hooks: GTK hook skipped; saved or live GTK policy blocks legacy dispatch', file=sys.stderr)
+                        raise ValueError("Settings root changed while waiting for the hook lock")
+                    if hook["id"] in saved_disabled_ids():
                         continue
-                    if next((h for h in all_hooks() if h['id'] == 'gtk'), None) != hook:
+                    current = next((h for h in all_hooks() if h["id"] == hook["id"]), None)
+                    if current != hook:
                         continue
-                if hook["id"] in ("i3", "kitty", "qt", "kde"):
-                    # The integration worker takes the same settings-root lock.
-                    # Keep an already dispatched custom hook separate even if
-                    # its setting or file changes while it runs.
-                    fd = os.open(CONFIG, os.O_RDONLY | os.O_DIRECTORY)
-                    stack.callback(os.close, fd)
-                    fcntl.flock(fd, fcntl.LOCK_EX)
-                    if hook["id"] in ("kitty", "qt", "kde"):
-                        hook_id = hook["id"]
-                        info = CONFIG.stat()
-                        if not os.path.samestat(info, os.fstat(fd)):
-                            raise ValueError(f"Settings root changed while waiting for the {hook_id} hook lock")
-                        # An older live snapshot must not override a saved disable.
-                        if hook_id in saved_disabled_ids():
-                            continue
-                        custom_hooks(CONFIG, hook_id)
-                        current = next((h for h in all_hooks() if h["id"] == hook_id), None)
-                        if current != hook:
-                            continue
                 process = stack.enter_context(subprocess.Popen([hook["path"], name, *colours], env=env,
                                               stdin=subprocess.DEVNULL, start_new_session=True))
                 try:
