@@ -7,7 +7,7 @@ about this machine there.
 
 Revenant is a desktop shell for **X11**, made for **i3** (the default
 window manager; others run with fewer features, see *Window managers*), written in QML on
-[Quickshell](https://quickshell.org) 0.3 (Qt 6). It provides the bar, app
+[Quickshell](https://quickshell.org) 0.3+ (Qt 6). It provides the bar, app
 launcher, notifications, Control Center, clipboard history, Alt+Tab, power
 menu, screenshots, the Settings window and the theme switcher. When someone
 asks for something like "a bar widget for my VPN", "recolour Discord when I
@@ -19,10 +19,12 @@ to the shell's code**.
 
 | | Where | What |
 |---|---|---|
-| **The person's config** | `~/.config/revenant/` (`$XDG_CONFIG_HOME/<shell name>`) | `settings.json`, their themes, theme hooks, **their own widgets**, this file's copy. Work here first. |
-| **The shell** | `~/.config/quickshell/revenant/` (the folder holding `shell.qml`) | The shareable code. Edit it only to change Revenant itself, for everyone. It never writes into its own folder. |
+| **The person's config** | `${XDG_CONFIG_HOME:-$HOME/.config}/<shell name>/` | `settings.json`, their themes, theme hooks, **their own widgets**, this file's copy. Work here first. |
+| **The shell** | `${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/revenant/` for a standard install | The shareable code. Edit it only to change Revenant itself, for everyone. It never writes into its own folder. |
 
-The shell copies this file to `~/.config/revenant/AGENTS.md` at every start,
+The shell name comes from the directory holding `shell.qml`, normally `revenant`.
+The `~/.config/revenant/` examples below use the default config root and shell name.
+At startup the shell updates `AGENTS.md` in the person's config when its contents differ,
 with a "written by the shell" first line. Edits to that copy are
 overwritten: change the shell's `AGENTS.md` instead. All relative links in
 this guide start from the shell folder, even when you read the copy.
@@ -34,7 +36,7 @@ You can:
 - rearrange and restyle the bar
 - recolour any app on every theme switch (theme hooks) and add themes
 - change any setting (`settings.json`)
-- open any panel or Settings page from a key or a script (IPC)
+- open supported panels and available Settings pages from a key or a script (IPC)
 - send notifications
 - edit i3's keybinds and options through the shell's i3 writers (i3 only;
   hidden on other window managers)
@@ -73,57 +75,79 @@ it offers. Read the file rather than guessing:
   - A key you delete goes back to its default.
   - Invalid JSON is logged (`Settings: failed to parse JSON`) and the shell keeps its current values. The next change made from Settings then writes the whole file back from memory, so fix a broken file before touching the UI.
   - The shell saves 500 ms after a change made in Settings.
-- **Logs**: `qs -c revenant` in a terminal shows them live (`qs log` lags behind).
+- **Logs**: Find the running instance with `qs list --all`, then follow it with
+  `qs log --id <instance-id> --follow`.
 - **Restart**: follow [Stop or restart one instance](docs/installer.md#stop-or-restart-one-instance). Restart only the identified instance; do not start a second copy.
 - **Escape hatch**: if a setting leaves the shell unusable, move `settings.json` aside (`mv settings.json settings.json.bak`) and restart. The defaults come back, and the file holds what to restore.
 - Don't edit generated files: this file's copy, and what the theme hooks write (kitty `current-theme.conf`, GTK/Qt palettes, …).
 
 ## Seeing it
 
-- **Screenshots**: `maim` takes the whole screen. For one of the shell's keyboard panels, use `maim -i "$(xdotool search --name '^revenant$' | head -1)"`. The bar is a dock along a screen edge, so use `maim -g <geometry>`.
-- **Synthetic input** (`xdotool key …`): first check that the active window is the shell's (`xdotool getactivewindow getwindowname` prints `revenant`). Check again before *every* action: focus moves, and keys sent to the wrong window land in the person's apps.
+- **Screenshots**: `maim` takes the whole screen. For a panel, use
+  `xdotool search --onlyvisible --name '^revenant$'` to find visible transient panels.
+  Use `^revenant-settings$` for Settings or `^revenant-shot$` for the screenshot selector.
+  Verify the intended window ID before passing it to `maim -i`. For the bar, use `maim -g <geometry>`.
+- **Synthetic input** (`xdotool key …`): use `xdotool getactivewindow getwindowname`
+  to check that the active window is the intended Revenant panel. Check again before
+  *every* action because focus can move to another app.
 
 ## The files
 
 | File | What it decides | Applied |
 |---|---|---|
-| `settings.json` | everything in Settings: bar layout and widgets per monitor, style, fonts, launcher, notifications, … | live |
+| `settings.json` | shell preferences such as bar layouts and widgets per monitor, style, fonts, launcher and notifications | live |
 | `widgets/<id>/` | your own bar widgets: `widget.json` + `Widget.qml` | live (on save) |
-| `hooks/theme.d/*` | your theme hooks: scripts run on every theme switch | next switch |
-| `themes/<slug>.json` | themes made in the theme builder, or by you | live in the list |
-| `session.env` | keyboard repeat, screen blanking, login volume (Settings → Keyboard / Screen & power) | at login, and from Settings |
+| `hooks/theme.d/*` | your personal theme hooks | on theme apply or **Re-apply current theme** in Plugins → Personal |
+| `themes/<slug>.json` | themes made in the theme builder, or by you | on theme list refresh |
+| `session.env` | key repeat (Devices → Keyboard), display idle and DPMS (System → Screen & power), login volume (System → Autostart → Sound at login) | Settings applies key repeat and display idle immediately. The shell also applies them at startup and sets login volume once per session. |
 | `touchpad.json` | explicit X11 libinput overrides by exact device name; back it up with personal settings | Settings switches apply immediately, then save after confirmation; manual file edits take effect at next startup (not watched) |
 | `AGENTS.md` | this file | written by the shell |
 | `AGENTS.local.md` | the person's notes for agents | never written by the shell |
 | `CLAUDE.md` | makes Claude Code read this file and `AGENTS.local.md` (`@AGENTS.md`, `@AGENTS.local.md`) | created once by the shell if missing, then the person's |
 
-State lives in `~/.local/state/revenant/`: the active theme (`current`),
-wallpaper, notepad and monitor layout. `$XDG_RUNTIME_DIR/revenant-*` holds
-screenshots in progress and the copied-image history, in RAM.
+State lives in `${XDG_STATE_HOME:-$HOME/.local/state}/<shell name>/` and includes
+the active theme (`current`), wallpaper, notepad and monitor layout.
+Screenshots in progress, copied images and the private CopyQ text history use
+`$XDG_RUNTIME_DIR` with shell-name prefixes. Without a runtime directory, they
+use a per-user directory under `/tmp`.
 
 ## Driving the shell: IPC
 
-`qs -c revenant ipc show` lists every call. Each one is
-`qs -c revenant ipc call shell <name> [args]`:
+`qs -c revenant ipc show` lists the calls on a normally installed instance.
+Use `qs -c revenant ipc call shell <name> [args]`. For a path-based launch,
+use `qs ipc --path <absolute-path-to-shell.qml> call shell <name> [args]` with
+the same path used to start it. See [manual integration](docs/installer.md#manual-integration).
 
 | Call | Opens / does |
 |---|---|
-| `launcher`, `clipboard`, `clipimages`, `emoji`, `windowswitcher`, `powermenu`, `wallpaper`, `themes`, `processes`, `keybinds`, `notepad`, `weather` | that panel (toggles) |
-| `settings`, `settingsPage <id>` | the Settings window, at a page: `theme`, `theme_hooks`, `bar_widgets`, `bar_appearance`, `launcher`, `notifications`, `keybinds`, `monitors`, `autostart`, … (the ids in `services/SettingsTabs.qml`); `presets`, `colours`, `wallpapers` open the Looks, Colours or Wallpapers tab of `theme`; `desktop_appearance` (the old Icons & cursor page) opens `fonts` at its Desktop icons & cursor part; `network` is one page, and the old `network_overview`, `wifi`, `network_details`, `connections` open its status, Wi-Fi, Troubleshooting or Saved networks & VPNs part (a collapsed part opens) |
+| `launcher`, `windowswitcher`, `powermenu`, `processes`, `keybinds`, `notepad` | toggle the corresponding panel when available |
+| `clipboard`, `clipimages`, `emoji` | open the Text, Images or Emoji section of the clipboard panel. Calling the current section again closes it. |
+| `themes`, `wallpaper` | open Settings at Themes & wallpapers or its Wallpapers tab |
+| `weather` | toggle the forecast from a Weather widget on the focused output, with a primary-bar fallback if the focused layout has no Weather widget |
+| `settings` | toggle the Settings window |
+| `settingsPage <id>` | open Settings at an available page such as `theme`, `theme_hooks`, `bar_widgets`, `bar_appearance`, `launcher`, `notifications`, `keybinds`, `monitors` or `autostart`. `services/SettingsTabs.qml` lists the page IDs and aliases. `presets`, `colours` and `wallpapers` open the Looks, Colours and Wallpapers tabs. `desktop_appearance` opens Desktop icons & cursor in Fonts & icons. `network_overview`, `wifi`, `network_details` and `connections` open Status, Wi-Fi, Troubleshooting and Saved networks & VPNs in Network, expanding the target section if needed. |
 | `themePreset <id or name>` | apply a saved preset (colours, each monitor's wallpaper, and its bar layout if it has one); prints `ok` or `no such preset` |
 | `screenshot` | the region/window/screen selector |
 | `updatesRefresh` | re-check for updates |
 | `reloadWidgets` | read `widgets/` again |
 
-From i3, bind a key to a call, after the shell's file is included:
+The i3 starter, the optional `i3/revenant-keys.config` and the BSPWM starter
+already bind Super+V to clipboard history. Check the active config for the
+binding before adding one. With i3 Settings enabled, use **Settings → Window
+manager → Keybinds** to edit shortcuts in the active `modules/keys/*.config` files.
 
-```
+In i3, put the command on the `bindsym` line.
+
+```i3
 bindsym $mod+v exec --no-startup-id qs -c revenant ipc call shell clipboard
 ```
 
-The shell's `i3/revenant-keys.config` has a default set. Keybinds can also be
-changed from Settings → Keybinds, which edits i3's `modules/keys/*.config`
-safely (see *Changing the shell*).
+In sxhkd, put the command on the next indented line.
+
+```text
+super + v
+    qs -c revenant ipc call shell clipboard
+```
 
 ## Authoring widgets and plugins
 
@@ -227,8 +251,9 @@ For a shell command's output on the bar, add **Custom** in Settings → Bar →
 Widgets.
 - `command`: run with `sh -c`; its first line is shown.
 - `intervalMs`: how often it runs.
-- `label` and `icon`: the text and glyph shown with it.
-- `onClick`: a command run on click.
+- `label`: fallback text while output is empty. `icon`: an optional symbol or emoji shown first.
+- **Click & scroll** configures left, middle and right clicks and scrolling.
+  The legacy `onClick` command is the left-click fallback when `onLeftClick` is unset.
 
 ### Built-in widgets (changing the shell)
 
@@ -282,8 +307,12 @@ How hooks are named and ordered:
 - The **id** is the file name without a leading number and the extension. Disable an enabled custom `kde` hook before using KDE Theme; it conflicts rather than replacing the plugin.
 - Hooks run in number order. Unnumbered hooks with retired built-in IDs (`i3`, `rofi`, `kitty`, `gtk`, `qt`, `kde`) retain their old slots, including `kde` at 60; other unnumbered hooks run at 90.
 
+The quick picker previews shell colours as you navigate. In Settings → Colours,
+navigation moves the selection. Applying a theme schedules the enabled hooks
+and templates, and rapid applies can supersede pending work.
+
 How a hook should behave:
-- Only rewrite a file, and reload the app, when the content changes: switching themes with the arrow keys runs every hook on every step.
+- Only rewrite a file and reload the app when its content changes.
 - Exit 0 when the app isn't installed.
 - A failing hook is logged and the others still run; after 30 s a hook is stopped.
 
@@ -307,8 +336,12 @@ over a shipped one with the same slug) or in the shell's `themes/`:
                "maroon": "eba0ac", "lavender": "b4befe" } }
 ```
 
-Hex without `#`. A missing key falls back to `fg`. New files show up in
-Settings → Themes & wallpapers → Colours; the theme builder there writes the same format.
+Use hex without `#`. Personal hooks use `fg` as the fallback for omitted palette
+keys. Shell colours have their own defaults, including a red and yellow blend
+for a missing `orange`. Include all the palette keys above. The Colours grid
+requires eight swatches to apply a card. After adding a file by hand, reopen
+Settings → Themes & wallpapers or the quick picker to refresh the theme list.
+The builder writes the same JSON format.
 
 ## Integrations
 
@@ -332,7 +365,9 @@ retries after 1 s, 3 s and 10 s.
 On BSPWM, Workspaces and Running apps use desktop and window state from
 `bspc`, and window titles come from X11 through python-xlib.
 **Settings → Window manager → Workspaces** (`settingsPage bspwm_workspaces`)
-moves existing workspaces between monitors and saves their placement.
+moves workspaces between monitors and can add, rename or remove them. Placement
+and edits can persist across logins. Both this page and **Windows & gaps**
+require the **BSPWM Settings** switch under **Settings → Shell → Plugins**.
 **Settings → Window manager → Windows & gaps** (`settingsPage bspwm_options`)
 applies global BSPWM options and remembers the changes for future sessions.
 **Settings → Shell → Plugins → BSPWM Theme** enables themed borders and split
@@ -342,12 +377,13 @@ With the `none` backend, the Workspaces and Running apps widgets hide,
 `windowswitcher` reports that it is unavailable, and the launcher opens new
 windows. Outside i3:
 
-- the Keybinds widget and IPC are unavailable;
-- Settings → Keybinds and the i3 Windows & gaps page are hidden, and
-  Autostart's i3 `exec` lines are off;
-- screenshot window snapping uses EWMH (`scripts/screenshot/ewmh-windows.py`,
-  python3-xlib);
-- log out uses `bspc quit` on BSPWM or `loginctl terminate-session` on `none`.
+- The Keybinds widget hides, and the `keybinds` IPC call reports that the panel is unavailable.
+- The i3 Keybinds and Windows & gaps pages are hidden, and Autostart's i3 `exec` lines are off.
+- Log out uses `bspc quit` on BSPWM or `loginctl terminate-session` on `none`.
+
+The i3 editor pages also require the **i3 Settings** switch. Screenshot window
+snapping uses the i3 tree when `i3-msg -t get_version` succeeds and otherwise
+uses EWMH (`scripts/screenshot/ewmh-windows.py`, python3-xlib).
 
 Adding a backend: the shell's `services/wm/README.md`.
 
@@ -380,8 +416,14 @@ Development rules:
 - **Processes:** a `Process` that can be asked to run again while running must be a `lib/QueuedProcess`.
 - **Window types** (X11, no compositor):
   - Only the bar is a `PanelWindow`.
-  - Dropdowns and toasts are `PopupWindow`s: mouse only, and they close via `scripts/system/click-watch.py`.
-  - Keyboard panels are `FloatingWindow`s titled `revenant`, which the i3 rules match.
+  - Dropdowns and toasts are mouse-only `PopupWindow`s. Dropdowns use
+    `scripts/system/click-watch.py` to close on outside clicks. Notification
+    toasts follow their own expiry and dismissal rules.
+  - Keyboard panels use `FloatingWindow`. The i3 and BSPWM rules match
+    `revenant` for transient panels and `revenant-shot` for the screenshot
+    selector. Settings uses `revenant-settings` and follows normal tiling.
+    For BSPWM, use the [panel rule setup](docs/installer.md#bspwm-integration),
+    including the external rule helper on BSPWM 0.9.9.
   - Don't animate a window's size: i3 gets a resize command per frame.
 - **Vim mode:** a new keyboard panel opts in (`keyModel`, `Keys.forwardTo: panel.vimForward`, the `vim*` members, `vimSearch()` → false without a search); see [docs/vim-mode.md](docs/vim-mode.md).
 - **New settings:** add a property *and* its key path in `services/Settings.qml`'s schema. An array or object property also goes in `objectProps`.
