@@ -1,111 +1,94 @@
-# Installer: setup, updates and recovery
+# Installer setup, updates and recovery
 
-The installer manages a **copy of the shell**, not your desktop session. Use the [README quick start](../README.md#fresh-install) for a new copy. Check the `Source`, `Target`, `Plan` and `Summary` from [`install.sh`](../install.sh) before proceeding. The [filesystem helper](../scripts/install/shell-copy.py) checks ownership and validates changes; don't run it directly.
+Run [`install.sh`](../install.sh) from a complete checkout as your regular user. The wizard detects installed i3 and BSPWM executables, asks which setup to prepare when needed, and shows the target, packages and config changes before applying them.
 
 ## Modes, paths and approvals
 
-| Mode | What it can change |
+| Mode | Work it can do |
 |---|---|
-| Default (no mode flag) | Verified managed shell copy from this checkout only. |
-| `--fresh` | Shell copy, distro dependencies and optional builds, guided i3 integration, and login defaults. |
-| `--i3-starter` | Starter config and optional Kitty; requires a usable existing shell. No general package bundle, shell update, login-file edits or GTK3 install. Combine with `--fresh` to request the starter as part of fresh setup. |
+| Default | Fresh setup when the shell target is absent. Otherwise, a managed shell-copy update. |
+| `--fresh` | Shell copy, dependencies, and guided setup for the selected WM. |
+| `--update` | Verified managed shell copy from this checkout only. |
+| `--i3-starter` | Request the i3 starter for an existing shell. Also works with `--fresh`. |
+| `--no-packages` | Skip system packages, repository changes and installer sudo calls. |
 
-Examples assume the default XDG paths. The installer targets `${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/revenant` for code and `${XDG_CONFIG_HOME:-$HOME/.config}/i3` for i3. It uses the invoked script's checkout, not the current directory, as the copy source. If you set custom XDG roots, use absolute paths, use the same config root in your actual X11 login, and confirm Quickshell and i3 use those locations. The installer renders absolute i3 includes for its target; it does not discover all possible custom i3 launch arguments. Linked or mounted write paths, unsafe entries, and overlapping shell, settings and state paths can block setup. Keep `${XDG_CONFIG_HOME:-$HOME/.config}/revenant` (personal settings) and `${XDG_STATE_HOME:-$HOME/.local/state}/revenant` (state) separate from the shell copy.
+The code installs to `${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/revenant`. The installer uses the checkout containing the invoked script. Set absolute XDG paths and use the same config root in your X11 session. Keep the shell copy, personal settings and state in separate locations.
 
-- `--dry-run` (`-n`) never writes or prompts, even with `--yes`. It does not stage changes, run i3 validation, refresh repositories or download anything. Some offers depend on what is installed at apply time.
-- Prompts default to **no**. Without `--yes` (`-y`), eligible writes need approval with both stdin and stdout attached to a terminal. In a pipeline or redirected run without that, unapproved work is skipped; a successful exit can mean nothing changed.
-- `--yes` approves eligible changes, including the main package transaction in `--fresh` mode (which includes Kitty). It does **not** approve adding the Debian Backports source, a standalone APT index refresh, LightDM inclusion, the standalone Kitty fallback, the separate GTK3 APT package offer, source builds, or appends to existing i3 or login files. Adding the source requires literal `YES`; the other offers need their own interactive `[y/N]`. Replacing a nonempty, different i3 tree needs the exact phrase `replace i3` in a terminal. Protected offers are skipped without a terminal, except explicit i3 replacement, which blocks.
+The wizard uses a single detected WM automatically. When both are installed it uses the confirmed active one or asks which to configure. When neither is installed on a supported distro, choose i3, BSPWM with sxhkd, or shell-only setup. The installation choices require package setup. Existing window managers are kept.
+
+- `--dry-run` (`-n`) shows the available choices, package plan based on current metadata, and config changes it can determine without staging or validating files. It never prompts or writes. Fresh setup summarizes the shell copy by path count. Use `--update --dry-run` on a managed install for the full file list.
+- `--yes` (`-y`) approves the reviewed setup and eligible starter files. An unresolved WM choice in a non-interactive run defaults to shell-only. Interactive runs still ask for an unresolved WM choice.
+- Protected actions require their own approval during review, even with `--yes`. These include appending to an existing i3 config, enabling the Fedora COPR, a standalone APT refresh and creating the Debian Backports source. Explicit i3 starter replacement requires typing `replace i3` in a terminal.
+- A final review confirmation precedes package transactions and config writes. Package output goes to a private temporary log. A failed command prints an excerpt and the retained log path. Redirected output uses plain status lines.
 
 ## Exit statuses
 
 | Status | Meaning |
 |---|---|
-| `0` | No error: approved changes succeeded, or nothing changed (for example, an unchanged copy, a successful dry run, or declined or skipped offers). `--help` also exits `0`. |
-| `1` | An operational error or incomplete setup, such as a missing prerequisite, a failed package transaction, or failed config validation. |
-| `2` | Usage error: an unrecognized option. |
-| `3` | Safety block, such as an unsafe target, an update to a running copy, or explicit i3 replacement without an interactive terminal. |
-
-A `0` does not mean every optional step ran. Some safety checks on optional integration steps lead to a manual setup note rather than a `3`. On a nonzero exit, check the action output and any `Summary`, `Retained` and `Next` lines before retrying: earlier steps may already have applied. See [updates and rollback](#updates-and-rollback) for backup locations and recovery.
+| `0` | The approved work succeeded, or there were no changes to apply. |
+| `1` | Setup failed or was incomplete. The summary identifies any successful steps. |
+| `2` | Invalid arguments. |
+| `3` | A safety check blocked setup, for example an active managed copy, an unsafe path, or a replacement without a terminal. |
 
 ## Packages and system changes
 
-- Only `--fresh` enters the general package stage. `--no-packages` disables all package transactions (including Kitty in `--i3-starter` mode) and optional downloads/builds, but not eligible config writes or apply-time prerequisite checks. Supply the relevant [dependencies](../README.md#packages) yourself. Apt and pacman filter against local metadata; DNF skips unavailable packages. If APT metadata is missing candidates, the installer can offer to refresh the configured indexes and recompute the list.
-- On Fedora, if the normal package stage leaves Quickshell below 0.3 or missing, the installer offers the third-party [`errornointernet/quickshell` COPR](https://copr.fedorainfracloud.org/coprs/errornointernet/quickshell/). Separate interactive approval is required even with `--yes`. If approved, setup installs the DNF COPR plugin if needed, enables the repository if necessary, then requests installation or upgrade of Quickshell. The repository remains enabled for updates. On Debian trixie, [Backports](#debian-13-backports) has its own approval flow.
-- An Arch package transaction uses `pacman -Syu`, a repository sync and **full system upgrade**, not just a Revenant dependency install. If that's not what you want, decline or use `--no-packages` and provide the dependencies yourself.
-- On Debian, Ubuntu, Arch and Fedora, fresh setup can offer to install LightDM and its distro's GTK greeter, or finish configuring an existing LightDM installation. This separate approval also authorizes enabling `lightdm.service` and setting `graphical.target` after i3 validation and runtime checks. The installer leaves other display managers alone and does not explicitly start LightDM or reboot; package scripts can make service changes. Select i3 at the next graphical login. Enable Bluetooth or NetworkManager manually only if wanted; don't enable a second network manager.
+Fresh setup can use APT on Debian and Ubuntu, pacman on Arch, and DNF on Fedora. The wizard reviews missing shell packages, Xorg and, for a TTY login, `startx`. APT and pacman filter against local package metadata. DNF reports skipped packages after the transaction.
 
-### Optional Clipmenu and xwallpaper builds
+- **Arch:** `pacman -Syu` syncs repositories and upgrades the full system as part of an approved package transaction. See the [manual package list](../README.md#packages) if you manage dependencies yourself.
+- **Fedora:** If Quickshell 0.3+ is missing locally, the wizard can request approval for the [third-party Quickshell COPR](https://copr.fedorainfracloud.org/coprs/errornointernet/quickshell/). It applies the fallback only if Quickshell is still below 0.3 or missing after the normal package stage succeeds. If needed, it installs the DNF COPR plugin. The repository stays enabled for future updates.
+- **Desktop extras:** Choose and install your own terminal emulator and graphical login manager. Manage network, sound and other desktop services through your distro. Installer package transactions can run the distro's normal package scripts.
 
-If `clipmenud` is missing or found as an older script, fresh setup can build Clipmenu 7 from upstream commit `0216a931f3233588835408678505d44a6b12716a` and checks the checked-out revision before building. If `xwallpaper` is missing after the package stage, setup can download upstream `0.7.6` and verifies its SHA-256 before unpacking. Both need network access. The installer previews the exact missing build-package transaction (or says none is needed) before asking for each build's separate approval, even with `--yes`. Build tools and development libraries are not bundled with the Fedora runtime packages. On Arch, an approved prerequisite transaction also syncs repositories and upgrades the entire system. Declining a build skips its prerequisite installation and download; if the prerequisite transaction fails, that build does not download its source.
+### Manual Clipmenu and xwallpaper setup
 
-The installer builds and stages both tools as the ordinary user in private scratch space. It verifies the complete stage against a fixed allowlist and snapshots the file bytes before any privileged copy. Only those bytes are passed to the privileged file copies; upstream build and install rules never run as root. The destinations under `/usr/local` are Clipmenu's six binaries (`clipctl`, `clipdel`, `clipdelmenu`, `clipmenu`, `clipmenud`, `clipserve`), their section 1 man pages, `share/man/man5/clipmenu.conf.5`, and `lib/systemd/user/clipmenud.service`; xwallpaper publishes only `bin/xwallpaper`. Before writing any artifact for a build, the publisher checks that every destination parent directory is root-owned, is not writable by group or others, and is not a symlink. It can create missing directories during these checks, so a failed check can leave directories behind without publishing any files. An existing symlink at the named file is replaced, not followed. Each file replacement is atomic, but publication is not a single transaction: if a later write fails, earlier files may already be in place. To undo, inspect those destinations, remove only files installed by this run, and restore any replaced files from your own backups. Review package changes separately in your package manager; restoring a Revenant backup undoes neither.
+Text clipboard history needs [Clipmenu 7](https://github.com/cdown/clipmenu) with `clipmenud` running in your X11 session. Follow its upstream build instructions if your distro ships an older version. Install [xwallpaper](https://github.com/stoeckmann/xwallpaper/releases) from your distro or upstream for setting and restoring wallpapers.
 
 ### GTK3 palette switching
 
-After installing the base, follow [GTK Theme opt-in](../plugins/gtktheme/README.md)
-to generate and select the theme.
-
-The installer checks for both GTK3 CSS files in `adw-gtk3-dark`, looking at the user theme before the system theme when the user theme has a `gtk-3.0` directory. It keeps an existing usable base and doesn't overwrite an incomplete or linked user theme. The Arch and Fedora fresh bundles can supply `adw-gtk-theme` and `adw-gtk3-theme`, respectively. In Debian/Ubuntu fresh setup, if the base is still missing, the installer checks configured APT repositories for `adw-gtk3` then `adw-gtk3-theme`. Installing the first candidate requires separate approval. Declining it, or failing to install it, does not switch to a source build.
-
-If neither APT candidate exists, the installer names [upstream adw-gtk3](https://github.com/lassekongo83/adw-gtk3) and previews the missing tools before asking for separate approval. If approved, it installs the listed build packages from configured APT sources. On Linux x86-64 and ARM64, if `sass` is missing it downloads a pinned Dart Sass release, checks its SHA-256, and uses it only for this build. This requires network access, but no npm, permanent Sass installation, or new APT source. On other architectures, make Dart Sass available as `sass` on `PATH` before running setup.
-
-The build and theme copy are unprivileged. They use private scratch space and publish only `adw-gtk3-dark` under `${XDG_DATA_HOME:-$HOME/.local/share}/themes`. To undo the source install, move aside just that theme directory; APT packages are managed separately.
-
-If you skip the offer, install the base manually before selecting the
-generated GTK3 theme. The libadwaita palette can be generated without the
-GTK3 base.
+Install the `adw-gtk3-dark` base through your distro if available, or follow the [upstream adw-gtk3 instructions](https://github.com/lassekongo83/adw-gtk3). Then follow [GTK Theme opt-in](../plugins/gtktheme/README.md) to generate and select the theme. The libadwaita palette can be generated independently of the GTK3 base.
 
 ### Debian 13 Backports
 
-This best-effort option runs only in the `--fresh` package stage on Debian 13 (`trixie`). `--fresh --no-packages` and normal updates leave APT sources and packages alone. If `qs` is already 0.3 or later, the installer skips this step.
+This best-effort option runs only in the `--fresh` package stage on Debian 13 (`trixie`). `--fresh --no-packages` and managed-copy updates leave APT sources and packages alone. If `qs` is already 0.3 or later, the installer skips this step.
 
-The installer reuses an existing source only if it provides a `main` binary package index for the system's native architecture from `trixie-backports`. A moving alias such as `stable-backports` or `oldstable-backports` qualifies only if the installer can verify that it resolves to `trixie-backports`. Reuse leaves the source unchanged; `--yes` can approve the refresh and install. If no source qualifies but the current APT candidate is already 0.3 or later, the installer uses the normal package plan instead.
+The installer reuses an existing source only if it provides a `main` binary package index for the system's native architecture from `trixie-backports`. A moving alias such as `stable-backports` or `oldstable-backports` qualifies only if the installer can verify that it resolves to `trixie-backports`. Reuse leaves the source unchanged. The wizard lists the refresh and targeted install for approval. If no source qualifies but the current APT candidate is already 0.3 or later, the installer uses the normal package plan instead.
 
 A partial source (for example, `contrib` only) or an alias that can't be verified to resolve to `trixie-backports` does not qualify for reuse. On a different mirror, such an entry can still leave the installer needing to offer a new source, which requires literal `YES`. If adding the source could conflict with a detected entry at `deb.debian.org`, the installer directs you to configure Backports manually and leaves the existing source unchanged.
 
 If a new source is needed, the installer previews the permanent file `/etc/apt/sources.list.d/revenant-trixie-backports.sources` and its contents: official Debian `trixie-backports`, component `main`, signed with the Debian archive keyring. Creating it requires typing exactly uppercase `YES` and pressing Enter in an interactive terminal, even with `--yes`. A dry run only shows the plan; it does not prompt, write, refresh indexes or install packages. The installer won't overwrite an occupied source path or add the file under a custom APT source directory.
 
-After approval, the installer refreshes APT indexes (not a system upgrade) and explicitly requests only `quickshell/trixie-backports`. APT may also select necessary backported dependencies. For example, an isolated Debian 13 `amd64` APT index simulation selected backported `libcpptrace1` and kept `pipewire-pulse` on stable. The remaining package bundle uses normal APT policy and its usual approval; approving the new source does not approve that bundle.
+After approval, the installer refreshes APT indexes (not a system upgrade) and explicitly requests only `quickshell/trixie-backports`. APT may also select necessary backported dependencies. For example, an isolated Debian 13 `amd64` APT index simulation selected backported `libcpptrace1` and kept `pipewire-pulse` on stable. The remaining package bundle uses normal APT policy. Final approval applies the full reviewed plan, including any explicitly approved source change.
 
-- **Refresh succeeds, targeted install fails:** setup reports an error but still offers the separately approved normal bundle, without Quickshell or a Backports target suite in that request.
+- **Refresh succeeds, targeted install fails:** setup reports an error and can still run the approved normal bundle, without Quickshell or a Backports target suite in that request.
 - **Refresh fails:** both the Backports refresh and the standalone refresh treat any APT index error as failure. No subsequent package installations are attempted in that run, including the normal bundle, build prerequisites, GTK3 packages and the Kitty fallback. Fix the refresh error before retrying. This does not undo earlier changes.
 
 Quickshell readiness is checked separately with `qs --version`: a failed transaction does not make an already detected 0.3+ runtime unusable, and successful package actions alone do not establish readiness.
 
 A source created by the installer stays enabled even if the refresh or install fails. To undo the opt-in, remove only that installer-created source with administrator privileges and refresh the configured APT indexes. This does not uninstall or downgrade anything; review APT's transaction history before undoing package changes separately. Restoring a Revenant backup does neither. See [Debian Backports instructions](https://backports.debian.org/Instructions/) for manual source management.
 
-## i3 and login integration
+## i3 and BSPWM integration
 
-With `--fresh`, a missing or empty i3 directory can get the [starter](../i3/starter/config). A simple existing config may instead get an append: window rules, default keys and autostart entries for Revenant, clipmenud and xsettingsd (the latter only when configured). Configs with existing includes, detected integration or the i3 wizard marker aren't automatically appended to. Legacy `~/.i3`, links and unsupported layouts need manual integration. Conflicting keys can fail validation; don't replace the entire tree just to fix a binding.
+For i3, fresh setup can create the [starter](../i3/starter/config) in a missing or empty config directory. It can offer a separately approved append to a simple existing config after validating it. Configs with unresolved includes, pre-existing Revenant startup, linked paths, or legacy layouts may need [manual integration](#manual-integration). Explicit `--i3-starter` can replace an existing tree with typed approval and a retained backup. The installer validates staged changes with `i3 -C` before publishing them.
 
-`./install.sh --i3-starter --dry-run` previews the starter and possible Kitty offer; `./install.sh --i3-starter` applies approved changes. Use the same source checkout and XDG paths, with a usable installed shell and `i3` available for validation. An existing nonempty, different i3 tree is replaced only with the typed confirmation; the whole previous tree is retained. With `--fresh --i3-starter`, that choice applies within the larger fresh workflow. The installer checks the staged config with `i3 -C` before publication and doesn't reload i3; use the next login. Restore the [retained backup](#updates-and-rollback) to undo.
+The i3 starter uses `i3-sensible-terminal` for Super+Return. Install a terminal it can find. If you bring an existing i3 config, keep your working binding or check it before login if the summary cannot resolve it. Validate manual edits with `i3 -C -c "${XDG_CONFIG_HOME:-$HOME/.config}/i3/config"`.
 
-Fresh setup can add only the missing `QS_ICON_THEME` and `QT_QPA_PLATFORMTHEME` defaults to a login file chosen by probing local session scripts (`~/.xsessionrc`, `~/.xprofile` or `~/.profile`). It checks all three for existing assignments, does not source them, and syntax-checks the staged result. Changes take effect at the next login if the session sources that file. Undo by removing just the marked block or restoring the backup if there are no later edits to keep.
+### BSPWM integration
 
-The starter runs XDG login items after waiting briefly for the tray. It uses `dex` if available, otherwise `dex-autostart` (Fedora's package is `dex-autostart`), and skips the startup line if neither is found. **Settings → Autostart** detects either executable and uses the same preference for running a login item on demand. This fallback ships in the starter; it does not rewrite a startup line in an existing i3 config. If your existing line names an executable your distro doesn't provide, adapt that line using the [starter](../i3/starter/config) as a reference, validate the edit before login, and restore your original line to undo it.
+For BSPWM, the wizard offers two missing files independently. The executable `bspwm/bspwmrc` sets up workspaces 1–5 and starts sxhkd and Revenant at login. The `sxhkd/sxhkdrc` starter adds window and workspace controls plus Super+D for the launcher, Super+S for Settings, and Super+V for clipboard history. Both live under your XDG config root.
 
-### Terminal and first-login readiness
-
-The starter binds `$mod+Return` directly to Kitty. When an explicit starter replacement examines an existing `config`, the plan shows any recognized, working **Open terminal** action it will carry over. It copies the command and arguments into the staged starter's `$mod+Return` binding, not the old key or modifier. If no binding is found or its command doesn't resolve, the replacement keeps the Kitty default. If the binding is ambiguous (for example, multiple candidates, an unrecognized include or a shell wrapper), replacement is blocked before approval; keep the existing config and integrate manually.
-
-Kitty is in the normal fresh-install package bundle for Debian, Ubuntu, Arch and Fedora. Fresh and starter-only setup still check the resulting binding without launching it and leave working bindings alone. If Kitty is still missing (for example, in starter-only mode), setup can offer it separately when packages are enabled and the terminal command doesn't resolve or there is no global terminal binding. That fallback requires separate approval even with `--yes`. If the binding check is inconclusive, setup asks you to inspect the effective config instead of guessing. On Arch the package transaction syncs repositories and upgrades the full system. Undo package changes through the package manager, not by restoring i3 config.
-
-The Kitty step never edits bindings. If no binding was found, the summary prints distro-specific install advice if needed and tells you to add `bindsym Mod4+Return exec --no-startup-id kitty` outside any mode block in the printed i3 `config`, using your modifier and installed terminal if different. If an existing binding still doesn't resolve, change only its command (in the starter, see [`modules/keys/10-apps.config`](../i3/starter/modules/keys/10-apps.config)). Back up the file first. With `i3` installed, validate the config without reloading before logging in; the summary prints the exact path for a missing binding. For the installer's default target, use:
+For an existing BSPWM setup, add the startup line to your effective `bspwmrc` and add shortcuts to your effective sxhkd configuration. If these files already start Revenant or sxhkd, keep one startup entry for each. For a default config root:
 
 ```sh
-i3 -C -c "${XDG_CONFIG_HOME:-$HOME/.config}/i3/config"
+# In bspwmrc, inside the startup branch for a new WM session
+qs --path "$HOME/.config/quickshell/revenant/shell.qml" &
 ```
 
-Validation makes no config changes. To undo your edit, remove the new line or restore the original binding from your backup.
+```text
+# In sxhkdrc
+super + d
+    qs ipc --path "$HOME/.config/quickshell/revenant/shell.qml" call shell launcher
+```
 
-Read the summary for i3, terminal and GTK3 results and next steps. It also flags missing optional tools:
-
-- **Clipboard text history:** If `clipmenud` is missing or the one on `PATH` is a script, follow the [clipmenu v7 build instructions](https://github.com/cdown/clipmenu) and make sure its `clipmenud` starts at the next X11 login. The starter and guided append include an autostart entry; check your own config if neither was installed.
-- **Wallpaper:** If `xwallpaper` is missing, setting and restoring wallpaper needs it. Use the printed distro package advice or the [upstream releases](https://github.com/stoeckmann/xwallpaper/releases); see [build prerequisites and rollback](#optional-clipmenu-and-xwallpaper-builds).
-
-Fresh apply checks `qs --version` for 0.3 or later; it can still publish the shell copy if that check fails, but reports it as not ready to run. Fresh package planning checks for Xorg and `startx` independently and adds their distro packages separately if missing. For login readiness, Xorg is required either way; `startx` is required only for the TTY route, not when a graphical login manager is detected. If a required component is missing, the summary lists what to install (an Arch install also upgrades the system) rather than telling you to run `startx`. Once prerequisites are detected, follow the summary for graphical login or TTY setup. For a TTY login using `startx`, back up any existing `~/.xinitrc` before configuring it to end with `exec i3`; undo by restoring your original file or removing the file if you created it just for i3.
-
-Preview defers validation; apply checks the config and detects prerequisites but does not log in, reload i3, or run theme hooks. Batch 2 verification used package-manager fixtures, restricted-`PATH` autostart tests with fake executables, real `i3 -C` validation, upstream builds in scratch, and an unprivileged copy check. It did not perform real package installs, privileged publication or a first login.
+Use the same shell path for startup and IPC. An existing BSPWM session can use a custom config path. Check the config your session actually uses. If you start X11 from a TTY, add `exec bspwm` or `exec i3` to your own `~/.xinitrc` and use `startx`. For a graphical login, choose the relevant X11 session if it is offered.
 
 ### Add Custom Apps to an existing starter
 
@@ -128,7 +111,13 @@ This creates only the comment-only module, without clobbering an existing file. 
 
 ## Updates and rollback
 
-The default mode compares the installed inventory against the chosen source checkout's working tree, not a remote or just its last commit. Review local changes and nonignored additions in that checkout before installing from it. There is no `git pull`. An absent or empty target is not installed in default mode. The installer doesn't touch i3, login files, packages, themes, personal settings or state in this mode.
+Update mode compares the installed inventory against the source checkout's working tree. Review local changes and nonignored additions before applying an update. Use `--update` to request this mode explicitly and `--fresh` to set up an empty target.
+
+If your installed shell lives under a dotfiles link, the preview shows its resolved location. To see the fresh-install wizard from that machine, give the dry run an empty temporary config root.
+
+```sh
+XDG_CONFIG_HOME="$(mktemp -d)" ./install.sh --fresh --dry-run
+```
 
 For a changed managed copy, [stop the instance using the printed target](#stop-or-restart-one-instance) before applying the update. The installer blocks if the copy is running or it can't prove it is offline. It does not stop anything and can't prevent an external relaunch. After a successful update, start Revenant yourself or log in to the configured i3 session.
 
@@ -162,7 +151,6 @@ To bring back a normally installed instance, run `qs -c revenant` in the X11 ses
 | Existing shell directory swapped, including a previously empty target in fresh mode | `~/.config/quickshell/revenant.before-<hex-id>` beside the target |
 | Existing i3 config appended to | `~/.config/i3/config.bak`, then `config.1.bak`, `config.2.bak`, etc. |
 | Existing i3 directory replaced | `~/.config/i3.bak`, then `i3.1.bak`, `i3.2.bak`, etc., beside the i3 directory |
-| Existing login file appended to | The file's sibling, e.g. `~/.xprofile.bak`, then `~/.xprofile.1.bak`, etc. |
 
 The numbered names use the first free slot; even a dangling symlink counts as occupied. A newly created path has no original to save. Unchanged copies aren't swapped or backed up. Backups are retained, not pruned. Publication of each path is atomic on a supported filesystem; fresh setup as a whole is not a transaction. If an error names a hidden sibling such as `.revenant.recovery-<hex-id>`, inspect both it and the target before moving or deleting anything: one can hold your original.
 
@@ -219,6 +207,6 @@ recovery copies remain available for manual inspection.
 
 ## Uninstall
 
-There is no uninstall flag. Stop only the target Revenant instance, and remove its startup and i3 includes first. In a guided append, remove from `# >>> revenant (added by install.sh) >>>` through `# <<< revenant <<<`; for a starter install, restore the prior i3 tree or set up a replacement i3 config before removing the shell. Remove only your manual additions if you integrated it by hand. Remove the `revenant environment` block only if you no longer need those defaults. Prefer targeted edits to restoring backups over newer personal changes.
+There is no uninstall flag. Stop only the target Revenant instance, and remove its startup and i3 includes first. In a guided append, remove from `# >>> revenant (added by install.sh) >>>` through `# <<< revenant <<<`; for a starter install, restore the prior i3 tree or set up a replacement i3 config before removing the shell. Remove only your manual additions if you integrated it by hand. For BSPWM, remove your Revenant startup line and IPC bindings before removing the shell copy. A login environment block from an earlier installer can be removed if you no longer need it. Prefer targeted edits to restoring backups over newer personal changes.
 
 Move a verified standalone managed shell copy aside until you've checked the next login. For Stow or another owner, remove the deployment through that owner instead. **Do not remove the whole `quickshell` tree, unrelated links, the source checkout, retained backups, or Revenant's separate settings and state directories as part of uninstall.** Packages, source-built tools, system services, and app palettes written by theme hooks are separate; undo only the changes you've identified and no longer need.

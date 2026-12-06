@@ -23,10 +23,21 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class Installer(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        common = tempfile.TemporaryDirectory(prefix='revenant-installer-commands-')
+        cls.addClassCleanup(common.cleanup)
+        cls.common_bin = Path(common.name)
+        for name in ('bash', 'cat', 'chmod', 'cp', 'cut', 'dirname', 'env', 'git', 'grep', 'head',
+                     'id', 'ln', 'mkdir', 'mktemp', 'mv', 'python3', 'readlink', 'rm', 'sed', 'sh',
+                     'sleep', 'sort', 'stty', 'tail', 'timeout', 'touch', 'uname', 'awk'):
+            cls.common_bin.joinpath(name).symlink_to(shutil.which(name, path='/usr/bin:/bin'))
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(prefix='revenant-install-')
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
+        subprocess.run(['/usr/bin/git', 'init', '-q', self.root], check=True)
         self.src = self.root / 'source'
         self.src.mkdir()
         self.home = self.root / 'home'
@@ -36,7 +47,7 @@ class Installer(unittest.TestCase):
         self.bin = self.root / 'bin'
         self.bin.mkdir()
         self.log = self.root / 'commands'
-        self.env = dict(PATH=f'{self.bin}:/usr/bin:/bin', HOME=str(self.home),
+        self.env = dict(PATH=f'{self.bin}:{self.common_bin}', HOME=str(self.home),
                         XDG_CONFIG_HOME=str(self.config), XDG_STATE_HOME=str(self.root / 'state'),
                         XDG_CACHE_HOME=str(self.root / 'cache'), XDG_DATA_HOME=str(self.root / 'data'),
                         XDG_RUNTIME_DIR=str(self.root / 'runtime'), LOG=str(self.log),
@@ -46,13 +57,14 @@ class Installer(unittest.TestCase):
         self.put('i3/revenant-keys.config', '# keys\n')
         self.put('i3/starter/config', 'include ~/.config/quickshell/revenant/i3/revenant.config\n')
         for rel in ('install.sh', 'scripts/install/shell-copy.py', 'scripts/i3/i3_config.py',
-                    'scripts/shared/integration_io.py'):
+                    'scripts/shared/integration_io.py', 'scripts/install/bspwmrc.in',
+                    'scripts/install/sxhkdrc.in'):
             if (ROOT / rel).exists():
                 (self.src / rel).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(ROOT / rel, self.src / rel)
         for name in ('sudo', 'apt-get', 'apt-cache', 'dpkg', 'pacman', 'dnf', 'i3-msg', 'curl', 'systemctl', 'make', 'fc-list'):
             self.fake(name, 'echo "unexpected: $0 $*" >> "$LOG"; exit 91')
-        self.fake('i3', 'echo "i3 $*" >> "$LOG"; [ "$1" = -C ] && [ "${REJECT_I3:-0}" = 0 ]')
+        self.fake('i3', '[ "$1" != --get-socketpath ] || exit 1; echo "i3 $*" >> "$LOG"; [ "$1" = -C ] && [ "${REJECT_I3:-0}" = 0 ]')
         self.fake('git', '''case " $* " in
 *' clone '*|*' pull '*|*' fetch '*) echo "unexpected git $*" >> "$LOG"; exit 91;;
 *) exec /usr/bin/git "$@";;
@@ -67,6 +79,8 @@ esac''')
 
     def fake(self, name, body):
         path = self.bin / name
+        if name == 'sudo':
+            body = 'case "$1" in -v) exit 0;; -n) shift;; esac\n' + body
         path.write_text('#!/bin/sh\n' + body + '\n')
         path.chmod(0o755)
 
@@ -105,17 +119,11 @@ esac''')
             path.chmod(0o755)
         (sysroot / 'etc/X11').mkdir(parents=True)
         (sysroot / 'etc/X11/default-display-manager').write_text('existing\n')
-        gtk = sysroot / 'usr/share/themes/adw-gtk3-dark/gtk-3.0'
-        gtk.mkdir(parents=True)
-        for css in ('gtk.css', 'gtk-dark.css'):
-            (gtk / css).write_text('installed fixture\n')
         self.fake('apt-cache', 'echo "  Candidate: 1.0"')
         self.fake('pacman', '[ "$1" = -Si ]')
         self.fake('rpm', 'exit 1')
         self.fake('dpkg-query', 'exit 1')
         self.fake('dpkg', 'exit 1')
-        self.fake('fc-list', "echo 'Cascadia Code NF'")
-        self.fake('clipmenud', 'exit 0')  # A script stands in for the old implementation.
         self.fake('xwallpaper', 'exit 0')
         return {'REVENANT_OS_RELEASE': str(release), 'REVENANT_SYSTEM_ROOT': str(sysroot),
                 'TMPDIR': str(self.root)}
@@ -191,49 +199,34 @@ esac''')
         self.assertEqual(targeted, 'install -y -q --no-remove quickshell/trixie-backports')
         for call in calls:
             self.assertNotRegex(call, r' -t |--target-release|Default-Release|apt-get (dist-)?upgrade')
-        self.assertIn(' i3 ', ordinary)
+        self.assertNotIn('i3', ordinary.split())
         self.assertNotIn('trixie-backports', ordinary)
         self.assertNotIn('quickshell', ordinary)
-        self.assertIn('Quickshell 0.3.0 is installed.', out)
+        self.assertIn('Quickshell: 0.3.0 detected.', out)
 
-    def test_debian_backports_yes_does_not_approve_general_packages(self):
-        env, _ = self.backports_env()
-        code, out = self.terminal('--fresh', env=env, reply=['y', 'YES', 'n', 'n', 'n', 'n'])
-        self.assertEqual(code, 0, out)
-        self.assertIn('skip: package transaction not approved', out)
-        installs = [line for line in self.log.read_text().splitlines() if line.startswith('install ')]
-        self.assertEqual(installs, ['install -y -q --no-remove quickshell/trixie-backports'])
-
-    def assert_backports_install_failure(self, ordinary_reply):
+    def test_backports_approval_does_not_bypass_final_review(self):
         env, source = self.backports_env()
-        code, out = self.terminal('--fresh', env=env | {'FAIL_INSTALL': '1'},
-                                  reply=['y', 'YES', ordinary_reply, 'n', 'n', 'n', 'n', 'n'])
+        code, out = self.terminal('--fresh', env=env, reply=['YES', 'n'])
+        self.assertEqual(code, 0, out)
+        self.assertIn('setup cancelled', out)
+        self.assertFalse(source.exists())
+        self.assertFalse(self.log.exists())
+        self.assertFalse(self.config.exists())
+
+    def test_backports_install_failure_allows_approved_bundle(self):
+        env, source = self.backports_env()
+        code, out = self.terminal('--fresh', env=env | {'FAIL_INSTALL': '1'}, reply=['YES', 'y'])
         self.assertEqual(code, 1, out)
         self.assertTrue(source.is_file(), out)
         self.assertTrue(Path(env['REFRESHED']).is_file(), out)
         self.assertFalse(Path(env['QS_INSTALLED']).exists(), out)
         self.assertIn('Backports Quickshell install failed', out)
-        self.assertIn('not verified (found: 0.2.1)', out)
         self.assertIn('not ready to run', out)
-        self.assertNotIn('Quickshell 0.3.0 is installed.', out)
-        self.assertIn('Install the listed packages?', out)
-        installs = [line for line in self.log.read_text().splitlines() if line.startswith('install ')]
-        self.assertEqual(installs[0], 'install -y -q --no-remove quickshell/trixie-backports')
-        return out, installs[1:]
-
-    def test_debian_backports_install_failure_preserves_bundle_refusal(self):
-        out, ordinary = self.assert_backports_install_failure('n')
-        self.assertEqual(ordinary, [], out)
-        self.assertIn('skip: package transaction not approved', out)
-        self.assertNotIn('applied: package transaction completed', out)
-
-    def test_debian_backports_install_failure_allows_approved_bundle(self):
-        out, ordinary = self.assert_backports_install_failure('y')
-        (bundle,) = ordinary
-        self.assertTrue(bundle.startswith('install -y -q --no-remove '), bundle)
-        self.assertIn('i3', bundle.split())
-        self.assertNotRegex(bundle, r'quickshell|backports| -t |--target-release|Default-Release')
-        self.assertIn('applied: package transaction completed', out)
+        targeted, ordinary = [line for line in self.log.read_text().splitlines() if line.startswith('install ')]
+        self.assertEqual(targeted, 'install -y -q --no-remove quickshell/trixie-backports')
+        self.assertIn('python3-xlib', ordinary.split())
+        self.assertNotRegex(ordinary, r'quickshell|backports| -t |--target-release|Default-Release')
+        self.assertIn('dependency transaction completed', out)
 
     def test_debian_backports_rejects_nonliteral_yes_even_with_yes_flag(self):
         env, source = self.backports_env()
@@ -272,13 +265,13 @@ esac''')
 
     def test_debian_backports_package_stage_is_not_used_in_default_or_no_packages_modes(self):
         env, source = self.backports_env()
-        for args in (('--yes',), ('--fresh', '--no-packages', '--yes')):
+        for args in (('--update', '--yes'), ('--fresh', '--no-packages', '--yes')):
             with self.subTest(args=args):
                 _, out = self.install(*args, env=env)
                 self.assertNotIn('Packages\n', out)
                 self.assertNotIn(source.name, out)
         self.assertFalse(list(source.parent.iterdir()))
-        self.assertFalse(any(line.startswith('sudo ') for line in self.log.read_text().splitlines()))
+        self.assertFalse(self.log.exists() and 'sudo ' in self.log.read_text())
 
     def test_debian_backports_existing_unfetched_sources_are_kept(self):
         env, source = self.backports_env()
@@ -294,7 +287,7 @@ esac''')
                 self.assertNotIn('Type YES to enable', out)
                 self.assertIn('keep: existing Debian Backports source', out)
                 self.assertTrue(Path(env['REFRESHED']).exists(), out)
-                self.assertIn('Quickshell 0.3.0 is installed.', out)
+                self.assertIn('Quickshell: 0.3.0 detected.', out)
                 self.assertEqual(config.read_text(), text)
                 self.assertFalse(source.exists(), out)
                 config.unlink()
@@ -390,41 +383,15 @@ esac''')
         self.assertNotIn('sudo apt-get install', self.log.read_text())
         self.assertFalse(Path(env['QS_INSTALLED']).exists(), out)
 
-    def assert_refresh_failure_blocks_fallbacks(self, *, backports):
+    def test_configured_refresh_failure_blocks_general_packages(self):
         env, _ = self.backports_env()
-        if not backports:
-            Path(env['REVENANT_OS_RELEASE']).write_text('ID=ubuntu\nVERSION_CODENAME=noble\n')
-        shutil.rmtree(Path(env['REVENANT_SYSTEM_ROOT']) / 'usr/share/themes')
-        # Missing source-built tools, a missing terminal and a candidate GTK
-        # theme would otherwise be offered.
-        (self.bin / 'xwallpaper').unlink()
-        (self.config / 'i3').mkdir(parents=True)
-        (self.config / 'i3/config').write_text('set $mod Mod4\nbindsym $mod+Return exec kitty\n')
-        for name in ('bash', 'dirname', 'readlink', 'python3', 'sed', 'sort', 'grep',
-                     'head', 'mktemp', 'chmod', 'ln', 'rm', 'touch'):
-            path = shutil.which(name)
-            assert path is not None
-            (self.bin / name).symlink_to(path)
-        env |= {'PATH': str(self.bin), 'FAIL_REFRESH': '1'}
-        code, out = self.terminal('--fresh', '--yes', env=env,
-                                  reply=['YES' if backports else 'y', 'y', 'y', 'y', 'y', 'y'])
+        Path(env['REVENANT_OS_RELEASE']).write_text('ID=ubuntu\nVERSION_CODENAME=noble\n')
+        code, out = self.terminal('--fresh', '--yes', env=env | {'FAIL_REFRESH': '1'}, reply='y')
         self.assertEqual(code, 1, out)
         self.assertIn('APT index refresh failed', out)
         self.assertIn('not ready to run', out)
-        calls = self.log.read_text().splitlines()
-        self.assertEqual(calls.count('sudo apt-get update'), 1, out)
-        self.assertFalse(any('apt-get install' in call for call in calls), calls)
-        self.assertNotIn('Build and install clipmenu', out)
-        self.assertNotIn('Build and install xwallpaper', out)
-        self.assertNotRegex('\n'.join(calls), r'git .*fetch|curl |install -DT')
-        self.assertIn('APT index refresh failed; Kitty installation skipped', out)
-        self.assertIn('APT index refresh failed; theme setup skipped', out)
-
-    def test_backports_refresh_failure_blocks_kitty_and_gtk(self):
-        self.assert_refresh_failure_blocks_fallbacks(backports=True)
-
-    def test_configured_refresh_failure_blocks_kitty_and_gtk(self):
-        self.assert_refresh_failure_blocks_fallbacks(backports=False)
+        self.assertIn('transaction skipped after an earlier package error', out)
+        self.assertNotIn('sudo apt-get install', self.log.read_text())
 
     def test_debian_backports_contrib_mirror_still_requires_literal_yes(self):
         env, source = self.backports_env()
@@ -460,7 +427,7 @@ esac''')
                 self.assertEqual(existing.read_text(), text)
                 self.assertFalse(source.exists(), out)
                 self.assertFalse(Path(env['REFRESHED']).exists(), out)
-                self.assertNotIn('sudo apt-get ', self.log.read_text())
+                self.assertNotIn('sudo apt-get update', self.log.read_text())
                 self.assertIn('not ready to run', out)
 
     def test_debian_backports_never_follows_or_overwrites_a_competing_source_path(self):
@@ -476,453 +443,82 @@ esac''')
         self.assertNotIn('sudo apt-get update', self.log.read_text())
         self.assertNotIn('sudo apt-get install', self.log.read_text())
 
-    def theme_fixture(self):
+    def test_fresh_preview_reviews_runtime_without_desktop_extras(self):
         env = self.package_env('ubuntu')
-        shutil.rmtree(self.root / 'system/usr/share/themes')
-        self.fake('dpkg-query', "printf installed")
-        self.fake('apt-cache', "echo '  Candidate: (none)'")
-        self.fake('git', '''if [ "$1" = clone ]; then
-    [ "$*" = 'clone -q --depth 1 https://github.com/lassekongo83/adw-gtk3 adw-gtk3' ] || exit 91
-    echo 'theme clone' >> "$LOG"; mkdir adw-gtk3
-else exec /usr/bin/git "$@"; fi''')
-        self.fake('sass', 'echo "unexpected sass invocation" >> "$LOG"; exit 91')
-        self.fake('ninja', 'echo "unexpected ninja invocation" >> "$LOG"; exit 91')
-        self.fake('meson', '''[ "$*" = --version ] || echo "meson $*" >> "$LOG"
-case "$*" in
-  --version) echo 1.7.0;;
-  'setup build adw-gtk3 --prefix=/usr --datadir=share --wrap-mode=nodownload') [ -d adw-gtk3 ];;
-  'install -C build --destdir '*'/stage')
-    theme="$5/usr/share/themes/adw-gtk3-dark"
-    if [ "${THEME_RACE:-0}" = 1 ]; then
-        existing="$XDG_DATA_HOME/themes/adw-gtk3-dark"
-        mkdir -p "$existing"; echo custom > "$existing/sentinel"
-    fi
-    mkdir -p "$theme/gtk-3.0"
-    echo index > "$theme/index.theme"
-    echo dark > "$theme/gtk-3.0/gtk.css"
-    echo dark > "$theme/gtk-3.0/gtk-dark.css";;
-  *) echo 'unexpected meson invocation' >> "$LOG"; exit 91;;
-esac''')
-        return env
-
-    def test_fresh_apt_theme_source_build_stages_and_publishes_dark_variant(self):
-        env = self.theme_fixture()
-        code, out = self.terminal('--fresh', '--yes', env=env, reply=['n', 'y', 'n'])
+        code, out = self.install('--fresh', '--dry-run', env=env)
         self.assertEqual(code, 0, out)
-        self.assertIn('https://github.com/lassekongo83/adw-gtk3', out)
-        self.assertIn('GTK3 palette switching: installed the user dark base theme', out)
-        base = self.root / 'data/themes/adw-gtk3-dark'
-        self.assertEqual((base / 'gtk-3.0/gtk-dark.css').read_text(), 'dark\n')
-        self.assertFalse(list(self.root.glob('revenant-build.*')))
-        effects = self.log.read_text()
-        self.assertIn('theme clone', effects)
-        self.assertNotIn('unexpected', effects)
-        self.assertNotIn('sudo', effects)
-
-    def test_fresh_apt_theme_candidate_is_preferred_to_source(self):
-        env = self.theme_fixture()
-        self.fake('apt-cache', "echo '  Candidate: 6.0-1'")
-        self.fake('sudo', '''[ "$*" = 'apt-get install -y -q --no-remove adw-gtk3' ] || exit 91
-echo 'install theme package' >> "$LOG"
-theme="$REVENANT_SYSTEM_ROOT/usr/share/themes/adw-gtk3-dark/gtk-3.0"
-mkdir -p "$theme"
-for css in gtk.css gtk-dark.css; do echo packaged > "$theme/$css"; done''')
-        code, out = self.terminal('--fresh', '--yes', env=env, reply=['n', 'y'])
-        self.assertEqual(code, 0, out)
-        self.assertIn('GTK3 palette switching: installed adw-gtk3', out)
-        self.assertIn('install theme package', self.log.read_text())
-        self.assertNotIn('theme clone', self.log.read_text())
-
-    def test_fresh_apt_theme_provisions_missing_build_tools_after_opt_in(self):
-        env = self.theme_fixture() | {'PATH': str(self.bin)}
-        for name in ('bash', 'dirname', 'readlink', 'python3', 'sed', 'sort', 'grep', 'head',
-                     'mktemp', 'rm', 'mkdir', 'tar', 'gzip'):
-            path = shutil.which(name, path='/usr/bin:/bin')
-            assert path is not None
-            (self.bin / name).symlink_to(path)
-        (self.bin / 'sass').unlink()
-        (self.bin / 'ninja').unlink()
-        self.fake('uname', 'echo x86_64')
-        self.fake('kitty', 'echo unexpected >> "$LOG"; exit 91')
-        archive = self.root / 'sass-fixture.tar.gz'
-        sass = self.root / 'dart-sass/sass'
-        sass.parent.mkdir()
-        sass.write_text('#!/bin/sh\necho "scratch sass" >> "$LOG"\n')
-        sass.chmod(0o755)
-        subprocess.run(['tar', '-czf', str(archive), '-C', str(self.root), 'dart-sass'], check=True)
-        self.fake('curl', '''for arg; do url=$arg; done
-[ "$url" = 'https://github.com/sass/dart-sass/releases/download/1.97.3/dart-sass-1.97.3-linux-x64.tar.gz' ] || exit 91
-echo 'download Dart Sass' >> "$LOG"
-/bin/cp "$SASS_FIXTURE" dart-sass.tar.gz''')
-        self.fake('sha256sum', '''[ "$*" = '--check --status' ] || exit 91
-read -r expected file
-[ "$expected" = 049bb0a0171a776b82cbd1b0a644e43fbeafe8a67e851c077e2f0d1da6f28a86 ] &&
-[ "$file" = dart-sass.tar.gz ] && /usr/bin/cmp -s "$file" "$SASS_FIXTURE" &&
-[ "${REJECT_CHECKSUM:-0}" = 0 ]''')
-        self.fake('sudo', '''[ "$*" = 'apt-get install -y -q --no-remove ninja-build' ] || exit 91
-echo 'install ninja-build' >> "$LOG"
-/bin/cp /bin/true "${0%/*}/ninja"''')
-        meson = self.bin / 'meson'
-        meson.write_text(meson.read_text().replace('[ -d adw-gtk3 ];;',
-                                                  '[ -d adw-gtk3 ] && sass;;'))
-        env['SASS_FIXTURE'] = str(archive)
-
-        code, out = self.terminal('--fresh', '--yes', env=env, reply=['n', 'n'])
-        self.assertEqual(code, 0, out)
-        self.assertNotRegex(self.log.read_text() if self.log.exists() else '',
-                            r'install ninja-build|download Dart Sass|theme clone')
-        code, out = self.terminal('--fresh', '--yes', env=env | {'REJECT_CHECKSUM': '1'}, reply=['n', 'y'])
-        self.assertEqual(code, 1, out)
-        self.assertIn('Dart Sass checksum verification failed', out)
-        self.assertNotIn('theme clone', self.log.read_text())
-        code, out = self.terminal('--fresh', '--yes', env=env, reply=['n', 'y'])
-        self.assertEqual(code, 0, out)
-        self.assertIn('GTK3 palette switching: installed the user dark base theme', out)
-        effects = self.log.read_text()
-        self.assertIn('install ninja-build', effects)
-        self.assertIn('download Dart Sass', effects)
-        self.assertIn('scratch sass', effects)
-        self.assertFalse((self.bin / 'sass').exists())
-        self.assertFalse(list(self.root.glob('revenant-build.*')))
-
-    def test_fresh_apt_theme_source_does_not_replace_competing_path(self):
-        env = self.theme_fixture() | {'THEME_RACE': '1'}
-        code, out = self.terminal('--fresh', '--yes', env=env, reply=['n', 'y'])
-        self.assertEqual(code, 1, out)
-        self.assertIn('dark base theme needed (source install failed)', out)
-        theme = self.root / 'data/themes/adw-gtk3-dark'
-        self.assertEqual([p.name for p in theme.iterdir()], ['sentinel'])
-        self.assertEqual((theme / 'sentinel').read_text(), 'custom\n')
-        self.assertNotIn('sudo', self.log.read_text())
-        self.assertFalse(list(self.root.glob('revenant-build.*')))
-
-    def test_fresh_apt_theme_disabled_and_declined_do_not_download(self):
-        env = self.theme_fixture()
-        code, out = self.install('--fresh', '--yes', '--no-packages', env=env)
-        self.assertEqual(code, 0, out)
-        self.assertIn('dark base theme needed (packages and downloads disabled', out)
-        code, out = self.terminal('--fresh', '--yes', env=env, reply=['n', 'n'])
-        self.assertEqual(code, 0, out)
-        self.assertIn('dark base theme needed (upstream build not approved)', out)
-        self.assertFalse((self.root / 'data/themes').exists())
-        self.assertNotRegex(self.log.read_text(), r'theme clone|meson|sudo|unexpected')
-
-    def test_fresh_package_plans_include_kitty(self):
-        for distro, command in (('debian', 'apt-get install'), ('ubuntu', 'apt-get install'),
-                                ('arch', 'pacman -Syu'), ('fedora', 'dnf install')):
-            with self.subTest(distro=distro):
-                shutil.rmtree(self.root / 'system', ignore_errors=True)
-                env = self.package_env(distro)
-                code, out = self.install('--fresh', '--dry-run', env=env)
-                self.assertEqual(code, 0, out)
-                self.assertRegex(out, rf'(?m)^  would run: sudo {command} .*\bkitty\b')
-                self.assertFalse(self.log.exists(), out)
-
-    def test_fresh_x11_plan_probes_server_and_tty_launcher_independently(self):
-        for distro, server, xinit in (('debian', 'xserver-xorg', 'xinit'),
-                                      ('ubuntu', 'xserver-xorg', 'xinit'),
-                                      ('arch', 'xorg-server', 'xorg-xinit'),
-                                      ('fedora', 'xorg-x11-server-Xorg', 'xorg-x11-xinit')):
-            for missing, wanted, unwanted in (('startx', xinit, server), ('Xorg', server, xinit)):
-                with self.subTest(distro=distro, missing=missing):
-                    shutil.rmtree(self.root / 'system', ignore_errors=True)
-                    env = self.package_env(distro)
-                    (Path(env['REVENANT_SYSTEM_ROOT']) / 'usr/bin' / missing).unlink()
-                    code, out = self.install('--fresh', '--dry-run', env=env)
-                    self.assertEqual(code, 0, out)
-                    plan, = (line.split() for line in out.splitlines()
-                             if re.match(r'^  would run: sudo (apt-get install|pacman -Syu|dnf install) ', line))
-                    self.assertIn(wanted, plan, out)
-                    self.assertNotIn(unwanted, plan, out)
-                    self.assertIn('readiness checks deferred until apply', out)
-                    self.assertFalse(self.config.exists(), out)
-                    self.assertFalse(self.log.exists(), out)
-
-    def test_tty_login_advice_checks_both_executables_even_without_packages(self):
-        for missing, advice in ((('startx',), 'sudo apt install xinit'),
-                                (('Xorg',), 'sudo apt install xserver-xorg'),
-                                (('Xorg', 'startx'), 'sudo apt install xserver-xorg xinit'),
-                                ((), 'configure ~/.xinitrc to run exec i3 and use startx')):
-            with self.subTest(missing=missing):
-                shutil.rmtree(self.root / 'system', ignore_errors=True)
-                shutil.rmtree(self.config, ignore_errors=True)
-                self.log.unlink(missing_ok=True)
-                env = self.package_env('ubuntu')
-                sysroot = Path(env['REVENANT_SYSTEM_ROOT'])
-                (sysroot / 'etc/X11/default-display-manager').unlink()
-                for name in missing:
-                    (sysroot / 'usr/bin' / name).unlink()
-                code, out = self.install('--fresh', '--no-packages', '--yes', env=env)
-                self.assertEqual(code, 0, out)
-                if missing:
-                    self.assertIn(f'Before login: {advice}', out.splitlines())
-                    self.assertIn(f"X11 login prerequisites not detected: {' '.join(missing)}.", out)
-                    self.assertNotIn('and use startx', out)
-                    self.assertNotIn('login was not tested', out)
-                    self.assertNotIn('Use the new i3 config at your next login', out)
-                else:
-                    self.assertIn(advice, out)
-                self.assertTrue((self.config / 'i3/config').is_file(), out)
-                self.assertFalse(any('sudo ' in line for line in self.log.read_text().splitlines()))
-
-    def test_configured_lightdm_keeps_graphical_advice_without_startx(self):
-        env = self.package_env('debian')
-        sysroot = Path(env['REVENANT_SYSTEM_ROOT'])
-        (sysroot / 'usr/bin/startx').unlink()
-        (sysroot / 'etc/X11/default-display-manager').write_text('/usr/sbin/lightdm\n')
-        code, out = self.install('--fresh', '--no-packages', '--yes', env=env)
-        self.assertEqual(code, 0, out)
-        self.assertIn('At your next X11 login, select i3 if offered by your login manager.', out)
-        self.assertNotIn('startx', out)
-
-    def test_tty_login_advice_reprobes_after_package_transaction(self):
-        env = self.package_env('ubuntu')
-        sysroot = Path(env['REVENANT_SYSTEM_ROOT'])
-        (sysroot / 'etc/X11/default-display-manager').unlink()
-        (sysroot / 'usr/bin/startx').unlink()
-        for outcome in ('declined', 'failed', 'installed'):
-            with self.subTest(outcome=outcome):
-                shutil.rmtree(self.config, ignore_errors=True)
-                self.log.unlink(missing_ok=True)
-                self.fake('sudo', '''echo "sudo $*" >> "$LOG"
-case " $* " in
-  ' apt-get install '*' xinit '*) ;;
-  *) exit 91;;
-esac
-[ "$OUTCOME" = installed ] || exit 42
-/bin/touch "$REVENANT_SYSTEM_ROOT/usr/bin/startx"
-/bin/chmod +x "$REVENANT_SYSTEM_ROOT/usr/bin/startx"''')
-                args = env | {'OUTCOME': outcome}
-                if outcome == 'declined':
-                    code, out = self.terminal('--fresh', env=args, reply=['y', 'n', 'n', 'n', 'y', 'y'])
-                    self.assertIn('skip: package transaction not approved', out)
-                    self.assertNotIn('sudo ', self.log.read_text())
-                else:
-                    code, out = self.install('--fresh', '--yes', env=args)
-                    self.assertRegex(self.log.read_text(), r'(?m)^sudo apt-get install .*\bxinit\b')
-                self.assertEqual(code, int(outcome == 'failed'), out)
-                self.assertEqual('and use startx' in out, outcome == 'installed', out)
-                self.assertEqual('Before login: sudo apt install xinit' in out.splitlines(),
-                                 outcome != 'installed', out)
-
-    def test_fresh_debian_preview_shows_commands_without_mutation(self):
-        env = self.package_env('debian')
-        code, out = self.install('--fresh', '-n', '-y', env=env)
-        self.assertEqual(code, 0, out)
-        self.assertIn('would run: sudo apt-get install', out)
-        self.assertIn('would run: git -C clipmenu fetch', out)
-        self.assertNotIn('would run: sudo apt-get update', out)
-        self.assertNotIn('trixie-backports', out)
-        self.assertNotIn('lightdm-gtk-greeter', out)
+        package_line, = [line for line in out.splitlines() if 'plan: sudo apt-get install' in line]
+        self.assertIn('python3-xlib', package_line.split())
+        for package in ('kitty', 'lightdm', 'adw-gtk3', 'i3', 'bspwm', 'sxhkd'):
+            self.assertNotIn(package, package_line.split())
         self.assertFalse(self.config.exists())
-        self.assertFalse(self.log.exists(), out)
+        self.assertFalse(self.log.exists())
 
-    def test_fresh_with_unavailable_quickshell_is_not_ready(self):
-        env = self.package_env('ubuntu')
-        self.fake('apt-cache', "echo '  Candidate: (none)'")
-        self.fake('qs', '[ "$1" != --version ] && [ "$1" = list ] && echo "[]"')
-        for case, package_flags in (('no candidates', ()), ('manual', ('--no-packages',)), ('declined', ())):
-            with self.subTest(case=case):
-                args = ('--fresh', '--yes', *package_flags)
-                code, out = self.install(*args, '--dry-run', env=env)
-                self.assertEqual(code, 0, out)
-                self.assertIn('deferred: check qs --version', out)
-                self.assertNotIn('not ready', out)
-                self.assertFalse(self.config.exists(), out)
-                self.assertFalse(self.log.exists(), out)
-
-                if case == 'declined':
-                    self.fake('apt-cache', "echo '  Candidate: 1.0'")
-                    code, out = self.terminal('--fresh', env=env, reply=['y', 'n', 'n', 'y', 'y'])
-                    self.assertIn('skip: package transaction not approved', out)
-                else:
-                    code, out = self.install(*args, env=env)
-                self.assertEqual(code, 1, out)
-                self.assertIn('partial setup', out)
-                self.assertIn('applied: shell copy', out)
-                self.assertIn('Quickshell 0.3 or later not verified', out)
-                self.assertIn('not ready', out)
-                self.assertIn('Install Quickshell 0.3 or later', out)
-                self.assertNotIn('Use the new i3 config at your next login', out)
-                self.assertTrue((self.target / '.installed-from.json').is_file(), out)
-                self.assertTrue((self.config / 'i3/config').is_file(), out)
-                calls = self.log.read_text().splitlines()
-                self.assertTrue(calls and all(line.startswith('i3 -C ') for line in calls), calls)
-                shutil.rmtree(self.config)
-                self.log.unlink()
-
-    def test_fresh_arch_combines_sync_upgrade_and_install(self):
-        env = self.package_env('arch')
-        code, out = self.install('--fresh', '-n', '-y', env=env)
-        self.assertEqual(code, 0, out)
-        self.assertRegex(out, r'would run: sudo pacman -Syu .*i3-wm')
-        self.assertNotIn('pacman -S ', out)
-        self.assertFalse(self.log.exists(), out)
-
-    def test_fresh_fedora_reports_failed_transaction_without_repo_write(self):
-        env = self.package_env('fedora')
-        self.fake('sudo', 'echo "sudo $*" >> "$LOG"; exit 42')
-        code, out = self.install('--fresh', '-y', env=env)
+    def test_missing_quickshell_is_reported_without_publishing_wm_config(self):
+        self.fake('qs', 'exit 1')
+        code, out = self.install('--no-packages', '--yes')
         self.assertEqual(code, 1, out)
-        self.assertIn('partial setup', out)
-        self.assertIn('error: package transaction failed', out)
-        calls = [line for line in self.log.read_text().splitlines() if line.startswith('sudo ')]
-        self.assertEqual(len(calls), 1, (calls, out))
-        self.assertTrue(calls[0].startswith('sudo dnf install '), calls)
-        self.assertNotIn('copr enable', calls[0])
+        self.assertIn('not ready to run', out)
+        self.assertIn('Config: skipped until Quickshell 0.3+ is available.', out)
+        self.assertTrue((self.target / '.installed-from.json').is_file())
+        self.assertFalse((self.config / 'i3').exists())
 
-    def lightdm_boot_fixture(self, distro='fedora'):
-        env = self.package_env(distro)
+    def test_fresh_arch_reviews_full_upgrade(self):
+        env = self.package_env('arch')
+        code, out = self.install('--dry-run', env=env)
+        self.assertEqual(code, 0, out)
+        self.assertIn('plan: sudo pacman -Syu', out)
+        self.assertIn('upgrade the full system', out)
+        self.assertFalse(self.log.exists())
+
+    def test_xorg_and_startx_are_reviewed_for_tty_login(self):
+        env = self.package_env('ubuntu')
         sysroot = Path(env['REVENANT_SYSTEM_ROOT'])
+        (sysroot / 'usr/bin/Xorg').unlink()
+        (sysroot / 'usr/bin/startx').unlink()
         (sysroot / 'etc/X11/default-display-manager').unlink()
-        (sysroot / 'etc/systemd/system').mkdir(parents=True)
-        (sysroot / 'usr/share/xsessions').mkdir(parents=True)
-        (sysroot / 'usr/share/xsessions/i3.desktop').write_text('[Desktop Entry]\nExec=i3\n')
+        code, out = self.install('--dry-run', env=env)
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r'(?m)plan: sudo apt-get install .* xserver-xorg xinit$')
+        (sysroot / 'etc/X11/default-display-manager').write_text('existing\n')
+        code, out = self.install('--dry-run', env=env)
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r'(?m)plan: sudo apt-get install .* xserver-xorg$')
+
+    def test_fedora_copr_is_approved_before_apply(self):
+        env = self.package_env('fedora')
         self.fake('dnf', '''case "$*" in
   --version) echo 'libdnf5 version 5.4.0.0';;
   'copr --help') [ -f "$HOME/plugin" ];;
-  '--cacheonly repolist --enabled') [ ! -f "$HOME/copr" ] ||
-    echo 'copr:copr.fedorainfracloud.org:errornointernet:quickshell Quickshell';;
+  '--cacheonly repolist --enabled') exit 0;;
   *) exit 91;;
 esac''')
         self.fake('qs', '''case "$*" in
   --version) if [ -f "$HOME/quickshell" ]; then echo 'Quickshell 0.3.0'; else echo 'Quickshell 0.2.0'; fi;;
   list*) echo '[]';;
-  *) exit 91;;
 esac''')
-        self.fake('rpm', '''case "$*" in
-  '-q quickshell') exit 0;;
-  '-q lightdm lightdm-gtk'|'-q lightdm'|'-q lightdm-gtk') [ -f "$HOME/lightdm" ];;
-  *) exit 1;;
-esac''')
-        self.fake('pacman', '''case "$*" in
-  '-Si '*) exit 0;;
-  '-Q lightdm'|'-Q lightdm-gtk-greeter'|'-Q lightdm lightdm-gtk-greeter') [ -f "$HOME/lightdm" ];;
-  '-Q '*) exit 0;;
-  *) exit 91;;
-esac''')
-        self.fake('dpkg-query', '''for arg; do pkg=$arg; done
-case "$pkg" in lightdm|lightdm-gtk-greeter) [ -f "$HOME/lightdm" ] || exit 1;; esac
-printf installed''')
-        self.fake('systemctl', '''case "$*" in
-  'is-enabled lightdm.service') [ -L "$REVENANT_SYSTEM_ROOT/etc/systemd/system/display-manager.service" ] && echo enabled;;
-  get-default) if [ -f "$HOME/graphical" ]; then echo graphical.target; else echo multi-user.target; fi;;
-  *) exit 91;;
-esac''')
-        self.fake('sudo', '''echo "sudo $*" >> "$LOG"
+        self.fake('sudo', '''echo "$*" >> "$LOG"
 case "$*" in
-  'dnf install -y --skip-unavailable '*) case " $* " in *' lightdm lightdm-gtk '*) touch "$HOME/lightdm";; esac;;
-  'pacman -Syu --needed --noconfirm lightdm lightdm-gtk-greeter'|'apt-get install -y -q --no-remove lightdm lightdm-gtk-greeter') touch "$HOME/lightdm";;
   'dnf install -y dnf5-plugins') touch "$HOME/plugin";;
-  'dnf -y copr enable errornointernet/quickshell') [ -f "$HOME/plugin" ] && touch "$HOME/copr";;
-  'dnf upgrade -y quickshell') [ -f "$HOME/copr" ] && touch "$HOME/quickshell";;
-  'systemctl enable lightdm.service') [ -f "$HOME/lightdm" ] &&
-    ln -s /usr/lib/systemd/system/lightdm.service "$REVENANT_SYSTEM_ROOT/etc/systemd/system/display-manager.service";;
-  'systemctl set-default graphical.target') touch "$HOME/graphical";;
+  'dnf -y copr enable errornointernet/quickshell') touch "$HOME/copr";;
+  'dnf install -y quickshell') [ -f "$HOME/copr" ] && touch "$HOME/quickshell";;
+  'dnf install -y --skip-unavailable '*) :;;
   *) exit 91;;
 esac''')
-        return env
-
-    def test_fedora_copr_and_lightdm_after_explicit_approval(self):
-        env = self.lightdm_boot_fixture()
-        (Path(env['REVENANT_SYSTEM_ROOT']) / 'usr/bin/startx').unlink()
-        code, out = self.install('--fresh', '--dry-run', '-y', env=env)
+        code, out = self.terminal(env=env, reply=['y', 'n'])
         self.assertEqual(code, 0, out)
-        self.assertIn('would offer https://copr.fedorainfracloud.org/coprs/errornointernet/quickshell/', out)
-        self.assertFalse(self.log.exists(), out)
-        code, out = self.terminal('--fresh', '-y', env=env, reply=['y', 'y', 'n'], width=160)
+        self.assertFalse(self.log.exists())
+        self.assertFalse(self.target.exists())
+        code, out = self.terminal('--yes', env=env, reply='y')
         self.assertEqual(code, 0, out)
-        self.assertIn('Quickshell 0.3.0 is installed.', out)
-        self.assertIn('LightDM: enabled for graphical boot; not started.', out)
-        self.assertIn('At your next X11 login, select i3 if offered by your login manager.', out)
-        self.assertNotIn('and use startx', out)
-        calls = self.log.read_text().splitlines()
-        self.assertIn(' lightdm lightdm-gtk', calls[0])
-        self.assertEqual(calls[1:4], ['sudo dnf install -y dnf5-plugins',
-                                     'sudo dnf -y copr enable errornointernet/quickshell',
-                                     'sudo dnf upgrade -y quickshell'])
-        self.assertTrue(calls[4].startswith('i3 -C '), calls)
-        self.assertEqual(calls[5:], ['sudo systemctl enable lightdm.service',
-                                     'sudo systemctl set-default graphical.target'])
-
-    def test_fedora_yes_does_not_enable_copr_or_replace_display_manager(self):
-        env = self.lightdm_boot_fixture()
-        alias = Path(env['REVENANT_SYSTEM_ROOT']) / 'etc/systemd/system/display-manager.service'
-        alias.symlink_to('/usr/lib/systemd/system/gdm.service')
-        code, out = self.install('--fresh', '-y', env=env)
-        self.assertEqual(code, 1, out)
-        self.assertIn('Revenant is not ready to run.', out)
-        self.assertEqual(str(alias.readlink()), '/usr/lib/systemd/system/gdm.service')
-        self.assertNotRegex(self.log.read_text(), r'copr enable|dnf5-plugins|lightdm|systemctl')
-
-    def test_lightdm_boot_parity_on_arch_debian_and_ubuntu(self):
-        for distro in ('arch', 'debian', 'ubuntu'):
-            with self.subTest(distro=distro):
-                for path in (self.root / 'system', self.home, self.config):
-                    shutil.rmtree(path, ignore_errors=True)
-                self.home.mkdir()
-                self.log.unlink(missing_ok=True)
-                env = self.lightdm_boot_fixture(distro)
-                (self.home / 'quickshell').touch()
-                code, out = self.terminal('--fresh', '-y', env=env, reply=['y', 'n'], width=160)
-                self.assertEqual(code, 0, out)
-                self.assertIn('LightDM: enabled for graphical boot; not started.', out)
-                calls = self.log.read_text().splitlines()
-                expected = ('sudo pacman -Syu --needed --noconfirm' if distro == 'arch'
-                            else 'sudo apt-get install -y -q --no-remove')
-                self.assertEqual(calls[0], f'{expected} lightdm lightdm-gtk-greeter')
-                self.assertTrue(calls[1].startswith('i3 -C '), calls)
-                self.assertEqual(calls[2:], ['sudo systemctl enable lightdm.service',
-                                             'sudo systemctl set-default graphical.target'])
-
-    def test_arch_repair_enables_existing_lightdm_without_replacing_i3(self):
-        env = self.lightdm_boot_fixture('arch')
-        (self.home / 'quickshell').touch()
-        (self.home / 'lightdm').touch()
-        code, out = self.install('--fresh', '--no-packages', '-y', env=env)
-        self.assertEqual(code, 0, out)
-        self.assertNotIn('systemctl', self.log.read_text())
-        main = self.config / 'i3/config'
-        original = main.read_text() + '\n# Keep this customization\n'
-        main.write_text(original)
-        self.log.unlink()
-        code, out = self.terminal('--fresh', '-y', env=env | {'REJECT_I3': '1'},
-                                  reply=['y', 'n'], width=160)
-        self.assertEqual(code, 1, out)
-        self.assertIn('existing i3 config could not be validated', out)
-        self.assertNotIn('sudo systemctl', self.log.read_text())
-        self.log.unlink()
-        code, out = self.terminal('--fresh', '-y', env=env, reply=['y', 'n'], width=160)
-        self.assertEqual(code, 0, out)
-        self.assertIn('LightDM: enabled for graphical boot; not started.', out)
-        self.assertEqual(main.read_text(), original)
-        calls = self.log.read_text().splitlines()
-        self.assertTrue(calls[0].startswith('i3 -C '), calls)
-        self.assertEqual(calls[1:], ['sudo systemctl enable lightdm.service',
-                                     'sudo systemctl set-default graphical.target'])
-
-    def test_fedora_wallpaper_bad_archive_is_not_extracted(self):
-        env = self.terminal_fixture()
-        (self.root / 'os-release').write_text('ID=fedora\nVERSION_ID=44\n')
-        (self.bin / 'xwallpaper').unlink()
-        (self.bin / 'kitty').symlink_to(env['KITTY_FIXTURE'])
-        for name in ('mktemp', 'rm', 'sha256sum'):
-            tool = shutil.which(name)
-            assert tool is not None
-            (self.bin / name).symlink_to(tool)
-        self.fake('rpm', 'exit 0')
-        self.fake('curl', '''for arg; do url=$arg; done
-[ "$url" = 'https://github.com/stoeckmann/xwallpaper/releases/download/v0.7.6/xwallpaper-0.7.6.tar.xz' ] || exit 91
-echo 'download wallpaper' >> "$LOG"
-printf bad > release.tar.xz''')
-        self.fake('tar', 'echo "unexpected extraction" >> "$LOG"; exit 91')
-        code, out = self.terminal('--fresh', '-y', env=env, reply=['n', 'y'], width=160)
-        self.assertEqual(code, 1, out)
-        self.assertIn('xwallpaper release checksum verification failed', out)
-        effects = self.log.read_text()
-        self.assertIn('download wallpaper', effects)
-        self.assertNotRegex(effects, r'unexpected|install xwallpaper')
-        self.assertFalse(list(self.root.glob('revenant-build.*')))
+        self.assertIn('Quickshell COPR transaction completed', out)
+        normal, *fallback = self.log.read_text().splitlines()[:4]
+        self.assertTrue(normal.startswith('dnf install -y --skip-unavailable '), normal)
+        self.assertEqual(fallback, [
+            'dnf install -y dnf5-plugins',
+            'dnf -y copr enable errornointernet/quickshell',
+            'dnf install -y quickshell',
+        ])
 
     def test_fresh_foreign_blocks_package_stage(self):
         env = self.package_env('ubuntu')
@@ -935,11 +531,11 @@ printf bad > release.tar.xz''')
 
     def test_package_stage_cannot_be_enabled_by_environment(self):
         env = {'setup_packages': '1', 'REVENANT_OS_RELEASE': str(self.root / 'missing')}
-        for args in (('-y',), ('--fresh', '--no-packages', '-n', '-y')):
+        for args in (('--update', '-y'), ('--fresh', '--no-packages', '-n', '-y')):
             with self.subTest(args=args):
                 code, out = self.install(*args, env=env)
                 self.assertEqual(code, 0, out)
-                self.assertNotIn('Packages', out)
+                self.assertNotIn('plan: sudo', out)
                 self.assertFalse(self.log.exists(), out)
 
     def test_fresh_without_python_prints_manual_prerequisite(self):
@@ -955,286 +551,19 @@ printf bad > release.tar.xz''')
         self.assertFalse(self.config.exists())
         self.assertFalse(self.log.exists())
 
-    def test_clipmenu_revision_mismatch_never_runs_make(self):
-        env = self.package_env('ubuntu')
-        self.fake('sudo', 'echo "sudo $*" >> "$LOG"')
-        self.fake('git', '''case " $* " in
-*' init '*) mkdir -p clipmenu;;
-*' fetch '*|*' checkout '*) :;;
-*' rev-parse '*) printf '%040d\\n' 0;;
-*' clone '*) mkdir clipmenu;;
-*) exec /usr/bin/git "$@";;
-esac''')
-        self.fake('make', 'echo "make ran" >> "$LOG"')
-        code, out = self.terminal('--fresh', '-y', env=env, reply='y', width=180)
-        self.assertEqual(code, 1, out)
-        self.assertIn('Clipmenu checkout revision mismatch', out)
-        self.assertNotIn('make ran', self.log.read_text())
-        self.assertNotIn('source install completed', out)
-
-    def clip_stage_fixture(self):
-        files = {f'bin/{name}': '0755' for name in
-                 ('clipctl', 'clipdel', 'clipdelmenu', 'clipmenu', 'clipmenud', 'clipserve')}
-        files.update({f'share/man/man1/{name}.1': '0644' for name in
-                      ('clipctl', 'clipdel', 'clipdelmenu', 'clipmenu', 'clipmenud', 'clipserve')})
-        files.update({'share/man/man5/clipmenu.conf.5': '0644',
-                      'lib/systemd/user/clipmenud.service': '0644'})
-        self.fake('git', '''case " $* " in
-*' init '*) mkdir clipmenu;;
-*' fetch '*) printf 'fetch cwd=%s\\n' "$PWD" >> "$LOG"
-    [ "$7" = https://github.com/cdown/clipmenu.git ] || exit 91;;
-*' checkout '*) :;;
-*' rev-parse '*) echo 0216a931f3233588835408678505d44a6b12716a;;
-*) exec /usr/bin/git "$@";;
-esac''')
-        self.fake('make', '''for arg; do case "$arg" in DESTDIR=*) stage=${arg#DESTDIR=};; esac; done
-# Model make -C and the pinned install recipe's unquoted DESTDIR expansion.
-cd clipmenu || exit 91
-case "$stage" in ''|*[[:space:]]*) exit 91;; esac
-base=$PWD/$stage/usr/local
-case "$stage" in /*) base=$stage/usr/local;; esac
-printf '%s\\n' "$base" > "$TMPDIR/stage-path"
-for f in ''' + ' '.join(files) + '''; do
-    mkdir -p "$base/${f%/*}"
-    printf '%s' "$f" > "$base/$f"
-done
-case "${STAGE_CASE:-}" in
-missing) rm "$base/bin/clipserve";;
-unexpected) touch "$base/bin/extra";;
-symlink) rm "$base/bin/clipserve"; ln -s clipctl "$base/bin/clipserve";;
-hardlink) rm "$base/bin/clipserve"; ln "$base/bin/clipctl" "$base/bin/clipserve";;
-parent) mv "$base/bin" "$base/bins"; ln -s bins "$base/bin";;
-esac''')
-        sudo = self.bin / 'sudo'
-        sudo.write_text('''#!/usr/bin/python3 -I
-import os
-from pathlib import Path
-import subprocess
-import sys
-
-args = sys.argv[1:]
-with open(os.environ['LOG'], 'a') as log:
-    if args[0] in ('apt-get', 'pacman', 'dnf'):
-        print('sudo', *args, file=log)
-        sys.exit(0)
-    assert len(args) == 6 and args[:4] == ['/usr/bin/python3', '-I', '-S', '-c'], args[:4]
-    assert args[-1] in ('clipmenu', 'xwallpaper') and Path.cwd() == Path('/')
-    print('publication invoked', args[-1], file=log)
-
-stage_case = os.environ.get('STAGE_CASE')
-if stage_case in ('handoff', 'wallpaper-handoff'):
-    base = Path(os.environ['TMPDIR'], 'stage-path').read_text().strip()
-    base = Path(base).resolve(strict=True)
-    if stage_case == 'handoff':
-        (base / 'bin/clipserve').write_text('substituted')
-    else:
-        base.rename(base.with_name('local.original'))
-        (base / 'bin').mkdir(parents=True)
-        (base / 'bin/xwallpaper').write_text('substituted')
-
-root = Path(os.environ['LOG']).parent / 'publication'
-case = os.environ.get('DEST_CASE')
-os.umask(0o022)
-(root / 'usr').mkdir(parents=True, exist_ok=True)
-code = args[4]
-# Test-only root and UID substitutions. Run the rest of the exact inline code
-# unprivileged, keeping all opens/mkdir/rename operations inside this fixture.
-assert code.count("os.open('/', flags)") == code.count('info.st_uid != 0') == 1
-owner = 'info.st_uid != os.getuid()'
-if case == 'foreign-bin':
-    owner = "(info.st_uid != os.getuid() or path == '/usr/local/bin')"
-args[4] = code.replace("os.open('/', flags)", f'os.open({str(root)!r}, flags)').replace('info.st_uid != 0', owner)
-result = subprocess.run(args)
-if result.returncode == 0:
-    files = ''' + repr(files) + ''' if args[-1] == 'clipmenu' else {'bin/xwallpaper': '0755'}
-    with open(os.environ['LOG'], 'a') as log:
-        for rel, mode in files.items():
-            file = root / 'usr/local' / rel
-            with file.open('rb') as artifact:
-                sample = artifact.read(128).decode('utf-8', 'backslashreplace')
-            print(f'published {file.stat().st_mode & 0o7777:04o} /usr/local/{rel} {sample}', file=log)
-sys.exit(result.returncode)
-''')
-        return files
-
-    def test_clipmenu_validates_whole_stage_and_publishes_snapshot(self):
-        env = self.package_env('ubuntu')
-        files = self.clip_stage_fixture()
-        for case in ('missing', 'unexpected', 'symlink', 'hardlink', 'parent', 'handoff'):
-            with self.subTest(case=case):
-                self.log.unlink(missing_ok=True)
-                code, out = self.terminal('--fresh', '-y', env=env | {'STAGE_CASE': case},
-                                          reply='y', width=180)
-                published = [line for line in self.log.read_text().splitlines()
-                             if line.startswith('published ')]
-                if case == 'handoff':
-                    self.assertEqual(code, 0, out)
-                    self.assertEqual(sorted(published), sorted(f'published {mode} /usr/local/{f} {f}'
-                                                               for f, mode in files.items()))
-                else:
-                    self.assertEqual(code, 1, out)
-                    self.assertEqual(published, [])
-                    self.assertNotIn('publication invoked', self.log.read_text())
-                    self.assertIn('invalid source stage', out)
-                    self.assertNotIn('source install completed', out)
-
-    def test_source_publication_destination_boundary(self):
-        env = self.package_env('ubuntu')
-        files = self.clip_stage_fixture()
-        outside = self.root / 'sentinel-dir'
-        # Keep the symlink targets trusted by the mode check even under umask 0002.
-        outside.mkdir(mode=0o755)
-        sentinel = outside / 'clipctl'
-        man_sentinel = outside / 'man1/clipctl.1'
-        man_sentinel.parent.mkdir(mode=0o755)
-        for case in ('linked-bin', 'linked-man', 'writable-bin', 'shared-man', 'foreign-bin',
-                     'final-link', 'missing-parents'):
-            with self.subTest(case=case):
-                self.log.unlink(missing_ok=True)
-                for file in (sentinel, man_sentinel):
-                    file.write_bytes(b'untouched\x00')
-                dest = self.root / 'publication'
-                shutil.rmtree(dest, ignore_errors=True)
-                local = dest / 'usr/local'
-                for directory in (dest, dest / 'usr', local):
-                    directory.mkdir(mode=0o755)
-                if case == 'linked-bin':
-                    (local / 'bin').symlink_to(outside, target_is_directory=True)
-                elif case == 'linked-man':
-                    (local / 'share').mkdir(mode=0o755)
-                    (local / 'share/man').symlink_to(outside, target_is_directory=True)
-                elif case in ('writable-bin', 'shared-man', 'foreign-bin'):
-                    directory = local / ('share/man' if case == 'shared-man' else 'bin')
-                    if case == 'shared-man':
-                        directory.parent.mkdir(mode=0o755)
-                    directory.mkdir(mode=0o755)
-                    if case != 'foreign-bin':
-                        directory.chmod(0o775 if case == 'shared-man' else 0o777)
-                elif case == 'final-link':
-                    (local / 'bin').mkdir(mode=0o755)
-                    (local / 'bin/clipctl').symlink_to(sentinel)
-                code, out = self.terminal('--fresh', '-y', env=env | {'DEST_CASE': case},
-                                          reply='y', width=180)
-                for file in (sentinel, man_sentinel):
-                    self.assertEqual(file.read_bytes(), b'untouched\x00', out)
-                if case in ('final-link', 'missing-parents'):
-                    self.assertEqual(code, 0, out)
-                    for rel, mode in files.items():
-                        file = local / rel
-                        self.assertFalse(file.is_symlink(), rel)
-                        self.assertEqual(file.read_bytes(), rel.encode(), rel)
-                        self.assertEqual(file.stat().st_mode & 0o7777, int(mode, 8), rel)
-                else:
-                    self.assertEqual(code, 1, out)
-                    self.assertIn('publication failed', out)
-                    self.assertFalse((local / 'bin/clipmenu').exists(), out)
-
-    def test_clipmenu_installs_under_spaced_tmpdir(self):
-        env = self.package_env('ubuntu')
-        self.clip_stage_fixture()
-        spaced = self.root / 'tmp with spaces'
-        spaced.mkdir()
-        code, out = self.terminal('--fresh', '-y', env=env | {'TMPDIR': str(spaced)},
-                                  reply='y', width=180)
-        self.assertEqual(code, 0, out)
-        self.assertIn('source install completed', out)
-        self.assertIn('published 0755 /usr/local/bin/clipctl bin/clipctl', self.log.read_text())
-
-    def test_source_build_transactions_have_separate_consent(self):
-        apt = 'sudo apt-get install -y -q --no-remove '
-        plans = {
-            'debian': (apt, 'git build-essential libx11-dev libxfixes-dev',
-                       'build-essential pkg-config tar xz-utils libpixman-1-dev libxcb-image0-dev libxcb-util-dev libxcb-randr0-dev libjpeg-dev libpng-dev libxpm-dev libseccomp-dev'),
-            'ubuntu': (apt, 'git build-essential libx11-dev libxfixes-dev',
-                       'build-essential pkg-config tar xz-utils libpixman-1-dev libxcb-image0-dev libxcb-util-dev libxcb-randr0-dev libjpeg-dev libpng-dev libxpm-dev libseccomp-dev'),
-            'arch': ('sudo pacman -Syu --needed --noconfirm ', 'git gcc make libx11 libxfixes',
-                     'gcc make pkgconf tar xz pixman libxcb xcb-util xcb-util-image libjpeg-turbo libpng libxpm libseccomp'),
-            'fedora': ('sudo dnf install -y ', 'git gcc make libX11-devel libXfixes-devel',
-                       'gcc make pkgconf-pkg-config tar xz pixman-devel libxcb-devel xcb-util-devel xcb-util-image-devel libjpeg-turbo-devel libpng-devel libXpm-devel libseccomp-devel'),
-        }
-        for distro, (manager, clip, wall) in plans.items():
-            with self.subTest(distro=distro):
-                shutil.rmtree(self.root / 'system', ignore_errors=True)
-                env = self.package_env(distro)
-                # Prevent a host xwallpaper on PATH from masking the missing-tool path.
-                for name in ('bash', 'dirname', 'readlink', 'python3', 'sed', 'sort', 'grep', 'head',
-                             'mktemp', 'rm', 'mkdir', 'mv', 'cat'):
-                    path = self.bin / name
-                    if not path.exists():
-                        tool = shutil.which(name)
-                        assert tool is not None, name
-                        path.symlink_to(tool)
-                (self.bin / 'xwallpaper').unlink()
-                self.fake('kitty', 'exit 91')
-                self.clip_stage_fixture()
-                self.fake('curl', 'echo download-wallpaper >> "$LOG"; printf archive > release.tar.xz')
-                self.fake('sha256sum', 'cat > /dev/null')  # Bad archive tested separately with real sha256sum.
-                self.fake('tar', '''printf '%s\n' '#!/bin/sh' 'printf wallpaper-bytes > xwallpaper' \\
-    'printf "%s\\n" "$PWD/stage/usr/local" > "$TMPDIR/stage-path"' > configure
-/bin/chmod +x configure''')
-                clip_make = (self.bin / 'make').read_text()
-                (self.bin / 'make').write_text(clip_make.replace('#!/bin/sh\n', '#!/bin/sh\n[ "$*" != -s ] || exit 0\n', 1))
-                env |= {'PATH': str(self.bin)}
-                code, preview = self.install('--fresh', '-n', '-y', env=env)
-                self.assertEqual(code, 0, preview)
-                self.assertFalse(self.log.exists(), preview)
-                ordinary = next(line for line in preview.splitlines() if 'would run: sudo ' in line)
-                self.assertFalse(set(ordinary.split()) & set((clip + ' ' + wall).split()), ordinary)
-                for args in (('--fresh', '-y'), ('--fresh', '--no-packages', '-y')):
-                    code, out = self.install(*args, env=env)
-                    self.assertEqual(code, 0, out)
-                    effects = self.log.read_text() if self.log.exists() else ''
-                    self.assertNotRegex(effects, r'fetch cwd=|download-wallpaper|published ')
-                    self.log.unlink(missing_ok=True)
-                for build, replies in (('clipmenu', ['y', 'n']), ('xwallpaper', ['n', 'y'])):
-                    scenario = {'STAGE_CASE': 'wallpaper-handoff'} if build == 'xwallpaper' else {}
-                    code, out = self.terminal('--fresh', '-y', env=env | scenario, reply=replies, width=240)
-                    self.assertEqual(code, 0, out)
-                    transaction = manager + (clip if build == 'clipmenu' else wall)
-                    self.assertLess(out.index(transaction), out.index(f'Build and install {build}'))
-                    if distro == 'arch':
-                        self.assertIn('upgrades the entire system', out[:out.index(f'Build and install {build}')])
-                    effects = self.log.read_text().splitlines()
-                    self.assertIn(transaction, effects)
-                    self.assertNotIn(manager + (wall if build == 'clipmenu' else clip), effects)
-                    self.assertEqual(any(line.startswith('fetch cwd=') for line in effects), build == 'clipmenu')
-                    self.assertEqual('download-wallpaper' in effects, build == 'xwallpaper')
-                    if build == 'xwallpaper':
-                        self.assertIn('published 0755 /usr/local/bin/xwallpaper wallpaper-bytes', effects)
-                    else:
-                        self.assertEqual(sum(line.startswith('published ') for line in effects), 14)
-                    self.log.unlink()
-
-    def test_fresh_ubuntu_skips_unavailable_package_and_uses_private_build(self):
-        env = self.package_env('ubuntu')
-        cache = self.root / 'cache/clipmenu'
-        cache.mkdir(parents=True)
-        marker = cache / 'keep'
-        marker.write_text('keep\n')
-        self.fake('apt-cache', '''for p do :; done
-[ "$p" != quickshell ] || { echo '  Candidate: (none)'; exit 0; }
-echo '  Candidate: 1.0' ''')
-        self.clip_stage_fixture()
-        code, out = self.terminal('--fresh', '-y', env=env, reply=['n', 'y'])
-        self.assertEqual(code, 0, out)
-        self.assertIn('not in local package metadata: quickshell', out)
-        self.assertIn('applied: clipmenu source install completed', out)
-        log = self.log.read_text().splitlines()
-        self.assertNotIn('quickshell', next(line for line in log if 'sudo apt-get install' in line).split())
-        self.assertFalse(any('apt-get update' in line or 'git pull' in line for line in log), log)
-        self.assertNotIn('sudo make', '\n'.join(log))
-        clone = Path(next(line.split('=', 1)[1] for line in log if line.startswith('fetch cwd=')))
-        self.assertEqual(clone.parent, self.root)
-        self.assertTrue(clone.name.startswith('revenant-build.'), clone)
-        self.assertFalse(clone.exists())
-        self.assertEqual(marker.read_text(), 'keep\n')
-
-    def test_default_missing_has_no_side_effects(self):
-        code, out = self.install('--yes', '--no-packages')
+    def test_default_starts_fresh_and_explicit_update_does_not(self):
+        code, out = self.install('--update', '--yes')
         self.assertEqual(code, 0, out)
         self.assertIn('./install.sh --fresh --dry-run', out)
-        self.assertFalse(self.config.exists())
-        self.assertFalse(self.log.exists())
+        self.assertFalse(self.target.exists())
+        code, out = self.install('--yes', '--no-packages')
+        self.assertEqual(code, 0, out)
+        self.assertIn('Mode: Fresh setup', out)
+        self.assertTrue((self.target / 'shell.qml').exists())
+        code, out = self.install('--yes')
+        self.assertEqual(code, 0, out)
+        self.assertIn('Mode: Update', out)
+        self.assertIn('shell files unchanged', out)
 
     def test_help_and_usage(self):
         code, out = self.install('--help', env={'HOME': ''})
@@ -1248,7 +577,7 @@ echo '  Candidate: 1.0' ''')
         code, out = self.install('--fresh', '--yes', '--dry-run', env=env)
         self.assertEqual(code, 0, out)
         planned = [line.strip() for line in out.splitlines()
-                   if line.strip().startswith(f'would run: sudo {manager} ')]
+                   if line.strip().startswith(f'plan: sudo {manager} ')]
         self.assertEqual(len(planned), 1, out)
         self.assertIn(xlib, planned[0].split())
         self.assertNotIn('picom', planned[0].split())
@@ -1319,7 +648,7 @@ echo '  Candidate: 1.0' ''')
             shutil.copy2(ROOT / retired, self.src / retired)
         code, out = self.install('--dry-run', '--yes', '--no-packages')
         self.assertEqual(code, 0, out)
-        self.assertEqual([line.strip() for line in out.splitlines() if 'remove: ' in line],
+        self.assertEqual([line.strip() for line in out.splitlines() if 'remove: ' in line and line.endswith('.sh')],
                          [f'remove: {retired}'], out)
         self.assertEqual((self.target / retired).read_bytes(), old_hook)
         code, out = self.install('--yes', '--no-packages')
@@ -1361,7 +690,7 @@ echo '  Candidate: 1.0' ''')
             shutil.copy2(ROOT / retired, self.src / retired)
         code, out = self.install('--dry-run', '--yes', '--no-packages')
         self.assertEqual(code, 0, out)
-        self.assertEqual([line.strip() for line in out.splitlines() if 'remove: ' in line],
+        self.assertEqual([line.strip() for line in out.splitlines() if 'remove: ' in line and line.endswith('.sh')],
                          [f'remove: {retired}'], out)
         self.assertEqual(snapshot(self.target / retired), old_hook)
         code, out = self.install('--yes', '--no-packages')
@@ -1417,7 +746,7 @@ echo '  Candidate: 1.0' ''')
             shutil.copy2(ROOT / retired, self.src / retired)
         code, out = self.install('--dry-run', *args, env=env)
         self.assertEqual(code, 0, out)
-        self.assertEqual([line.strip() for line in out.splitlines() if 'remove: ' in line],
+        self.assertEqual([line.strip() for line in out.splitlines() if 'remove: ' in line and line.endswith('.sh')],
                          [f'remove: {retired}'], out)
         self.assertEqual(snapshot([self.target / retired])[self.target / retired], old_hook)
         self.assertEqual((self.target / '.installed-from.json').read_bytes(), manifest)
@@ -1639,12 +968,29 @@ echo '  Candidate: 1.0' ''')
     def test_foreign_link_and_relative_xdg(self):
         self.target.parent.mkdir(parents=True)
         self.target.symlink_to(self.root / 'missing')
-        self.assertEqual(self.install('-y')[0], 0)
+        code, out = self.install('-y')
+        self.assertEqual(code, 0, out)
+        self.assertIn('shell target could not be resolved', out)
         code, out = self.install('--fresh', '-y', '--no-packages')
         self.assertEqual(code, 3, out)
         self.assertIn('link', out)
         self.assertTrue(self.target.is_symlink())
         self.assertEqual(self.install('-n', env={'XDG_CONFIG_HOME': '../unsafe'})[0], 3)
+        self.assertFalse(self.log.exists())
+
+    def test_update_preview_points_to_existing_deployment_under_linked_parent(self):
+        deployed = self.root / 'dotfiles/quickshell/revenant'
+        deployed.mkdir(parents=True)
+        (deployed / 'shell.qml').write_text('// dotfiles deployment\n')
+        self.config.mkdir()
+        self.target.parent.symlink_to(deployed.parent)
+        code, out = self.install('--dry-run')
+        self.assertEqual(code, 0, out)
+        self.assertIn('Mode: Update (dry run)', out)
+        self.assertIn(f'the existing target resolves to {deployed}', out)
+        self.assertIn('Next: Manage this deployment through its checkout or dotfiles tool.', out)
+        self.assertTrue(self.target.parent.is_symlink())
+        self.assertEqual((deployed / 'shell.qml').read_text(), '// dotfiles deployment\n')
         self.assertFalse(self.log.exists())
 
     def test_legacy_requires_complete_historical_baseline(self):
@@ -1693,11 +1039,6 @@ print(json.dumps(editor['read_bindings'](main, keys, editor['read_modules'](keys
     def terminal_fixture(self):
         env = self.package_env('debian')
         shutil.copytree(ROOT / 'i3/starter', self.src / 'i3/starter', dirs_exist_ok=True)
-        # Use a restricted PATH so a host terminal or alternatives link cannot satisfy the probe.
-        for name in ('bash', 'dirname', 'readlink', 'python3', 'sed', 'sort', 'grep', 'head'):
-            path = shutil.which(name)
-            assert path is not None
-            (self.bin / name).symlink_to(path)
         # Debian i3-wm 4.24-1's search loop; the fixture must never be executed.
         self.fake('i3-sensible-terminal', '''for terminal in "$TERMINAL" x-terminal-emulator mate-terminal gnome-terminal terminator xfce4-terminal urxvt rxvt termit Eterm aterm uxterm xterm roxterm termite lxterminal terminology st qterminal lilyterm tilix terminix konsole kitty guake tilda alacritty hyper wezterm rio; do
     if command -v "$terminal" > /dev/null 2>&1; then
@@ -1705,22 +1046,13 @@ print(json.dumps(editor['read_bindings'](main, keys, editor['read_modules'](keys
     fi
 done
 echo 'unexpected wrapper invocation' >> "$LOG"; exit 91''')
-        self.fake('sudo', '''[ "$*" = 'apt-get install -y -q --no-remove kitty' ] || {
-    echo "unexpected sudo $*" >> "$LOG"; exit 91;
-}
-echo 'install kitty' >> "$LOG"
-/bin/cp "$KITTY_FIXTURE" "${0%/*}/kitty"''')
         kitty = self.root / 'kitty'
         kitty.write_text('#!/bin/sh\necho "unexpected terminal invocation" >> "$LOG"\nexit 91\n')
         kitty.chmod(0o755)
-        return env | {'PATH': str(self.bin), 'KITTY_FIXTURE': str(kitty)}
+        return env | {'KITTY_FIXTURE': str(kitty)}
 
-    def prepare_starter_terminal(self, *, legacy_wrapper=False):
+    def prepare_starter_terminal(self):
         env = self.terminal_fixture()
-        if legacy_wrapper:
-            apps = self.src / 'i3/starter/modules/keys/10-apps.config'
-            apps.write_text(apps.read_text().replace('exec --no-startup-id kitty',
-                                                     'exec --no-startup-id i3-sensible-terminal'))
         code, out = self.install('--fresh', '--no-packages', '-y')
         self.assertEqual(code, 0, out)
         shutil.rmtree(self.config / 'i3')  # Exercise creation, not replacement.
@@ -1789,7 +1121,7 @@ echo 'install kitty' >> "$LOG"
         main = self.config / 'i3/config'
         apps = main.parent / 'modules/keys/10-apps.config'
         original = apps.read_text().replace(
-            'bindsym $mod+Return exec --no-startup-id kitty',
+            'bindsym $mod+Return exec --no-startup-id i3-sensible-terminal',
             'bindsym $mod+F12 exec --no-startup-id ghostty')
         apps.write_text(original)
         checked = subprocess.run([str(self.bin / 'i3'), '-C', '-c', str(main)], cwd=main.parent,
@@ -1863,72 +1195,8 @@ echo 'install kitty' >> "$LOG"
                 self.assertEqual(main.read_text(), customized)
                 self.assertFalse(main.parent.with_name('i3.bak').exists())
 
-    def test_guided_append_with_no_binding_installs_bundled_kitty_and_shows_binding(self):
+    def test_starter_resolves_terminal_alternatives_without_launch(self):
         env = self.prepare_starter_terminal()
-        self.use_real_i3_validation()
-        main = self.config / 'i3/config'
-        main.parent.mkdir()
-        original = 'set $mod Mod4\n# personal config\n'
-        main.write_text(original)
-        self.fake('sudo', '''case " $* " in
-  ' apt-get install -y -q --no-remove '*" kitty "*)
-    echo 'install bundled kitty' >> "$LOG"
-    /bin/cp "$KITTY_FIXTURE" "${0%/*}/kitty";;
-  *) echo "unexpected sudo $*" >> "$LOG"; exit 91;;
-esac''')
-        code, out = self.terminal('--fresh', '-y', env=env, width=160, reply=['n', 'y', 'n'])
-        self.assertEqual(code, 0, out)
-        self.assertNotIn('Install Kitty for', out)
-        self.assertIn('bindsym Mod4+Return exec --no-startup-id kitty', out)
-        self.assertTrue(main.read_text().startswith(original))
-        self.assertTrue(main.with_name('config.bak').exists(), out)
-        self.assertNotIn('i3-colors.config', main.read_text())
-        self.assertFalse((self.config / 'revenant/settings.json').exists())
-        self.assertNotIn('exec --no-startup-id kitty', main.read_text())
-        self.assertIn('install bundled kitty', self.log.read_text())
-
-    def test_no_packages_summary_reports_missing_optional_features(self):
-        env = self.terminal_fixture()
-        (self.bin / 'clipmenud').unlink()
-        (self.bin / 'xwallpaper').unlink()
-        code, out = self.install('--fresh', '--no-packages', '-y', env=env)
-        self.assertEqual(code, 0, out)
-        summary = out.rsplit('Summary', 1)[-1]
-        self.assertIn('Clipboard text history:', summary)
-        self.assertIn('clipmenu 7', summary)
-        self.assertIn('Wallpaper:', summary)
-        self.assertIn('sudo apt install xwallpaper', summary)
-        self.assertNotRegex(self.log.read_text(), r'(?m)^(sudo|curl|clone) ')
-
-    def test_starter_missing_terminal_offers_separate_kitty_install(self):
-        env = self.prepare_starter_terminal()
-        code, out = self.terminal('--i3-starter', '-y', env=env, reply='y')
-        self.assertEqual(code, 0, out)
-        self.assertIn('Install Kitty', out)
-        self.assertIn('Open terminal: resolves to kitty', out)
-        binding = self.config / 'i3/modules/keys/10-apps.config'
-        self.assertIn('bindsym $mod+Return exec --no-startup-id kitty\n', binding.read_text())
-        self.assertEqual(self.log.read_text().count('install kitty'), 1)
-        self.assertNotIn('unexpected', self.log.read_text())
-
-    def test_starter_no_packages_and_declined_kitty_leave_shortcut_and_give_next_step(self):
-        env = self.prepare_starter_terminal()
-        for args, reply, reason in ((('--no-packages',), None, 'packages disabled'),
-                                    ((), 'n', 'not approved')):
-            with self.subTest(args=args):
-                code, out = self.terminal('--i3-starter', '-y', *args, env=env, reply=reply)
-                self.assertEqual(code, 0, out)
-                self.assertIn(reason, out)
-                self.assertIn('sudo apt install kitty', out)
-                self.assertIn('The existing binding already selects Kitty.', out)
-                self.assertEqual('Install Kitty for' in out, not args)
-        self.assertNotIn('install kitty', self.log.read_text())
-        self.assertNotIn('unexpected', self.log.read_text())
-        binding = self.config / 'i3/modules/keys/10-apps.config'
-        self.assertEqual(binding.read_bytes(), (ROOT / 'i3/starter/modules/keys/10-apps.config').read_bytes())
-
-    def test_legacy_starter_alternatives_preserve_working_terminal_without_launch(self):
-        env = self.prepare_starter_terminal(legacy_wrapper=True)
         (self.bin / 'x-terminal-emulator').symlink_to(env['KITTY_FIXTURE'])
         code, out = self.terminal('--i3-starter', '-y', env=env)
         self.assertEqual(code, 0, out)
@@ -1937,7 +1205,7 @@ esac''')
         self.assertNotIn('unexpected', self.log.read_text())
 
     def test_starter_terminal_override_is_one_executable(self):
-        env = self.prepare_starter_terminal(legacy_wrapper=True)
+        env = self.prepare_starter_terminal()
         selected = self.root / 'user terminal'
         selected.symlink_to(env['KITTY_FIXTURE'])
         (self.bin / 'x-terminal-emulator').symlink_to(env['KITTY_FIXTURE'])
@@ -1951,7 +1219,7 @@ esac''')
         self.assertNotIn('unexpected', self.log.read_text())
 
     def test_starter_does_not_verify_recursive_terminal_override(self):
-        env = self.prepare_starter_terminal(legacy_wrapper=True)
+        env = self.prepare_starter_terminal()
         alias = self.bin / 'wrapper-alias'
         alias.symlink_to('i3-sensible-terminal')
         (self.bin / 'x-terminal-emulator').symlink_to(env['KITTY_FIXTURE'])
@@ -1993,7 +1261,7 @@ esac''')
         main = self.config / 'i3/config'
         main.parent.mkdir()
         for binding, expected in (('xterm -hold', 'resolves to xterm'),
-                                  ('sh -c "exec xterm"', 'could not be determined')):
+                                  ('sh -c "exec xterm"', 'binding could not be determined')):
             with self.subTest(binding=binding):
                 text = f'set $mod Mod4\nbindsym $mod+Return exec {binding}\n'
                 main.write_text(text)
@@ -2310,8 +1578,10 @@ else:
     def test_fresh_preview_does_not_create_any_paths(self):
         code, out = self.install('--fresh', '--no-packages', '-n', '-y')
         self.assertEqual(code, 0, out)
+        self.assertRegex(out, r'shell: \d+ path\(s\)')
+        self.assertNotRegex(out, r'(?m)^    (add|update|remove):')
         self.assertIn('i3 -C', out)
-        self.assertIn('would apply', out)
+        self.assertIn('Would apply', out)
         self.assertFalse(self.config.exists())
         self.assertFalse(self.log.exists())
         self.assertEqual(list(self.home.iterdir()), [])
@@ -2372,15 +1642,139 @@ while [ ! -e "$RELEASE" ]; do sleep 0.02; done''')
                             raise
                         break
                     if data.endswith((b'[y/N] ', b'to replace the entire i3 directory: ',
-                                      b'Type YES to enable Debian Backports: ')):
-                        answer = next(replies, None)
-                        if answer is not None:
-                            os.write(master, answer.encode() + b'\n')
+                                      b'Type YES to enable Debian Backports: ',
+                                      b'Choose [1/2/0, Enter for shell only] ')):
+                        answer = next(replies, '')
+                        os.write(master, answer.encode() + b'\n')
                 return p.wait(timeout=2), data.decode().replace('\r\n', '\n')
             finally:
                 if p.poll() is None:
                     os.killpg(p.pid, signal.SIGKILL)
                 os.close(master)
+
+    def test_wm_picker_and_final_review_are_read_only(self):
+        env = self.package_env('ubuntu')
+        (self.bin / 'i3').unlink()
+        code, out = self.install('--dry-run', '--yes', env=env)
+        self.assertEqual(code, 0, out)
+        self.assertIn('1  Install i3 (i3)', out)
+        self.assertIn('2  Install BSPWM (bspwm and sxhkd)', out)
+        self.assertNotIn('Choose [1/2/0', out)
+        self.assertFalse(self.target.exists())
+        self.assertFalse(self.log.exists())
+        code, out = self.terminal(env=env, reply=['invalid', '2', 'y', 'y', 'n'])
+        self.assertEqual(code, 0, out)
+        self.assertIn('Enter 1, 2, or 0.', out)
+        self.assertIn('setup cancelled', out)
+        self.assertFalse(self.config.exists())
+        self.assertFalse(self.log.exists())
+
+    def test_bspwm_install_uses_selected_packages_and_quiet_progress(self):
+        env = self.package_env('ubuntu')
+        (self.bin / 'i3').unlink()
+        self.fake('sudo', '''echo "$*" >> "$LOG"
+case " $* " in
+    *' bspwm sxhkd '*) cp /bin/true "${0%/*}/bspwm"; cp /bin/true "${0%/*}/sxhkd";;
+    *) exit 91;;
+esac
+echo "Download progress that should be hidden"
+sleep 0.3''')
+        code, out = self.terminal('--yes', env=env | {'TERM': 'xterm', 'NO_COLOR': '1'}, reply='2')
+        self.assertEqual(code, 0, out)
+        (transaction,) = self.log.read_text().splitlines()
+        self.assertIn('bspwm sxhkd', transaction)
+        self.assertNotIn('i3', transaction.split())
+        self.assertIn('[#......] apt-get install', out)
+        self.assertNotIn('Download progress that should be hidden', out)
+        self.assertNotIn('\x1b[35m', out)
+        rc = self.config / 'bspwm/bspwmrc'
+        shortcuts = self.config / 'sxhkd/sxhkdrc'
+        self.assertTrue(rc.stat().st_mode & 0o100)
+        self.assertIn(f"qs --path '{self.target / 'shell.qml'}' &", rc.read_text())
+        self.assertIn(f"qs ipc --path '{self.target / 'shell.qml'}' call shell launcher",
+                      shortcuts.read_text())
+        self.assertFalse((self.config / 'i3').exists())
+        self.assertEqual(list(self.root.glob('revenant-install.*.log')), [])
+
+    def test_arch_installs_only_the_selected_i3_wm(self):
+        env = self.package_env('arch')
+        (self.bin / 'i3').unlink()
+        self.fake('sudo', '''echo "$*" >> "$LOG"
+cat > "${0%/*}/i3" <<'I3'
+#!/bin/sh
+[ "$1" = -C ]
+I3
+chmod +x "${0%/*}/i3"''')
+        code, out = self.terminal('--yes', env=env, reply='1')
+        self.assertEqual(code, 0, out)
+        (transaction,) = self.log.read_text().splitlines()
+        self.assertTrue(transaction.startswith('pacman -Syu '), out)
+        self.assertIn('i3-wm', transaction.split())
+        self.assertNotIn('bspwm', transaction.split())
+        self.assertNotIn('sxhkd', transaction.split())
+        self.assertTrue((self.config / 'i3/config').exists())
+
+    def test_both_wms_offer_configuration_only_and_preserve_bspwm_files(self):
+        self.fake('bspwm', 'exit 91')
+        self.fake('sxhkd', 'exit 91')
+        original = self.config / 'bspwm/bspwmrc'
+        original.parent.mkdir(parents=True)
+        original.write_text('# existing BSPWM startup\n')
+        code, out = self.terminal('--no-packages', '--yes', reply='2')
+        self.assertEqual(code, 0, out)
+        self.assertIn('1  Configure i3', out)
+        self.assertIn('2  Configure BSPWM', out)
+        self.assertNotIn('Install BSPWM', out)
+        self.assertIn('BSPWM integration in docs/installer.md', out)
+        self.assertEqual(original.read_text(), '# existing BSPWM startup\n')
+        self.assertTrue((self.config / 'sxhkd/sxhkdrc').exists())
+        self.assertFalse((self.config / 'i3').exists())
+        self.assertFalse(self.log.exists())
+
+    def test_both_wms_prefer_confirmed_active_bspwm(self):
+        self.fake('bspwm', 'exit 91')
+        self.fake('bspc', '[ "$*" = "query -M" ]')
+        self.fake('sxhkd', 'exit 91')
+        code, out = self.install('--no-packages', '--yes')
+        self.assertEqual(code, 0, out)
+        self.assertIn('Setup choice: bspwm.', out)
+        self.assertNotIn('Configure i3', out)
+        self.assertTrue((self.config / 'bspwm/bspwmrc').exists())
+        self.assertFalse((self.config / 'i3').exists())
+
+    def test_bspwm_apply_preserves_a_config_created_after_review(self):
+        env = self.package_env('ubuntu')
+        self.fake('bspwm', 'exit 91')
+        self.fake('sxhkd', 'exit 91')
+        (self.bin / 'i3').unlink()
+        self.config.mkdir()
+        self.fake('sudo', '''mkdir -p "$XDG_CONFIG_HOME/bspwm"
+printf '# concurrent edit\n' > "$XDG_CONFIG_HOME/bspwm/bspwmrc"''')
+        code, out = self.install('--yes', env=env)
+        self.assertEqual(code, 1, out)
+        self.assertIn('integration plan changed', out)
+        self.assertEqual((self.config / 'bspwm/bspwmrc').read_text(), '# concurrent edit\n')
+        self.assertTrue((self.config / 'sxhkd/sxhkdrc').exists())
+
+    def test_failed_package_transaction_keeps_private_log_and_short_excerpt(self):
+        env = self.package_env('fedora')
+        self.fake('sudo', '''echo "$*" >> "$LOG"
+echo 'early output'
+for line in 1 2 3 4 5 6 7 8 9 10 11 12; do echo "package output $line"; done
+echo 'transaction diagnostic'
+exit 42''')
+        code, out = self.install('--yes', env=env | {'TERM': 'xterm'})
+        self.assertEqual(code, 1, out)
+        self.assertIn('partial setup', out)
+        self.assertIn('transaction diagnostic', out)
+        self.assertNotIn('early output', out)
+        self.assertNotIn('\x1b', out)
+        (install_log,) = self.root.glob('revenant-install.*.log')
+        self.assertIn(str(install_log), out)
+        self.assertEqual(install_log.stat().st_mode & 0o777, 0o600)
+        self.assertIn('early output', install_log.read_text())
+        self.assertTrue((self.target / 'shell.qml').exists())
+        self.assertNotIn('copr enable', self.log.read_text())
 
     def test_terminal_banner_fits_width(self):
         for width in (0, 40, 80):
@@ -2394,7 +1788,7 @@ while [ ! -e "$RELEASE" ]; do sleep 0.02; done''')
                 self.assertEqual(lines[-1], 'Revenant installer')
                 self.assertEqual(len(lines) > 1, width == 80, banner)
                 self.assertLessEqual(max(map(len, lines)), width or 40)
-                self.assertIn('[ Plan ]', plain)
+                self.assertRegex(plain, r'\[ (?:#+\.+  )?Review \]')
                 self.assertIn('[ Summary ]\nno changes made (dry run)', plain)
                 self.assertNotIn('[y/N]', plain)
                 self.assertFalse(self.target.exists())
@@ -2406,11 +1800,12 @@ while [ ! -e "$RELEASE" ]; do sleep 0.02; done''')
                 code, out = self.terminal('--fresh', '--no-packages', '--dry-run', width=80, env=env)
                 self.assertEqual(code, 0, out)
                 if unstyled is None:
-                    self.assertRegex(out, r'\x1b\[3[0-7]m\[ Plan \]\x1b\[0m')
+                    self.assertRegex(out, r'\x1b\[35m\[ ###\.\.  Review \]\x1b\[0m')
                     unstyled = re.sub(r'\x1b\[[0-9;]*m', '', out)
                 else:
                     self.assertNotIn('\x1b', out)
-                    self.assertEqual(out, unstyled)
+                    self.assertEqual(re.sub(r'(?m)^\[ [#.]{5}  ', '[ ', out),
+                                     re.sub(r'(?m)^\[ [#.]{5}  ', '[ ', unstyled))
                 details = 'Distro:' + out.split('Distro:', 1)[1]
                 for line in details.splitlines():
                     if '\x1b' in line:
@@ -2422,7 +1817,7 @@ while [ ! -e "$RELEASE" ]; do sleep 0.02; done''')
         self.assertNotIn('\x1b', out)
         self.assertNotIn('##', out)
         self.assertTrue(out.startswith('Revenant installer\nDistro: '), out)
-        self.assertIn('\nPlan\n', out)
+        self.assertIn('\nReview\n', out)
         self.assertIn('\nSummary: no changes made (dry run)\n', out)
 
     def test_terminal_help_groups_options_without_setup(self):

@@ -18,7 +18,6 @@ import signal
 import stat
 import subprocess
 import sys
-import tempfile
 import uuid
 
 
@@ -32,7 +31,6 @@ PRIVATE = {MANIFEST, LEGACY, '__pycache__', 'weather.conf', 'settings.json',
 REQUIRED = {'shell.qml', 'install.sh', 'i3/revenant.config', 'i3/revenant-keys.config'}
 DIRECTORY = os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY
 BEGIN = '# >>> revenant (added by install.sh) >>>'
-ENV_BEGIN = '# >>> revenant environment (added by install.sh) >>>'
 
 
 class Blocked(ValueError):
@@ -472,7 +470,16 @@ def shell_plan(src, target, mode):
     if overlaps(src, target):
         raise Blocked('source and destination contain one another')
     if status == 'linked':
-        message = f'linked path {display(item)}; manage it through its owner (link may be dangling)'
+        try:
+            deployed = target.resolve(strict=True)
+        except (OSError, RuntimeError):
+            message = f'linked path {display(item)}; shell target could not be resolved'
+        else:
+            message = f'linked path {display(item)}; the existing target resolves to {display(deployed)}'
+        guidance = 'Manage this deployment through its checkout or dotfiles tool.'
+        if mode == 'update':
+            return 'stop', ['keep: ' + message, 'Next: ' + guidance], None
+        raise Blocked(f'{message}. {guidance}')
     elif status == 'foreign' or status == 'present' and (item is None or not stat.S_ISDIR(item.st_mode)):
         message = 'foreign target or non-directory ancestor; manage it manually'
     else:
@@ -588,7 +595,7 @@ def verify_tree(name, parent, payload):
         raise OSError('staged tree verification failed')
 
 
-def publish(target, root, payload, backup, recheck, validate=None):
+def publish(target, root, payload, backup, recheck, validate=None, *, file_mode=0o644):
     """Stage relative to a pinned, locked parent. An exchange always preserves the old inode."""
     if os.geteuid() == 0:
         raise Blocked('run setup as your regular user, not root')
@@ -620,7 +627,7 @@ def publish(target, root, payload, backup, recheck, validate=None):
             if identity(os.stat(staged, dir_fd=fd, follow_symlinks=False)) != stage_inode:
                 raise Blocked('staged file was replaced during setup')
             row, contents = inspect(staged)
-            if row[1] != (root[1] if root else (0o755 if is_dir else 0o644)):
+            if row[1] != (root[1] if root else (0o755 if is_dir else file_mode)):
                 raise OSError('staged mode verification failed')
             if is_dir:
                 verify_tree(staged, fd, payload)
@@ -653,7 +660,7 @@ def publish(target, root, payload, backup, recheck, validate=None):
                 with stage.open('xb') as fp:
                     stage_inode = identity(os.fstat(fp.fileno()))
                     fp.write(payload)
-                    os.fchmod(fp.fileno(), root[1] if root else 0o644)
+                    os.fchmod(fp.fileno(), root[1] if root else file_mode)
                     os.fsync(fp.fileno())
             if validate:
                 validate(stage)
@@ -762,25 +769,6 @@ def starter_payload(source, shell):
     contents['config'] = text.encode()
     rows['config'][2] = digest(contents['config'])
     return rows, contents
-
-
-def publish_dark_theme(src, shell, home, config, staged):
-    theme = absolute(os.environ.get('XDG_DATA_HOME') or str(home / '.local/share')) / 'themes/adw-gtk3-dark'
-    for other in (src, shell, config / 'i3', config / 'revenant', state_path(home)):
-        if overlaps(theme.resolve(), other.resolve()):
-            raise Blocked(f'theme path overlaps Revenant source or configuration: {display(theme)}')
-    rows, files, issues = tree(staged, owned=True)
-    required = ('index.theme', 'gtk-3.0/gtk.css', 'gtk-3.0/gtk-dark.css')
-    if issues or not all(files.get(name) for name in required):
-        raise Blocked('staged adw-gtk3-dark is incomplete or contains unsafe entries')
-
-    def recheck(_skip):
-        if lexical(theme)[0] != 'missing':
-            raise Blocked(f'not replacing existing theme path: {display(theme)}')
-
-    recheck(None)
-    publish(theme, None, (rows, files), None, recheck)
-    print(f'applied: {display(theme)}')
 
 
 def terminal_binding(src, shell, config, files):
@@ -1049,7 +1037,7 @@ def quickshell_startup(command, shell, installed):
     return existing if path in (shell / 'shell.qml', installed / 'shell.qml') else None
 
 
-def i3_plan(src, shell, home, config, explicit, preview, skip=None):
+def i3_plan(src, shell, home, config, explicit, preview, skip=None, *, source_starter=False):
     folder = config / 'i3'
     for label, path in (('settings', config / 'revenant'), ('state', state_path(home))):
         resolved = resolved_data_path(path)
@@ -1073,8 +1061,10 @@ def i3_plan(src, shell, home, config, explicit, preview, skip=None):
         raise Blocked(f'linked shell entrypoint {display(shell / "shell.qml")}; '
                       'verify the target and integrate i3 manually')
     if installed is None or not (installed / 'shell.qml').is_file():
-        if not preview:
+        if not (preview or source_starter):
             raise Blocked('a usable installed shell is required before i3 setup')
+        installed = src
+    elif source_starter:
         installed = src
     for name in ('i3/revenant.config', 'i3/revenant-keys.config', 'scripts/i3/i3_config.py'):
         if lexical(installed / name)[0] != 'present' or not (installed / name).is_file():
@@ -1161,62 +1151,65 @@ def i3_plan(src, shell, home, config, explicit, preview, skip=None):
     return kind, lines, (signature, target, root, payload, backup)
 
 
-def login_plan(home, target):
-    variables = {'QS_ICON_THEME': 'Papirus-Dark', 'QT_QPA_PLATFORMTHEME': 'qt5ct'}
-    existing = []
-    for name in ('.xprofile', '.xsessionrc', '.profile'):
-        path = home / name
-        root, signature, contents = read_entry(path, 'f')
-        existing.append((path, root, signature, contents))
-    _, root, _, original = next(row for row in existing if row[0] == target)
-    if ENV_BEGIN.encode() in original:
-        return 'keep', ['keep: existing Revenant login block'], None
-    combined = b'\n'.join(row[3] for row in existing)
-    missing = [name for name in variables if not re.search(rb'\b' + name.encode() + rb'\s*=', combined)]
-    if not missing:
-        return 'keep', ['keep: session variables already set'], None
-    if b'\0' in original:
-        raise Blocked('login file is not plain shell text; set the variables manually')
-    block = '\n'.join([ENV_BEGIN, *[f'export {name}="${{{name}:-{variables[name]}}}"' for name in missing],
-                       '# <<< revenant environment <<<', ''])
-    data = original + (b'\n' if original else b'') + block.encode()
-    backup = bak(target) if root else None
-    lines = [f'{"append" if root else "add"}: {display(target)} (next login only)',
-             *('  ' + line for line in block.strip().splitlines())]
-    if backup:
-        lines.append(f'  backup: {display(target.with_name(backup))} (retained)')
-    return ('protected' if root else 'change'), lines, (
-        [[row[2] for row in existing], digest(data), backup], target, root, data, backup)
+def bspwm_plan(src, shell, home, config, name):
+    folders = {'bspwmrc': 'bspwm', 'sxhkdrc': 'sxhkd'}
+    target = config / folders[name] / name
+    for other in (src, shell, config / 'revenant', state_path(home)):
+        if overlaps(target.parent, resolved_data_path(other)):
+            raise Blocked(f'configuration path overlaps Revenant files: {display(target)}')
+    status, _ = lexical(target)
+    if status != 'missing':
+        return 'keep', [f'keep: {display(target)}; see BSPWM integration in docs/installer.md'], None
+    # Follow the same safe parent and no-replace checks as the shell publisher.
+    parent_chain(target.parent)
+    shell_file = str(shell / 'shell.qml')
+    if re.search(r'[\x00-\x1f\x7f{}]', shell_file):
+        raise Blocked('shell path cannot be safely rendered in sxhkd configuration')
+    starter = src / 'scripts/install' / (name + '.in')
+    _, _, data = read_entry(starter, 'f')
+    if b'@SHELL@' not in data:
+        raise Blocked(f'missing or incomplete starter: {display(starter)}')
+    data = data.replace(b'@SHELL@', shlex.quote(shell_file).encode())
+    return 'change', [f'add: {display(target)}'], (digest(data), target, None, data, None)
 
 
 def integration(src, shell, home, config, args):
     area, option, operation = args[:3]
-    if area == 'i3':
-        def inspect_i3(preview=False, skip=None):
-            return i3_plan(src, shell, home, config, option == 'starter', preview, skip)
+    file_mode = 0o644
 
-        inspect = inspect_i3
+    def validate_sh(stage):
+        subprocess.run(['sh', '-n', str(stage.resolve(strict=True))],
+                       capture_output=True, check=True, timeout=10)
+
+    if area == 'i3':
+        def inspect(preview=False, skip=None):
+            return i3_plan(src, shell, home, config, option == 'starter', preview, skip,
+                           source_starter=operation == 'review-source')
 
         def validate(stage):
             path = stage.resolve(strict=True)
             validate_i3(shell, path / 'config' if path.is_dir() else path,
                         path if path.is_dir() else path.parent)
+    elif area == 'bspwm':
+        def inspect(_preview=False, _skip=None):
+            return bspwm_plan(src, shell, home, config, option)
+
+        if option == 'bspwmrc':
+            file_mode = 0o755
+            validate = validate_sh
+        else:
+            validate = None
+        if operation == 'apply' and lexical(shell / 'shell.qml')[0] != 'present':
+            raise Blocked('a usable installed shell is required before BSPWM setup')
     else:
-        if option not in ('.profile', '.xprofile', '.xsessionrc'):
-            raise ValueError('invalid login file')
+        raise ValueError('unknown integration')
 
-        def inspect_login(_preview=False, _skip=None):
-            return login_plan(home, home / option)
-
-        inspect = inspect_login
-
-        def validate(stage):
-            subprocess.run(['bash', '--noprofile', '--norc', '-n', str(stage.resolve(strict=True))],
-                           env={k: v for k, v in os.environ.items() if k != 'BASH_ENV'},
-                           capture_output=True, check=True, timeout=10)
     kind, lines, result = inspect(operation == 'preview')
     if operation != 'apply':
-        token = digest(encode([result[0], parent_chain(result[1].parent)])) if result else '-'
+        token = '-'
+        if result:
+            chain = parent_chain(result[1].parent)
+            token = f'{len(chain)}:{digest(encode([result[0], chain]))}'
         print(kind, token)
         print('\n'.join(lines))
         return
@@ -1224,7 +1217,10 @@ def integration(src, shell, home, config, args):
         raise Blocked('integration plan changed; preview again')
     signature, target, root, payload, backup = result
     chain = parent_chain(target.parent)
-    if args[3] != digest(encode([signature, chain])):
+    # The approved shell copy can create a previously missing XDG parent.
+    count_text, approved = args[3].split(':', 1)
+    count = int(count_text)
+    if count <= 0 or count > len(chain) or approved != digest(encode([signature, chain[:count]])):
         raise Blocked('integration plan changed; preview again')
 
     def recheck(skip):
@@ -1232,7 +1228,7 @@ def integration(src, shell, home, config, args):
         if state is None or state[0] != signature or parent_chain(target.parent)[:len(chain)] != chain:
             raise Blocked('integration files changed; preview again')
 
-    kept = publish(target, root, payload, backup, recheck, validate)
+    kept = publish(target, root, payload, backup, recheck, validate, file_mode=file_mode)
     print(f'applied: {display(target)} (no session activation)')
     if kept:
         print(f'backup: {display(kept)}')
@@ -1258,8 +1254,6 @@ def main():
             print(f'backup: {display(backup)}')
     elif command == 'terminal':
         print(terminal_status(src, target, home, config))
-    elif command == 'theme':
-        publish_dark_theme(src, target, home, config, absolute(args[0]))
     else:
         integration(src, target, home, config, args)
 

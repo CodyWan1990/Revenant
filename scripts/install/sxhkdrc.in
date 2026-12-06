@@ -1,0 +1,17 @@
+# Revenant shortcuts
+super + d
+    qs ipc --path @SHELL@ call shell launcher
+super + s
+    qs ipc --path @SHELL@ call shell settings
+super + v
+    qs ipc --path @SHELL@ call shell clipboard
+
+# Window and workspace shortcuts
+super + {h,j,k,l}
+    bspc node -f {west,south,north,east}
+super + shift + q
+    bspc node -c
+super + {1,2,3,4,5}
+    bspc desktop -f '^{1,2,3,4,5}'
+super + shift + {1,2,3,4,5}
+    bspc node -d '^{1,2,3,4,5}'

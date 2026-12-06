@@ -61,64 +61,26 @@ to add a backend: [`services/wm/README.md`](services/wm/README.md).
 
 ## Install
 
-Use `--fresh` for first-time setup. Without it, the installer only offers to
-update a verified copy from the checkout you run it from. If you already
-manage Revenant with Git or Stow at its installed location, keep using that
-workflow instead.
-
 ### Fresh install
 
-On Linux, install Bash, Python 3 and Git first. Python is needed even for
-the preview: without it the installer stops before any package actions.
-Run as your ordinary user, not root. The optional package stage supports
-Debian/Ubuntu, Arch and Fedora families and needs network access and `sudo`
-for system changes.
+On Linux, install Bash, Python 3 and Git first. Run the installer as your ordinary user. Fresh setup supports package installation on Debian/Ubuntu, Arch and Fedora using `sudo`.
 
 ```sh
 git clone @REPO_URL@ ~/Projects/revenant
 cd ~/Projects/revenant
-./install.sh --fresh --dry-run
-./install.sh --fresh
+./install.sh --dry-run
+./install.sh
 ```
 
-The clone creates `~/Projects/revenant`; you can move it aside if you haven't
-installed from it. After installation, keep the checkout at the same path
-for future managed updates. The preview does not write or prompt. The last
-command offers to copy the shell to `~/.config/quickshell/revenant` and set
-up packages, i3 and login defaults. Add `--no-packages` to **both** installer
-commands if you manage [dependencies](#packages) yourself: it skips package
-transactions, optional downloads/builds and all installer `sudo` calls.
-Provide Quickshell 0.3+ and the dependencies for the features you want
-yourself. Kitty is included in the fresh-install package bundle on every
-supported distro. Installing it does not switch an existing working i3
-terminal shortcut. See [terminal checks and first-login recovery](docs/installer.md#terminal-and-first-login-readiness).
-The GTK3 dark base
-also has a [separate approval and prerequisites](docs/installer.md#gtk3-palette-switching).
-The optional [Clipmenu 7 and xwallpaper builds](docs/installer.md#optional-clipmenu-and-xwallpaper-builds)
-each preview their build prerequisites and require separate approval, even
-with `--yes`. The builds run as your user; only verified staged files are
-copied into `/usr/local` with administrator privileges.
+When the shell target is absent, the wizard detects i3 and BSPWM and offers a window manager to install only if neither is available. You can also install the shell alone. Review the selected packages and config changes before applying them. Use `--no-packages` if you provide dependencies yourself.
 
-On Debian 13 (`trixie`), fresh package setup can offer to add the official
-Backports source if needed for Quickshell 0.3+. The preview shows the permanent
-APT source before any change. Adding it requires typing exact uppercase `YES`
-in a terminal, even with `--yes`. See [Debian 13 Backports](docs/installer.md#debian-13-backports)
-for source reuse and removal. If the index refresh succeeds but the targeted
-Quickshell install fails, the normal bundle can still run with its own
-approval, without Quickshell or a Backports target suite in that request. A
-failed index refresh blocks later package installs in that run.
+An existing target opens the managed-copy update workflow. Use `--fresh` to reopen setup, or `--update` for explicitly copy-only updates. Keep the original checkout for managed updates. If your installed copy is managed through Git or Stow, use that workflow.
 
-Review the [installer guide](docs/installer.md) for approvals, backup paths
-and recovery. Read the summary before logging in: config validation and
-dependency detection aren't a login test. The installer doesn't restart i3
-or Quickshell, explicitly start services, or apply a theme. Xorg is needed for either login route; `startx` is
-needed only for login from a TTY, not with a configured graphical login
-manager. Resolve any missing prerequisites before logging into i3. With the
-starter config, Super+S opens Settings, Super+D
-opens the launcher and Super+/ lists shortcuts. Apply your theme from
-**Settings → Themes & wallpapers → Colours**.
+Read the summary for launch steps or missing prerequisites. In the generated i3 or BSPWM starter, Super+D opens the launcher and Super+S opens Settings. See the [installer guide](docs/installer.md) for repository opt-ins, existing configurations, and rollback.
 
-### Existing i3 setup
+### Existing window manager setup
+
+For BSPWM, follow the [BSPWM integration guide](docs/installer.md#bspwm-integration).
 
 For a first install alongside your existing i3 config, use the fresh workflow
 above, usually with `--no-packages`. A safe, simple i3 config can get a marked
@@ -139,11 +101,10 @@ From the **same source checkout** used to install the copy, after putting the
 version you want in that checkout:
 
 ```sh
-./install.sh --dry-run
-./install.sh
+./install.sh --update --dry-run
+./install.sh --update
 ```
 
-No implicit `git pull`, packages, i3 edits, theme hooks or session restart.
 For an actual copy change, close only the Quickshell instance using the target
 copy, then preview again. Unchanged, in-place and Stow installs aren't
 rewritten. See [updates and rollback](docs/installer.md#updates-and-rollback)
@@ -151,9 +112,7 @@ and [safe uninstall](docs/installer.md#uninstall).
 
 ### Packages
 
-What the shell needs, for installing by hand. The fresh installer can offer
-these and more (sound, fonts, icons, qt5ct/qt6ct, xsettingsd), subject to
-package availability and separate approvals for optional steps.
+Use these packages for manual setup and see the [installer guide](docs/installer.md#packages-and-system-changes) for automated dependency installation.
 
 - **Quickshell ≥ 0.3** (with X11 support), Python 3
 - **i3 ≥ 4.20**: the default and recommended window manager, but optional.
@@ -161,11 +120,11 @@ package availability and separate approvals for optional steps.
   window managers the `none` backend uses `xrandr` for outputs and
   `loginctl` for logout. Screenshot window snapping outside i3 uses
   EWMH through python-xlib. Package `i3`
-  (Debian, Fedora) / `i3-wm` (Arch); the tables below include it
+  (Debian, Ubuntu, Fedora) / `i3-wm` (Arch)
 - **NetworkManager** (Wi-Fi, connections) and **PipeWire** (volume, OSD,
   visualiser), **BlueZ** for Bluetooth
 - **clipmenu 7** (`clipmenud`) for text history: not in the normal bundle
-  (Arch's package is 6.x); see the [optional build](docs/installer.md#optional-clipmenu-and-xwallpaper-builds)
+  (Arch's package is 6.x); see the [manual setup](docs/installer.md#manual-clipmenu-and-xwallpaper-setup)
 - `xclip`, `xdotool`, `maim`, ImageMagick, `xwallpaper`, `jq`,
   `xset` / `xrandr`, `notify-send`, `xdg-open`
 - Python modules: python-xlib, PyGObject (`gi`)
@@ -174,11 +133,11 @@ package availability and separate approvals for optional steps.
 
 | | Packages |
 |---|---|
-| Debian / Ubuntu | `quickshell` (Debian 13: [`quickshell/trixie-backports` if needed](docs/installer.md#debian-13-backports)), `i3 xclip xdotool maim imagemagick xwallpaper jq x11-xserver-utils libnotify-bin xdg-utils network-manager pipewire-pulse python3-xlib python3-gi fonts-noto-color-emoji qml6-module-qt-labs-folderlistmodel qml6-module-qtquick-effects` |
-| Arch | `quickshell i3-wm xclip xdotool maim imagemagick xwallpaper jq xorg-xset xorg-xrandr libnotify xdg-utils networkmanager pipewire-pulse python-xlib python-gobject noto-fonts-emoji` |
-| Fedora | `quickshell` (if your Fedora package is below 0.3, see [repository options](docs/installer.md#packages-and-system-changes)), `i3 xclip xdotool maim ImageMagick jq xset xrandr libnotify xdg-utils NetworkManager pipewire-pulseaudio python3-xlib python3-gobject google-noto-color-emoji-fonts`; `xwallpaper` is an [optional source build](docs/installer.md#optional-clipmenu-and-xwallpaper-builds), not part of the runtime bundle |
+| Debian / Ubuntu | `quickshell` (Debian 13: [`quickshell/trixie-backports` if needed](docs/installer.md#debian-13-backports)), `xclip xdotool maim imagemagick xwallpaper jq x11-xserver-utils libnotify-bin xdg-utils network-manager pipewire-pulse python3-xlib python3-gi fonts-noto-color-emoji qml6-module-qt-labs-folderlistmodel qml6-module-qtquick-effects` |
+| Arch | `quickshell xclip xdotool maim imagemagick xwallpaper jq xorg-xset xorg-xrandr libnotify xdg-utils networkmanager pipewire-pulse python-xlib python-gobject noto-fonts-emoji` |
+| Fedora | `quickshell` (if your Fedora package is below 0.3, see [repository options](docs/installer.md#packages-and-system-changes)), `xclip xdotool maim ImageMagick jq xset xrandr libnotify xdg-utils NetworkManager pipewire-pulseaudio python3-xlib python3-gobject google-noto-color-emoji-fonts`; `xwallpaper` is a [manual install](docs/installer.md#manual-clipmenu-and-xwallpaper-setup), not part of the runtime bundle |
 
-For Touchpad, see the [X11 driver and manual package requirements](docs/touchpad.md#requirements-and-device-status).
+For WM setup, install `i3` (`i3-wm` on Arch) or `bspwm` with `sxhkd`. For Touchpad, see the [X11 driver and manual package requirements](docs/touchpad.md#requirements-and-device-status).
 
 Optional; each feature hides or says what's missing without them:
 `cava` (audio visualiser), `brightnessctl`, `power-profiles-daemon`,
