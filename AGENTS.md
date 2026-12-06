@@ -79,7 +79,7 @@ it offers. Read the file rather than guessing:
   `qs log --id <instance-id> --follow`.
 - **Restart**: follow [Stop or restart one instance](docs/installer.md#stop-or-restart-one-instance). Restart only the identified instance; do not start a second copy.
 - **Escape hatch**: if a setting leaves the shell unusable, move `settings.json` aside (`mv settings.json settings.json.bak`) and restart. The defaults come back, and the file holds what to restore.
-- Don't edit generated files: this file's copy, and what the theme hooks write (kitty `current-theme.conf`, GTK/Qt palettes, …).
+- Edit the source of generated files. The shell copies this guide, publishes bundled palettes under `integrations/`, and runs personal theme hooks.
 
 ## Seeing it
 
@@ -192,7 +192,10 @@ the layout lives per output under `bar.monitorProfiles`.
 
 It shows up in Settings → Bar → Widgets → Add, marked "yours", as type
 `user:<id>`.
-- **Saving either file updates it on the bar.** A *new* folder is found when the Settings page opens or when `settings.json` puts its `user:<id>` on the bar (the shell looks again by itself).
+- **Saving either file updates it on the bar.** The shell watches the widgets
+  directory once it exists. Open **Settings → Bar → Widgets** or call
+  `reloadWidgets` to rescan after creating it for the first time. Adding a new
+  `user:<id>` to the bar also triggers a rescan.
 - A folder that can't be used shows its error on that page and in the log.
 
 Start with the [hello example](examples/widgets/hello/), checked by the
@@ -273,9 +276,12 @@ if the running shell still has the old code.
 Applying a theme runs the enabled personal hooks and publishes the selected
 bundled templates. Each personal hook recolours one app.
 - **Built-in integrations:** use [Settings → Shell → Plugins](plugins/README.md).
+  **Apply to enabled integrations** retries bundled templates. Open a card's
+  **Details** for paths and diagnostics.
   For i3 window colours, choose **Set up and enable** in [i3 Theme](plugins/README.md#use-i3-theme) from an i3 session.
   KDE Theme opts in to applying a KDE scheme on committed theme changes.
-  For Qt Theme, select Fusion and the managed palette in qt5ct or qt6ct.
+  **Set up and enable** connects the Qt or GTK palette. Follow **Login instructions**
+  or **Launch instructions** on the Qt card when it offers either action.
 - **Yours:** put user-created theme integrations in `~/.config/revenant/hooks/theme.d/` as executable scripts. They appear under **Settings → Shell → Plugins → Personal**, not Bundled.
 - **On/off:** each script has one switch in Personal (stored as `theme.hooksDisabled`). Toggling doesn't run the script or undo earlier changes.
 
@@ -355,6 +361,13 @@ The builder writes the same JSON format.
 
 ## Window managers
 
+The [installer wizard](docs/installer.md#i3-and-bspwm-integration) can
+offer to seed a detected WM during a managed update, including a WM installed
+after Revenant. Starter changes require separate approval, and replaced
+configurations are backed up. Use `./install.sh --update` to update the shell
+copy only. The **Window manager** section of Settings shows editor pages for
+the active backend and enabled plugins.
+
 `Services.Wm` picks a backend: `i3`, `bspwm` (workspaces, windows, and focus), or `none` (empty
 workspace/window lists, monitors from `xrandr`, log out via `loginctl`).
 The `wm.backend` key in `settings.json` sets it to `"auto"` (default),
@@ -394,6 +407,10 @@ panel), edit the shell. See the [project layout](docs/wiki/Development.md#layout
 
 - `widgets/` owns the bar widgets. `components/bar/` renders them, and
   `components/widgeteditor/` builds their Settings forms from option specs.
+  [WidgetCatalog.qml](services/WidgetCatalog.qml) discovers personal widgets.
+  The shell and `check-widget.sh` share the
+  [QML manifest reader](lib/UserWidgetManifest.qml) and
+  [validator](lib/UserWidgetSpec.js). The checker needs `qs` for validation and loading.
 - `components/` holds shared UI, including popup frames and controls.
   `components/settings/` holds cards, forms and keyboard navigation.
   `panels/settings/pages/` holds the core Settings pages.
