@@ -1822,7 +1822,6 @@ sleep 0.3''')
         self.assertIn(f"qs --path '{self.target / 'shell.qml'}' &", rc.read_text())
         self.assertIn(f"qs ipc --path '{self.target / 'shell.qml'}' call shell launcher",
                       shortcuts.read_text())
-        self.assertIn('bspc monitor -d 1 2 3 4 5 6 7 8 9', rc.read_text())
         hotkeys = shortcuts.read_text()
         self.assertIn('super + @Return\n    kitty', hotkeys)
         self.assertIn('super + @e\n    thunar', hotkeys)
@@ -1834,6 +1833,27 @@ sleep 0.3''')
         self.assertNotIn('flatpak run', hotkeys)
         self.assertFalse((self.config / 'i3').exists())
         self.assertEqual(list(self.root.glob('revenant-install.*.log')), [])
+
+        self.fake('bspc', '''printf '%s\n' "$*" >> "$LOG"
+case "$*" in
+    'query -M -m HDMI-1') printf '0x2\n';;
+    'query -M') printf '0x1\n0x2\n0x3\n';;
+esac''')
+        self.log.write_text('')
+        subprocess.run([rc, '1'], env=self.env, check=True, timeout=5)
+        commands = self.log.read_text().splitlines()
+        self.assertIn('rule -a *:*:revenant state=floating center=on border=off focus=on', commands)
+        self.assertIn('rule -a *:*:revenant-shot state=floating layer=above border=off focus=on', commands)
+        self.assertTrue(all(command.startswith('rule ') for command in commands))
+
+        self.fake('xrandr', 'echo "HDMI-1 connected primary"')
+        self.fake('pgrep', 'exit 0')
+        self.fake('qs', 'exit 0')
+        self.log.write_text('')
+        subprocess.run([rc], env=self.env, check=True, timeout=5)
+        monitors = [command for command in self.log.read_text().splitlines() if command.startswith('monitor ')]
+        self.assertEqual(monitors, ['monitor 0x2 -d 1 2 3 6 7', 'monitor 0x1 -d 4 5 8 9',
+                                   'monitor 0x3 -d 10', 'monitor -f 0x2'])
 
     def test_arch_installs_only_the_selected_i3_wm(self):
         env = self.package_env('arch')
