@@ -88,16 +88,14 @@ For an existing BSPWM setup, add the startup line to your effective `bspwmrc` an
 
 ```sh
 # In bspwmrc, before starting Revenant
-bspc rule -a '*:*:revenant' state=floating center=on border=off focus=on
-bspc rule -a '*:*:revenant-shot' state=floating layer=above border=off focus=on
-bspc rule -a '*:*:revenant-settings' state=tiled
+"${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/revenant/scripts/bspwm/panel-rules.sh" --register
 
 # In bspwmrc, inside the startup branch for a new WM session
 sxhkd -c "${XDG_CONFIG_HOME:-$HOME/.config}/sxhkd/bspwmrc" &
 qs -c revenant &
 ```
 
-The title rules float the launcher and other transient panels and tile Settings. Add the Settings rule after any broader floating rules, then close and reopen Settings to apply it to the new window.
+The helper floats the launcher and other transient panels. Settings follows normal tiling. BSPWM 0.9.9 requires `xprop` and an external rule command for title matching. On Fedora, install `xprop` if it is missing. When upgrading an existing BSPWM 0.9.9 setup, remove the `*:*:revenant` and `*:*:revenant-shot` selectors from any old rule additions and removal loops in `bspwmrc`. Add the helper invocation, then log out and back in to clear the old rules. If you already use an external rule command, call the helper from that script with `"$@"` in place of `--register`.
 
 ```text
 # In sxhkd/bspwmrc

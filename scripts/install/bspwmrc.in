@@ -21,11 +21,10 @@ bspc config pointer_action1 move
 bspc config pointer_action3 resize_corner
 
 # Keep transient Revenant panels floating. Settings tiles like any other app.
-for rule in '*:*:revenant' '*:*:revenant-shot' 'updatescratch' 'weatherpop'; do
+"$XDG_CONFIG_HOME/quickshell/revenant/scripts/bspwm/panel-rules.sh" --register
+for rule in 'updatescratch' 'weatherpop'; do
     bspc rule -r "$rule" 2>/dev/null || :
 done
-bspc rule -a '*:*:revenant' state=floating center=on border=off focus=on
-bspc rule -a '*:*:revenant-shot' state=floating layer=above border=off focus=on
 bspc rule -a updatescratch state=floating center=on focus=on rectangle=1024x576+0+0
 bspc rule -a weatherpop state=floating center=on rectangle=640x1000+0+0
 

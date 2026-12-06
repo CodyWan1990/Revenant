@@ -57,7 +57,7 @@ class Installer(unittest.TestCase):
         self.put('i3/revenant-keys.config', '# keys\n')
         self.put('i3/starter/config', 'include ~/.config/quickshell/revenant/i3/revenant.config\n')
         for rel in ('install.sh', 'scripts/install/shell-copy.py', 'scripts/i3/i3_config.py',
-                    'scripts/shared/integration_io.py', 'scripts/install/bspwmrc.in',
+                    'scripts/shared/integration_io.py', 'scripts/install/bspwmrc.in', 'scripts/bspwm/panel-rules.sh',
                     'scripts/install/sxhkdrc.in'):
             if (ROOT / rel).exists():
                 (self.src / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -1879,7 +1879,9 @@ sleep 0.3''')
 case "$*" in
     'query -M -m HDMI-1') printf '0x2\n';;
     'query -M') printf '0x1\n0x2\n0x3\n';;
+    'config external_rules_command') printf '%s\n' "$EXTERNAL_RULES";;
 esac''')
+        self.fake('bspwm', 'echo 0.9.12')
         self.log.write_text('')
         subprocess.run([rc, '1'], env=self.env, check=True, timeout=5)
         commands = self.log.read_text().splitlines()
@@ -1888,6 +1890,18 @@ esac''')
         self.assertIn('rule -a weatherpop state=floating center=on rectangle=640x1000+0+0', commands)
         self.assertFalse(any('revenant-settings' in command for command in commands))
         self.assertTrue(all(command.startswith(('config ', 'rule ')) for command in commands))
+
+        rules = self.target / 'scripts/bspwm/panel-rules.sh'
+        self.fake('bspwm', 'echo 0.9.9')
+        self.log.write_text('')
+        subprocess.run([rc, '1'], env=self.env, check=True, timeout=5)
+        commands = self.log.read_text().splitlines()
+        self.assertIn(f'config external_rules_command {rules}', commands)
+        self.assertFalse(any('*:*:' in command for command in commands))
+        self.log.write_text('')
+        subprocess.run([rules, '--register'], env=self.env | {'EXTERNAL_RULES': '/user/rules'},
+                       capture_output=True, check=True, timeout=5)
+        self.assertEqual(self.log.read_text().splitlines(), ['config external_rules_command'])
 
         self.fake('xrandr', 'echo "HDMI-1 connected primary"')
         self.fake('qs', 'exit 0')
