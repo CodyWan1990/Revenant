@@ -27,7 +27,7 @@ cd ~/Projects/revenant
 ./install.sh --dry-run
 ```
 
-When the preview looks right, run the wizard. It can install dependencies and help set up i3 or BSPWM. It also offers a shell-only setup if you already have a desktop.
+When the preview looks right, run the terminal wizard. Use the arrow keys and Enter to choose i3, BSPWM, or a shell-only setup when prompted. Use Page Up and Page Down to scroll a long review.
 
 ```sh
 ./install.sh

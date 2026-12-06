@@ -2,64 +2,48 @@
 # Guided setup and offline managed-copy updates.
 set -euo pipefail
 
-interactive=0 screen=0 accent='' off=''
+interactive=0 accent='' off=''
 if [[ -t 0 && -t 1 ]]; then interactive=1; fi
-if [[ -t 1 && -n ${TERM:-} && $TERM != dumb ]]; then
-    screen=1
-    if [[ -z ${NO_COLOR:-} ]]; then accent=$'\e[35m' off=$'\e[0m'; fi
+if [[ -t 1 && -n ${TERM:-} && $TERM != dumb && -z ${NO_COLOR:-} ]]; then
+    accent=$'\e[35m' off=$'\e[0m'
 fi
 
-banner() {
-    local size cols
-    if [[ -t 1 ]]; then
-        # Read the stdout terminal, not stdin (which may be redirected).
-        { size=$(stty size <&3 2>/dev/null) || size=''; } 3<&1
-        cols=${size#* }
-        if [[ $cols =~ ^[0-9]{1,5}$ ]] && (( 10#$cols >= 58 )); then
-            printf '\n%s%s%s\n\n' "$accent" '  ####   #####  #   #  #####  #   #   ###   #   #  #####
-  #   #  #      #   #  #      ##  #  #   #  ##  #    #
-  ####   ####   #   #  ####   # # #  #####  # # #    #
-  #  #   #       # #   #      #  ##  #   #  #  ##    #
-  #   #  #####    #    #####  #   #  #   #  #   #    #' "$off"
-            printf 'Revenant installer\n\n'
-            return
-        fi
-        printf '%sRevenant installer%s\n\n' "$accent" "$off"
-    else
-        printf 'Revenant installer\n'
-    fi
-}
-
 step() {
-    if [[ -t 1 ]]; then printf '\n%s[ %s ]%s\n' "$accent" "$1" "$off"
-    else printf '\n%s\n' "$1"; fi
+    printf '\n%s%s%s\n' "$accent" "$1" "$off"
+    if (( tui )); then tui_text+=$'\n'"$1"$'\n'; fi
 }
 
 usage() {
-    if [[ -t 1 ]]; then banner; fi
     printf '%s\n' \
-        'Usage: ./install.sh [--fresh | --update] [--i3-starter] [--no-packages] [-n] [-y]' \
-        '       ./install.sh -h | --help' \
+        'Revenant installer' \
         '' \
-        'Default: set up a missing copy, or update a managed copy and review available WM starters.'
-    if [[ -t 1 ]]; then step 'Options'; fi
-    printf '%s\n' \
-        '--fresh       Review dependencies and window manager setup.' \
-        '--update      Update the managed shell copy only.' \
-        '--i3-starter  Explicitly request the i3 starter (also works with --fresh).' \
-        '--no-packages Skip system packages and repository changes.' \
-        '-n, --dry-run Plan only; never write or prompt.' \
-        '-y, --yes     Approve eligible actions; protected actions still ask.'
-    if [[ -t 1 ]]; then step 'Examples'; else printf '\nExamples:\n'; fi
-    printf '%s\n' '  ./install.sh --dry-run' '  ./install.sh --fresh --no-packages' '  ./install.sh --update'
+        'Usage: ./install.sh [options]' \
+        '' \
+        'Set up Revenant or update an existing managed copy.' \
+        '' \
+        'Options' \
+        '  -n, --dry-run  Preview changes without writing or prompting.' \
+        '  -y, --yes      Approve eligible actions. Protected actions still ask.' \
+        '  --fresh        Review dependencies and window manager setup.' \
+        '  --update       Update the managed shell copy only.' \
+        '  --no-packages  Skip system packages and repository changes.' \
+        '  --plain        Use line-by-line prompts in a terminal.' \
+        '  --i3-starter   Request the i3 starter. Can be used with --fresh.' \
+        '  -h, --help     Show this help.' \
+        '' \
+        'Examples' \
+        '  ./install.sh --dry-run' \
+        '  ./install.sh --fresh --no-packages' \
+        '  ./install.sh --update'
 }
 
-yes=0 dry=0 packages=1 i3starter=0 fresh=0 update=0 help=0
+yes=0 dry=0 packages=1 i3starter=0 fresh=0 update=0 help=0 plain=0
 for arg in "$@"; do
     case "$arg" in
         -y|--yes) yes=1 ;;
         -n|--dry-run) dry=1 ;;
         --no-packages) packages=0 ;;
+        --plain) plain=1 ;;
         --i3-starter) i3starter=1 ;;
         --fresh) fresh=1 ;;
         --update) update=1 ;;
@@ -93,48 +77,58 @@ if [[ -f $os_release && -r $os_release ]]; then
 fi
 ids=" $ID $ID_LIKE "
 system_root=${REVENANT_SYSTEM_ROOT:-}
-banner
-printf 'Distro: %s %s%s\nMode: %s\nSource: %q\nTarget: %q\n' \
-    "${ID:-unknown}" "$VERSION_ID" "${VERSION_CODENAME:+ ($VERSION_CODENAME)}" "$title" "$src" "$dest"
+printf '%sRevenant installer%s\n' "$accent" "$off"
+printf -v overview '  Mode: %s\n  System: %s%s%s\n  Source: %q\n  Target: %q\n' \
+    "$title" "${ID:-unknown}" "${VERSION_ID:+ $VERSION_ID}" "${VERSION_CODENAME:+ ($VERSION_CODENAME)}" "$src" "$dest"
+printf '%s' "$overview"
 
 partial=0 changes=0 backups=() results=() next=''
 wm='' install_wm='' detected=()
-progress() {
-    local completed=$1 heading=$2 bar='#####.....'
-    if (( screen )); then
-        step "${bar:5-completed:5}  $heading"
-    else
-        step "$heading"
-    fi
+tui=0 tui_text=$overview choice=-1
+if (( interactive && ! plain && ! dry )) && [[ ${TERM:-dumb} != dumb && -f $src/scripts/install/terminal-ui.py ]] &&
+    command -v python3 >/dev/null; then
+    tui=1
+fi
+
+tui_menu() {
+    local status=0
+    (( tui )) || return 1
+    python3 -I "$src/scripts/install/terminal-ui.py" "$@" 3< <(printf '%s' "$tui_text") || status=$?
+    case $status in
+        1) choice=-1 ;;
+        10|11|12) choice=$((status - 10)) ;;
+        130) interrupted 130 ;;
+        *) tui=0; return 1 ;;
+    esac
 }
 
 summary() {
     local code=$1 message=${2:-} item
     if [[ -z $message ]]; then
-        if (( code && changes )); then message='partial setup; see the summary and diagnostics'
+        if (( code && changes )); then message='Partial setup. Review the diagnostics above.'
         elif (( code == 3 )); then message='blocked'
-        elif (( code )); then message='setup failed; see the diagnostics'
+        elif (( code )); then message='Setup failed. Review the diagnostics above.'
         elif (( dry )); then message='no changes made (dry run)'
         elif (( changes )); then message='approved changes applied'
         else message='no changes made'; fi
     fi
-    if [[ -t 1 ]]; then
-        if [[ $mode == update ]] || (( dry )); then step 'Summary'; else progress 5 'Summary'; fi
-        printf '%s\n' "$message"
-    else
-        printf '\nSummary: %s\n' "$message"
+    tui_text=''
+    step 'Summary'
+    say "$message"
+    for item in "${results[@]}"; do say "$item"; done
+    for item in "${backups[@]}"; do say "Backup retained: $item"; done
+    if [[ -n $next ]]; then
+        step 'Next step'
+        say "$next"
     fi
-    if [[ $mode != update ]]; then
-        printf 'Shell target: %q\n' "$dest"
-        printf 'Window manager: %s%s\n' "${wm:-shell only}" "${install_wm:+ (installation selected)}"
-    fi
-    for item in "${results[@]}"; do printf '%s\n' "$item"; done
-    for item in "${backups[@]}"; do printf 'Retained %s\n' "$item"; done
-    if [[ -n $next ]]; then printf 'Next: %s\n' "$next"; fi
+    if (( ! yes && code < 128 )); then tui_menu 'Close installer' 'Done' || true; fi
     exit "$code"
 }
 
-say() { printf '  %s\n' "$*"; }
+say() {
+    printf '  %s\n' "$*"
+    if (( tui )); then tui_text+="  $*"$'\n'; fi
+}
 fail() { say "error: $*"; partial=1; }
 quote() { sed 's/^/    /'; }
 ask() {
@@ -146,24 +140,23 @@ ask() {
         else say 'Separate interactive approval required.'; fi
         return 1
     fi
+    if tui_menu "$prompt" 'No' 'Yes'; then
+        if (( choice == 1 )); then
+            say "Approved: $prompt"
+            return 0
+        fi
+        say "Skipped: $prompt"
+        return 1
+    fi
     printf '  %s [y/N] ' "$prompt"
     IFS= read -r reply || return 1
     [[ $reply =~ ^([yY]|[yY][eE][sS])$ ]]
 }
 
-active_log='' indicator=''
-stop_indicator() {
-    if [[ -n $indicator ]]; then
-        kill "$indicator" 2>/dev/null || true
-        wait "$indicator" 2>/dev/null || true
-        indicator=''
-        printf '\r\e[2K'
-    fi
-}
+active_log=''
 # Called by the signal traps below.
 # shellcheck disable=SC2329
 interrupted() {
-    stop_indicator
     if [[ -n $active_log ]]; then say "Install log: $active_log"; fi
     summary "$1" 'interrupted; review any actions that already ran'
 }
@@ -172,7 +165,7 @@ trap 'interrupted 143' TERM
 trap 'interrupted 129' HUP
 
 run() {
-    local label=${2##*/} rc=0 frame
+    local label=${2##*/} rc=0
     case $label in
         sh)
             if [[ ${5:-} == revenant-lightdm ]]; then label='Configure LightDM greeter'
@@ -188,20 +181,8 @@ run() {
         fail 'Could not create a private install log'
         return 1
     fi
-    if (( screen && interactive )); then
-        (
-            while true; do
-                for frame in '#......' '.#.....' '..#....' '...#...' '....#..' '.....#.' '......#'; do
-                    printf '\r  [%s] %s' "$frame" "$label"
-                    sleep 0.15
-                done
-            done
-        ) &
-        indicator=$!
-    fi
     # The ordinary user owns the log and opens it before sudo runs.
     { sudo -n "${@:2}"; } </dev/null >"$active_log" 2>&1 || rc=$?
-    stop_indicator
     if (( rc )); then
         say "$label failed (exit $rc). Install log: $active_log"
         tail -n 12 -- "$active_log" | quote
@@ -399,7 +380,7 @@ detect_wms() {
 }
 
 choose_wm() {
-    local reply i3_active=0 bspwm_active=0
+    local reply i3_active=0 bspwm_active=0 i3_label bspwm_label
     case ${#detected[@]} in
         1) wm=${detected[0]}; return ;;
         2)
@@ -407,18 +388,30 @@ choose_wm() {
             if timeout 2s bspc query -M >/dev/null 2>&1; then bspwm_active=1; fi
             if (( i3_active && ! bspwm_active )); then wm=i3; return; fi
             if (( bspwm_active && ! i3_active )); then wm=bspwm; return; fi
-            say '1  Configure i3'
-            say '2  Configure BSPWM'
+            i3_label='Configure i3'
+            bspwm_label='Configure BSPWM'
             ;;
         0)
             if (( ! packages )) || [[ -z $fam ]]; then
                 say 'Shell-only setup is available. See docs/installer.md for manual WM setup.'
                 return
             fi
-            say "1  Install i3 (${i3_pkg})"
-            say '2  Install BSPWM (bspwm and sxhkd)'
+            i3_label="Install i3 (${i3_pkg})"
+            bspwm_label='Install BSPWM (bspwm and sxhkd)'
             ;;
     esac
+    if tui_menu 'Choose a desktop setup' 'Shell only' "$i3_label" "$bspwm_label"; then
+        case $choice in
+            -1) summary 0 'setup cancelled' ;;
+            0) return ;;
+            1) wm=i3 ;;
+            2) wm=bspwm ;;
+        esac
+        if (( ! ${#detected[@]} )); then install_wm=$wm; fi
+        return
+    fi
+    say "1  $i3_label"
+    say "2  $bspwm_label"
     say '0  Shell only'
     if (( dry || ! interactive )); then
         say 'No WM choice made. Setup without a selection only prepares the shell.'
@@ -678,10 +671,13 @@ apply_lightdm() {
 copr_project=errornointernet/quickshell
 review_packages() {
     local command
-    if (( ! packages )); then say 'Packages: skipped (--no-packages).'; results+=('Packages: skipped (--no-packages).'); return; fi
+    if (( ! packages )); then
+        say 'Skip system packages (--no-packages).'
+        return
+    fi
     if [[ -z $fam ]]; then
         say "$package_block"
-        results+=("Packages: $package_block")
+        if (( ! dry )); then results+=("Packages: $package_block"); fi
         return
     fi
     pkgs+=("${desktop_apps[@]}")
@@ -922,12 +918,9 @@ apply_qt() {
     fi
 }
 
-if [[ $mode == update ]]; then
-    step 'Plan'
-    say 'skip: packages (not part of this mode)'
-else
-    progress 1 'Detect'
-    if (( EUID == 0 )); then say 'blocked: run setup as your regular user'; summary 3; fi
+if [[ $mode != update ]] && (( EUID == 0 )); then
+    say 'blocked: run setup as your regular user'
+    summary 3
 fi
 if [[ ! -f $src/shell.qml || ! -f $src/scripts/install/shell-copy.py ]]; then
     say 'error: run install.sh from a complete Revenant checkout'
@@ -947,6 +940,7 @@ shell_kind=${shell_review%% *}
 shell_token=${shell_review#* }
 
 if [[ $mode == update ]]; then
+    step 'Shell copy'
     plan_output "$plan"
     if [[ $shell_kind == change ]]; then
         if ask 'Apply this shell update?'; then
@@ -980,9 +974,10 @@ if [[ $mode == update ]]; then
     summary "$partial"
 fi
 
+step 'Desktop setup'
 detect_wms
 reviewed_wms=${detected[*]}
-say "Supported WMs detected: ${reviewed_wms:-none}"
+say "Window managers detected: ${reviewed_wms:-none}"
 if (( fresh )); then
     if graphical_login || installed_login_manager; then
         login_manager_detected=1
@@ -992,7 +987,6 @@ if (( fresh )); then
     fi
 fi
 if supported_quickshell; then say "Quickshell $qs_version detected."; else say 'Quickshell 0.3+ is required.'; fi
-progress 2 'Choose'
 if (( i3starter )); then
     wm=i3
     if (( fresh )) && [[ $reviewed_wms != *i3* ]]; then
@@ -1006,11 +1000,15 @@ else
 fi
 say "Setup choice: ${wm:-shell only}${install_wm:+ (install)}."
 
-progress 3 'Review'
+step 'Shell copy'
 plan_output "$plan" summary
 config_areas=() config_options=() config_tokens=()
 skip_apt_quickshell=0 apt_refreshed=0 refresh_approved=0 backports_approved=0 backports_create=0 copr_approved=0
-if [[ $mode == fresh ]]; then review_packages; else results+=('Packages: skipped (i3 starter mode).'); fi
+if [[ $mode == fresh ]]; then
+    step 'System packages'
+    review_packages
+fi
+if [[ -n $wm ]]; then step 'Desktop configuration'; fi
 case $wm in
     i3)
         if (( i3starter )); then review_config i3 starter
@@ -1021,6 +1019,7 @@ case $wm in
 esac
 if (( fresh )); then review_qt; fi
 if (( dry )); then summary "$partial"; fi
+if (( ! yes )); then step 'Confirm setup'; fi
 if ! ask 'Apply the reviewed setup?'; then summary 0 'setup cancelled'; fi
 
 # Recheck the selected target before any system transaction.
@@ -1040,7 +1039,7 @@ if [[ -n $install_wm ]]; then
     fi
 fi
 
-progress 4 'Install'
+step 'Installing'
 if [[ $mode == fresh ]]; then apply_packages; fi
 if [[ -n $install_wm ]]; then
     wm_dependencies=$install_wm

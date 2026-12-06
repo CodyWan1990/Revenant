@@ -56,7 +56,7 @@ class Installer(unittest.TestCase):
         self.put('i3/revenant.config', '# rules\n')
         self.put('i3/revenant-keys.config', '# keys\n')
         self.put('i3/starter/config', 'include ~/.config/quickshell/revenant/i3/revenant.config\n')
-        for rel in ('install.sh', 'scripts/install/shell-copy.py', 'scripts/i3/i3_config.py',
+        for rel in ('install.sh', 'scripts/install/shell-copy.py', 'scripts/install/terminal-ui.py', 'scripts/i3/i3_config.py',
                     'scripts/shared/integration_io.py', 'scripts/install/bspwmrc.in', 'scripts/bspwm/panel-rules.sh',
                     'scripts/install/sxhkdrc.in'):
             if (ROOT / rel).exists():
@@ -1174,7 +1174,7 @@ esac''')
         self.assertEqual(code, 0, out)
         self.assertIn('Mode: Update (dry run)', out)
         self.assertIn(f'the existing target resolves to {deployed}', out)
-        self.assertIn('Next: Manage this deployment through its checkout or dotfiles tool.', out)
+        self.assertIn('Next step\n  Manage this deployment through its checkout or dotfiles tool.', out)
         self.assertTrue(self.target.parent.is_symlink())
         self.assertEqual((deployed / 'shell.qml').read_text(), '// dotfiles deployment\n')
         self.assertFalse(self.log.exists())
@@ -1806,8 +1806,10 @@ while [ ! -e "$RELEASE" ]; do sleep 0.02; done''')
         self.assertIn('starter unchanged', out)
         self.assertEqual(list(self.config.glob('i3*.bak')), [])
 
-    def terminal(self, *args, reply=None, width=40, env=None):
+    def terminal(self, *args, reply=None, width=40, env=None, screens=()):
         replies = iter([reply] if isinstance(reply, str) else (reply or []))
+        screens = iter(screens)
+        expected = next(screens, None)
         master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 24, width, 0, 0))
         with subprocess.Popen(['bash', str(self.src / 'install.sh'), *args], cwd=self.home,
@@ -1816,6 +1818,7 @@ while [ ! -e "$RELEASE" ]; do sleep 0.02; done''')
             os.close(slave)
             try:
                 data = bytearray()
+                screen_start = 0
                 deadline = time.monotonic() + 15
                 while True:
                     timeout = max(0, deadline - time.monotonic())
@@ -1827,11 +1830,16 @@ while [ ! -e "$RELEASE" ]; do sleep 0.02; done''')
                         if e.errno != errno.EIO:
                             raise
                         break
+                    if expected and data.find(expected[0], screen_start) >= 0:
+                        os.write(master, expected[1])
+                        screen_start = len(data)
+                        expected = next(screens, None)
                     if data.endswith((b'[y/N] ', b'to replace the entire i3 directory: ',
                                       b'Type YES to enable Debian Backports: ',
                                       b'Choose [1/2/0, Enter for shell only] ')):
                         answer = next(replies, '')
                         os.write(master, answer.encode() + b'\n')
+                self.assertIsNone(expected, data)
                 return p.wait(timeout=2), data.decode().replace('\r\n', '\n')
             finally:
                 if p.poll() is None:
@@ -1855,7 +1863,7 @@ while [ ! -e "$RELEASE" ]; do sleep 0.02; done''')
         self.assertFalse(self.config.exists())
         self.assertFalse(self.log.exists())
 
-    def test_bspwm_install_uses_selected_packages_and_quiet_progress(self):
+    def test_bspwm_install_reports_transaction_without_package_output(self):
         env = self.package_env('ubuntu')
         (self.bin / 'i3').unlink()
         self.fake('sudo', '''echo "$*" >> "$LOG"
@@ -1863,14 +1871,13 @@ case " $* " in
     *' bspwm sxhkd '*) cp /bin/true "${0%/*}/bspwm"; cp /bin/true "${0%/*}/sxhkd";;
     *) exit 91;;
 esac
-echo "Download progress that should be hidden"
-sleep 0.3''')
+echo "Download progress that should be hidden"''')
         code, out = self.terminal('--yes', env=env | {'TERM': 'xterm', 'NO_COLOR': '1'}, reply='2')
         self.assertEqual(code, 0, out)
         (transaction,) = self.log.read_text().splitlines()
         self.assertIn('bspwm sxhkd', transaction)
         self.assertNotIn('i3', transaction.split())
-        self.assertIn('[#......] apt-get install', out)
+        self.assertIn('\n  apt-get install\n', out)
         self.assertNotIn('Download progress that should be hidden', out)
         self.assertNotIn('\x1b[35m', out)
         rc = self.config / 'bspwm/bspwmrc'
@@ -2087,7 +2094,7 @@ echo 'transaction diagnostic'
 exit 42''')
         code, out = self.install('--yes', env=env | {'TERM': 'xterm'})
         self.assertEqual(code, 1, out)
-        self.assertIn('partial setup', out)
+        self.assertIn('Partial setup', out)
         self.assertIn('transaction diagnostic', out)
         self.assertNotIn('early output', out)
         self.assertNotIn('\x1b', out)
@@ -2098,20 +2105,22 @@ exit 42''')
         self.assertTrue((self.target / 'shell.qml').exists())
         self.assertNotIn('copr enable', self.log.read_text())
 
-    def test_terminal_banner_fits_width(self):
+    def test_terminal_headings_fit_and_follow_setup_order(self):
         for width in (0, 40, 80):
             with self.subTest(width=width):
                 code, out = self.terminal('--fresh', '--no-packages', '--dry-run',
                                           width=width, env={'TERM': 'xterm', 'LC_ALL': 'C'})
                 self.assertEqual(code, 0, out)
                 plain = re.sub(r'\x1b\[[0-9;]*m', '', out)
-                banner = plain.split('Distro:', 1)[0]
-                lines = [line for line in banner.splitlines() if line]
-                self.assertEqual(lines[-1], 'Revenant installer')
-                self.assertEqual(len(lines) > 1, width == 80, banner)
-                self.assertLessEqual(max(map(len, lines)), width or 40)
-                self.assertRegex(plain, r'\[ (?:#+\.+  )?Review \]')
-                self.assertIn('[ Summary ]\nno changes made (dry run)', plain)
+                title = plain.splitlines()[0]
+                self.assertEqual(title, 'Revenant installer')
+                self.assertLessEqual(len(title), width or 40)
+                headings = [line for line in plain.splitlines() if line and not line.startswith(' ')]
+                self.assertEqual(headings, [
+                    'Revenant installer', 'Desktop setup', 'Shell copy', 'System packages',
+                    'Desktop configuration', 'Summary',
+                ])
+                self.assertIn('Summary\n  no changes made (dry run)', plain)
                 self.assertNotIn('[y/N]', plain)
                 self.assertFalse(self.target.exists())
 
@@ -2122,33 +2131,31 @@ exit 42''')
                 code, out = self.terminal('--fresh', '--no-packages', '--dry-run', width=80, env=env)
                 self.assertEqual(code, 0, out)
                 if unstyled is None:
-                    self.assertRegex(out, r'\x1b\[35m\[ ###\.\.  Review \]\x1b\[0m')
+                    self.assertIn('\x1b[35mShell copy\x1b[0m', out)
                     unstyled = re.sub(r'\x1b\[[0-9;]*m', '', out)
                 else:
                     self.assertNotIn('\x1b', out)
-                    self.assertEqual(re.sub(r'(?m)^\[ [#.]{5}  ', '[ ', out),
-                                     re.sub(r'(?m)^\[ [#.]{5}  ', '[ ', unstyled))
-                details = 'Distro:' + out.split('Distro:', 1)[1]
-                for line in details.splitlines():
+                    self.assertEqual(out, unstyled)
+                for line in out.splitlines():
                     if '\x1b' in line:
-                        self.assertRegex(line, r'^\x1b\[3[0-7]m\[ [^\x1b]+ \]\x1b\[0m$')
+                        self.assertRegex(line, r'^\x1b\[35m[^ \x1b][^\x1b]*\x1b\[0m$')
 
     def test_redirected_output_keeps_plain_log_labels(self):
         code, out = self.install('--fresh', '--no-packages', '--dry-run', env={'TERM': 'xterm'})
         self.assertEqual(code, 0, out)
         self.assertNotIn('\x1b', out)
         self.assertNotIn('##', out)
-        self.assertTrue(out.startswith('Revenant installer\nDistro: '), out)
-        self.assertIn('\nReview\n', out)
-        self.assertIn('\nSummary: no changes made (dry run)\n', out)
+        self.assertTrue(out.startswith('Revenant installer\n  Mode: '), out)
+        self.assertIn('\nShell copy\n', out)
+        self.assertIn('\nSummary\n  no changes made (dry run)\n', out)
 
     def test_terminal_help_groups_options_without_setup(self):
         code, out = self.terminal('--help', env={'TERM': 'xterm', 'NO_COLOR': '1'})
         self.assertEqual(code, 0, out)
         self.assertTrue(out.startswith('Revenant installer\n'), out)
-        self.assertIn('[ Options ]\n--fresh', out)
-        self.assertIn('[ Examples ]\n  ./install.sh --dry-run', out)
-        self.assertNotIn('[ Plan ]', out)
+        self.assertIn('Options\n  -n, --dry-run', out)
+        self.assertIn('Examples\n  ./install.sh --dry-run', out)
+        self.assertNotIn('Shell copy', out)
         self.assertFalse(self.target.exists())
         self.assertFalse(self.log.exists())
 
@@ -2159,11 +2166,33 @@ exit 42''')
         self.assertEqual(code, 0, out)
         self.assertNotIn('[y/N]', out)
         self.assertNotIn('\x1b', out)
-        code, out = self.terminal(reply='', width=80, env={'TERM': 'xterm', 'NO_COLOR': '1'})
+        code, out = self.terminal('--plain', reply='', width=80, env={'TERM': 'xterm', 'NO_COLOR': '1'})
         self.assertEqual(code, 0, out)
         self.assertIn('Apply this shell update? [y/N]', out)
         self.assertNotIn('\x1b', out)
         self.assertEqual((self.target / 'shell.qml').read_text(), '// first version\n')
+
+    def test_terminal_ui_defaults_to_no_and_applies_only_after_selection(self):
+        try:
+            import curses
+        except ImportError:
+            self.skipTest('curses required')
+        try:
+            curses.setupterm('xterm')
+        except curses.error:
+            self.skipTest('xterm terminfo required')
+        self.fake('bspwm', 'exit 1')
+        for keys, installed in ((b'\r', False), (b'\x1bOB\r', True)):
+            with self.subTest(installed=installed):
+                code, out = self.terminal('--no-packages', width=80, env={'TERM': 'xterm'}, screens=(
+                    (b'Choose a desktop setup', b'\r'),
+                    (b'Apply the reviewed setup?', keys),
+                    (b'Close installer', b'\r'),
+                ))
+                self.assertEqual(code, 0, out)
+                self.assertIn('REVENANT  /  INSTALLER', out)
+                self.assertEqual((self.target / 'shell.qml').is_file(), installed)
+        self.assertFalse(self.log.exists())
 
 
 if __name__ == '__main__':

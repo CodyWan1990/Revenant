@@ -1,6 +1,8 @@
 # Installer setup, updates and recovery
 
-Run [`install.sh`](../install.sh) from a complete checkout as your regular user. The wizard detects installed i3 and BSPWM executables, asks which setup to prepare when needed, and shows the target, packages and config changes before applying them.
+Run [`install.sh`](../install.sh) from a complete checkout as your regular user. The wizard shows the source and target paths first, then groups the review into desktop setup, shell files, system packages and desktop configuration as applicable. After applying changes, it reports the outcome, any retained backups and how to proceed.
+
+In the terminal wizard, use the arrow keys to move, Enter to choose, and Page Up or Page Down to scroll a long review. Esc declines a confirmation or cancels desktop selection. Typed approvals and administrator authentication use the terminal's normal input. Use `--plain` for line-by-line prompts. The installer also uses those prompts on small terminals or when Python's curses module is unavailable.
 
 ## Modes, paths and approvals
 
