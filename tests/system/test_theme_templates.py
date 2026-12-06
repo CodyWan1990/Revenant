@@ -53,10 +53,13 @@ class ThemeTemplatesTest(unittest.TestCase):
         target.chmod(0o664)
         link = config / 'kitty.conf'
         link.symlink_to(target)
+        self.assertFalse(self.worker('status')['templates']['kitty']['ready'])
+        self.assertEqual(target.read_bytes(), original)
         include = b'include ' + os.fsencode(self.generated / 'kitty/revenant.conf')
         args = ('["kitty"]', json.dumps(PALETTE), '[]')
         reply = self.worker('setup', *args)['templates']['kitty']
-        self.assertIn('message', reply, reply)
+        self.assertTrue(reply['ready'], reply)
+        self.assertTrue(self.worker('status')['templates']['kitty']['ready'])
         self.assertTrue(link.is_symlink())
         self.assertEqual(target.read_bytes(), original + b'\r\n' + include)
         self.assertEqual(target.stat().st_mode & 0o777, 0o664)
@@ -67,6 +70,7 @@ class ThemeTemplatesTest(unittest.TestCase):
         self.assertEqual(target.stat().st_ino, inode)
         self.assertIn('message', self.worker('disconnect-kitty')['templates']['kitty'])
         self.assertEqual(target.read_bytes(), original)
+        self.assertFalse(self.worker('status')['templates']['kitty']['ready'])
         self.assertTrue((self.generated / 'kitty/revenant.conf').is_file())
         # Existing manual includes use the same palette and follow the switch.
         custom = config / 'custom.conf'
@@ -110,6 +114,24 @@ class ThemeTemplatesTest(unittest.TestCase):
         self.assertTrue(self.worker('setup', *args)['templates']['qt']['ready'])
         self.assertEqual(config.stat().st_ino, previous)
         self.assertEqual(list(config.parent.glob('qt5ct.conf.before-revenant-*')), [backup])
+
+        for platform, expected in (
+            ('', 'Set QT_QPA_PLATFORMTHEME=qt5ct in your X11 login profile'),
+            ('qt5ct:qt6ct', 'Some Qt 6 builds also accept qt5ct'),
+            ('qt6ct', 'Launch Qt 5 apps with QT_QPA_PLATFORMTHEME=qt5ct'),
+            ('gtk3', 'This session selects a different platform theme'),
+        ):
+            with self.subTest(platform=platform):
+                self.env['QT_QPA_PLATFORMTHEME'] = platform
+                status = self.worker('status')['templates']['qt']
+                self.assertTrue(status['ready'], status)
+                self.assertIn('Palette connected for Qt 5 and Qt 6.', status['message'])
+                self.assertIn(expected, status['message'])
+                self.assertEqual(status.get('sessionAction'), {'': 'login', 'gtk3': 'launch'}.get(platform))
+        (tools / 'qt5ct').unlink()
+        self.env['QT_QPA_PLATFORMTHEME'] = 'qt6ct'
+        status = self.worker('status')['templates']['qt']
+        self.assertEqual(status, {'ready': True, 'message': 'Palette connected for Qt 6. Reopen Qt 6 apps using qt6ct.'})
 
     def test_gtk_setup_connects_both_versions_and_starts_xsettingsd_once_on_bspwm(self):
         base = self.home / 'share/themes/adw-gtk3-dark/gtk-3.0'

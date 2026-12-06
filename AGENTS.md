@@ -351,7 +351,7 @@ The builder writes the same JSON format.
 - **Opening shell UI from elsewhere** (i3 binds, scripts, other apps): IPC.
 - **Session settings:** key repeat, blanking and DPMS live in `session.env`, written by Settings and applied by the shell itself whenever it starts (`scripts/system/session.py start`; the login volume once per session). No login-file line is needed.
 - **i3 config changes** (i3 only: the pages and writers are hidden on other window managers): go through the shell's i3 writers. They share `scripts/i3/i3_config.py`: lock, check with `i3 -C`, write atomically, and put the old file back if the reload fails. Don't hand-edit what Settings → Keybinds / Windows & gaps manage (`modules/keys/*.config`, `modules/window-options.config`).
-- **sxhkd shortcuts**: enable [sxhkd Settings](plugins/README.md#use-sxhkd-settings) in Plugins, then open `settingsPage sxhkd_keybinds`. It edits the main `sxhkdrc` or the running daemon's `-c` file, keeps binds under section comments, and has a separate Reload sxhkd button.
+- **sxhkd shortcuts** (BSPWM): enable [sxhkd Settings](plugins/README.md#use-sxhkd-settings) in Plugins, then open `settingsPage sxhkd_keybinds`. It edits the main `sxhkdrc` or the running daemon's `-c` file, keeps binds under section comments, and has a separate Reload sxhkd button.
 
 ## Window managers
 

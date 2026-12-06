@@ -104,7 +104,7 @@ shipped config.
 `panels/SettingsWindow.qml`, with the sidebar defined as data in
 `services/SettingsTabs.qml`. Core pages live in `panels/settings/pages/`; the
 i3 Settings editors live in [`plugins/i3settings/`](../../plugins/i3settings/).
-The [sxhkd Settings plugin](../../plugins/README.md#use-sxhkd-settings) adds a
+In BSPWM, the [sxhkd Settings plugin](../../plugins/README.md#use-sxhkd-settings) adds a
 separate keybind editor for sxhkd sessions.
 The sidebar groups the pages: Appearance, Bar, Shell (launcher, notifications,
 OSD, screenshots, weather, Plugins), Network, Devices (Bluetooth, monitors, keyboard),

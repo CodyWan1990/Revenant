@@ -11,7 +11,7 @@ ShellRoot {
     property int failures: 0
     property string firstKittyPalette: ""
 
-    Panels.SettingsWindow { id: win; closeOnFocusLoss: false }
+    Panels.SettingsWindow { id: win; closeOnFocusLoss: false; implicitWidth: 1100 }
     FileView { id: file; blockAllReads: true; printErrors: false }
     Component.onCompleted: win.openPage("plugins")
 
@@ -65,6 +65,7 @@ ShellRoot {
             const apply = root.find(page, "applyThemeTemplates");
             const qtSetup = root.find(page, "qtThemeSetup");
             const gtkSetup = root.find(page, "gtkThemeSetup");
+            const kittySetup = root.find(page, "kittyThemeSetup");
             if (!kitty || !apply || !qtSetup || !gtkSetup) return;
             switch (root.step) {
             case 0:
@@ -137,16 +138,17 @@ ShellRoot {
                 root.step++;
                 break;
             case 7:
-                if (!qtSetup.enabled) return;
+                if (!qtSetup.visible || !qtSetup.enabled) return;
                 root.check(qtSetup.text === "Set up and enable", "Qt setup is available while its template is off");
                 qtSetup.keyActivate();
                 root.step++;
                 break;
             case 8:
                 if (theme.templatesRunning) return;
-                root.check(settings.themeTemplates.includes("qt") && qtSetup.text === "Run setup again"
+                root.check(settings.themeTemplates.includes("qt") && !qtSetup.visible
+                           && !page.nav.stops.some(stop => stop.item === qtSetup)
                            && root.read(Services.Paths.home + "/.config/qt5ct/qt5ct.conf").includes("style=Fusion"),
-                           "Qt setup connects the palette and enables future updates");
+                           "Qt setup connects the palette, enables updates and removes the setup control from navigation");
                 gtkSetup.keyActivate();
                 root.step++;
                 break;
@@ -154,6 +156,44 @@ ShellRoot {
                 if (theme.templatesRunning || disk.theme?.templates?.join() !== "i3,qt,gtk") return;
                 root.check(root.read(Services.Paths.home + "/.config/gtk-4.0/gtk.css").includes('/integrations/gtk/gtk4.css'),
                            "GTK setup connects the libadwaita stylesheet and enables future updates");
+                settings.themeTemplates = settings.themeTemplates.concat("kitty");
+                settings.themeHooksDisabled = [];
+                theme.reapplyTemplates(["kitty"]);
+                page.refresh();
+                root.step++;
+                break;
+            case 10:
+                if (!theme.templateResults.kitty?.error || theme.templatesRunning) return;
+                settings.themeHooksDisabled = ["kitty"];
+                root.step++;
+                break;
+            case 11:
+                if (!disk.theme?.hooksDisabled?.includes("kitty")) return;
+                if (!kittySetup?.visible || !kittySetup.enabled) return;
+                root.check(kitty.checked && kittySetup.text === "Connect palette",
+                           "an enabled Kitty template with a missing include offers to reconnect");
+                kittySetup.keyActivate();
+                root.step++;
+                break;
+            case 12:
+                if (theme.templatesRunning) return;
+                root.check(!kittySetup.visible && root.read(kittyConfig).includes("include " + base + "kitty/revenant.conf"),
+                           "connecting Kitty restores the include and hides the control");
+                const details = root.find(page, "kittyThemeDetails");
+                const path = root.find(page, "kittyThemePath");
+                const button = root.find(page, "kittyThemeDetailsButton");
+                const kittyCard = root.find(page, "kittyThemeCard");
+                const qtCard = root.find(page, "qtThemeCard");
+                root.check(!theme.templateResults.kitty?.error && kittyCard.summary === "Connected",
+                           "successful setup clears a previous publication error");
+                root.check(kittyCard.x + kittyCard.width <= qtCard.x && qtCard.x + qtCard.width <= qtCard.parent.width,
+                           "both columns and their switches fit within the theme section");
+                root.check(!details.visible && !path.visible, "technical details and paths start collapsed");
+                button.keyActivate();
+                root.check(details.visible && path.visible && path.text.includes("kitty/revenant.conf"),
+                           "Details reveals the selectable Kitty include");
+                button.keyActivate();
+                root.check(!details.visible, "Details can be closed again");
                 root.finish();
                 break;
             }

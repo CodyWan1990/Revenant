@@ -597,7 +597,7 @@ def verify_tree(name, parent, payload):
         raise OSError('staged tree verification failed')
 
 
-def publish(target, root, payload, backup, recheck, validate=None, *, file_mode=0o644):
+def publish(target, root, payload, backup, recheck, validate=None, *, file_mode=0o644, executable=False):
     """Stage relative to a pinned, locked parent. An exchange always preserves the old inode."""
     if os.geteuid() == 0:
         raise Blocked('run setup as your regular user, not root')
@@ -612,6 +612,9 @@ def publish(target, root, payload, backup, recheck, validate=None, *, file_mode=
         exchanged = False
         stage_inode = None
         is_dir = isinstance(payload, tuple)
+        stage_mode = root[1] if root else (0o755 if is_dir else file_mode)
+        if executable:
+            stage_mode |= 0o100
         mount = mount_id(fd)
 
         def check_parent():
@@ -629,7 +632,7 @@ def publish(target, root, payload, backup, recheck, validate=None, *, file_mode=
             if identity(os.stat(staged, dir_fd=fd, follow_symlinks=False)) != stage_inode:
                 raise Blocked('staged file was replaced during setup')
             row, contents = inspect(staged)
-            if row[1] != (root[1] if root else (0o755 if is_dir else file_mode)):
+            if row[1] != stage_mode:
                 raise OSError('staged mode verification failed')
             if is_dir:
                 verify_tree(staged, fd, payload)
@@ -657,12 +660,12 @@ def publish(target, root, payload, backup, recheck, validate=None, *, file_mode=
                 stage.mkdir(mode=0o700)
                 stage_inode = identity(stage.lstat())
                 write_tree(stage, payload)
-                stage.chmod(root[1] if root else 0o755)
+                stage.chmod(stage_mode)
             else:
                 with stage.open('xb') as fp:
                     stage_inode = identity(os.fstat(fp.fileno()))
                     fp.write(payload)
-                    os.fchmod(fp.fileno(), root[1] if root else file_mode)
+                    os.fchmod(fp.fileno(), stage_mode)
                     os.fsync(fp.fileno())
             if validate:
                 validate(stage)
@@ -1144,6 +1147,8 @@ def i3_plan(src, shell, home, config, explicit, preview, skip=None, *, source_st
                 files[name] = data
                 rows[name][2] = digest(data)
                 lines.append(f'  preserve Open terminal: {action} ({resolution} here)')
+        if actual == payload[0]:
+            return 'keep', ['keep: i3 starter unchanged'], None
     backup = bak(target) if root else None
     if backup:
         lines.append(f'  backup: {display(target.with_name(backup))} (retained)')
@@ -1152,14 +1157,14 @@ def i3_plan(src, shell, home, config, explicit, preview, skip=None, *, source_st
     return kind, lines, (signature, target, root, payload, backup)
 
 
-def bspwm_plan(src, shell, home, config, name):
+def bspwm_plan(src, shell, home, config, name, *, seed=False):
     folders = {'bspwmrc': 'bspwm', 'sxhkdrc': 'sxhkd'}
     target = config / folders[name] / 'bspwmrc'
     for other in (src, shell, config / 'revenant', state_path(home)):
         if overlaps(target.parent, resolved_data_path(other)):
             raise Blocked(f'configuration path overlaps Revenant files: {display(target)}')
     status, _ = lexical(target)
-    if status != 'missing':
+    if status != 'missing' and not seed:
         return 'keep', [f'keep: {display(target)}; see BSPWM integration in docs/installer.md'], None
     # Follow the same safe parent and no-replace checks as the shell publisher.
     parent_chain(target.parent)
@@ -1167,7 +1172,14 @@ def bspwm_plan(src, shell, home, config, name):
     _, _, data = read_entry(starter, 'f')
     if not data.strip():
         raise Blocked(f'missing or incomplete starter: {display(starter)}')
-    return 'change', [f'add: {display(target)}'], (digest(data), target, None, data, None)
+    root, snapshot, original = read_entry(target, 'f')
+    if root and original == data and (name != 'bspwmrc' or root[1] & 0o100):
+        return 'keep', [f'keep: {display(target)} (starter unchanged)'], None
+    backup = bak(target) if root else None
+    lines = [f'{"replace" if root else "add"}: {display(target)}']
+    if backup:
+        lines.append(f'  backup: {display(target.with_name(backup))} (retained)')
+    return ('protected' if root else 'change'), lines, ([snapshot, digest(data), backup], target, root, data, backup)
 
 
 def qt_login_plan(home, name):
@@ -1175,12 +1187,7 @@ def qt_login_plan(home, name):
         raise ValueError('invalid X11 login profile')
     target = home / name
     root, signature, original = read_entry(target, 'f')
-    if re.search(rb'(?m)^[ \t]*(?:export[ \t]+)?QT_QPA_PLATFORMTHEME[ \t]*=', original) or (
-            b'# >>> Revenant Qt >>>' in original):
-        return 'keep', [f'keep: existing Qt platform selection in {display(target)}'], None
-    if b'\0' in original or re.search(rb'\\(?:\r?\n)?$', original):
-        raise Blocked('cannot safely append the Qt export to this profile; set it manually')
-    block = b'''# >>> Revenant Qt >>>
+    legacy = b'''# >>> Revenant Qt >>>
 if [ -n "${DISPLAY:-}" ] && [ -z "${QT_QPA_PLATFORMTHEME:-}" ]; then
     if command -v qt5ct >/dev/null 2>&1; then
         export QT_QPA_PLATFORMTHEME=qt5ct
@@ -1190,9 +1197,26 @@ if [ -n "${DISPLAY:-}" ] && [ -z "${QT_QPA_PLATFORMTHEME:-}" ]; then
 fi
 # <<< Revenant Qt <<<
 '''
-    data = original + (b'\n' if original else b'') + block
+    end = b'# <<< Revenant Qt <<<\n'
+    block = legacy.removesuffix(end) + b'''if [ -n "${DISPLAY:-}" ] && command -v systemctl >/dev/null 2>&1; then
+    case "${QT_QPA_PLATFORMTHEME:-}" in
+        qt5ct|qt6ct) systemctl --user import-environment QT_QPA_PLATFORMTHEME >/dev/null 2>&1 || : ;;
+    esac
+fi
+''' + end
+    if original.count(legacy) == 1 and original.count(b'# >>> Revenant Qt >>>') == 1:
+        data = original.replace(legacy, block)
+        action = 'update'
+    elif re.search(rb'(?m)^[ \t]*(?:export[ \t]+)?QT_QPA_PLATFORMTHEME[ \t]*=', original) or (
+            b'# >>> Revenant Qt >>>' in original):
+        return 'keep', [f'keep: existing Qt platform selection in {display(target)}'], None
+    else:
+        if b'\0' in original or re.search(rb'\\(?:\r?\n)?$', original):
+            raise Blocked('cannot safely append the Qt export to this profile; set it manually')
+        data = original + (b'\n' if original else b'') + block
+        action = 'append' if root else 'add'
     backup = bak(target) if root else None
-    lines = [f'{"append" if root else "add"}: {display(target)} (Qt platform theme at X11 login)']
+    lines = [f'{action}: {display(target)} (Qt platform theme at X11 login)']
     if backup:
         lines.append(f'  backup: {display(target.with_name(backup))} (retained)')
     return ('protected' if root else 'change'), lines, ([signature, digest(data), backup], target, root, data, backup)
@@ -1201,6 +1225,7 @@ fi
 def integration(src, shell, home, config, args):
     area, option, operation = args[:3]
     file_mode = 0o644
+    executable = False
 
     def validate_sh(stage):
         subprocess.run(['sh', '-n', str(stage.resolve(strict=True))],
@@ -1216,11 +1241,14 @@ def integration(src, shell, home, config, args):
             validate_i3(shell, path / 'config' if path.is_dir() else path,
                         path if path.is_dir() else path.parent)
     elif area == 'bspwm':
-        def inspect(_preview=False, _skip=None):
-            return bspwm_plan(src, shell, home, config, option)
+        name = option.removeprefix('seed-')
 
-        if option == 'bspwmrc':
+        def inspect(_preview=False, _skip=None):
+            return bspwm_plan(src, shell, home, config, name, seed=option != name)
+
+        if name == 'bspwmrc':
             file_mode = 0o755
+            executable = True
             validate = validate_sh
         else:
             validate = None
@@ -1258,7 +1286,7 @@ def integration(src, shell, home, config, args):
         if state is None or state[0] != signature or parent_chain(target.parent)[:len(chain)] != chain:
             raise Blocked('integration files changed; preview again')
 
-    kept = publish(target, root, payload, backup, recheck, validate, file_mode=file_mode)
+    kept = publish(target, root, payload, backup, recheck, validate, file_mode=file_mode, executable=executable)
     print(f'applied: {display(target)} (no session activation)')
     if kept:
         print(f'backup: {display(kept)}')

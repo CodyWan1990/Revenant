@@ -50,7 +50,7 @@ These are examples of the options, not a separate settings schema. See the [cata
 
 ## Declaring options for your own widget
 
-Put `widget.json` next to `Widget.qml` in `~/.config/revenant/widgets/<id>/` (or under `$XDG_CONFIG_HOME/revenant/widgets/`). The widget appears as `user:<id>`. The JSON describes controls and stored values; your QML decides what they do. Read a value with `Services.WidgetCatalog.valueOf(instance, key)` or bind the map from `Services.WidgetCatalog.values(type, instance)`. Direct `instance.<key>` reads still work if you supply your own fallback. See the [example widget](../examples/widgets/hello/) and the [manifest parser](../scripts/system/user-widgets.py).
+Put `widget.json` next to `Widget.qml` in `~/.config/revenant/widgets/<id>/` (or under `$XDG_CONFIG_HOME/revenant/widgets/`). The widget appears as `user:<id>`. The JSON describes controls and stored values; your QML decides what they do. Read a value with `Services.WidgetCatalog.valueOf(instance, key)` or bind the map from `Services.WidgetCatalog.values(type, instance)`. Direct `instance.<key>` reads still work if you supply your own fallback. See the [example widget](../examples/widgets/hello/) and the [manifest parser](../lib/UserWidgetSpec.js).
 
 An invalid manifest is reported for its own folder and does not prevent valid widgets in other folders from appearing.
 

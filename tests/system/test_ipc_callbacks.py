@@ -1,4 +1,5 @@
-"""Exercise both callback helpers without a display, package tools, or a real qs."""
+"""Exercise update listings and callbacks with isolated command fixtures."""
+import json
 import os
 from pathlib import Path
 import shutil
@@ -30,7 +31,7 @@ class IpcCallbacksTest(unittest.TestCase):
                         XDG_CONFIG_HOME=str(self.config), PATH=str(self.bin),
                         USER='test', LOG=str(self.scratch), QS_STATUS='0', FLATPAK_STATUS='0')
         # Allowlist only the utilities these fixtures need. No host package or X11 commands.
-        for tool in ('dirname', 'readlink', 'basename', 'env', 'find', 'flock', 'mktemp', 'rm', 'python3'):
+        for tool in ('dirname', 'readlink', 'basename', 'env', 'find', 'flock', 'mktemp', 'rm', 'python3', 'awk', 'tr'):
             executable = shutil.which(tool)
             assert executable is not None, f'Missing fixture utility: {tool}'
             (self.bin / tool).symlink_to(executable)
@@ -93,6 +94,53 @@ esac''')
         self.assertFalse(list(self.runtime.glob('*.bmp')))
         self.assertTrue(self.args('notice')[-1].endswith("shell isn't running."))
         self.assert_callback('screenshotSelect', str(image), '10,20,30,40', '')
+
+    def test_update_listings_without_jq(self):
+        helper = 'scripts/system/sys-updates.sh'
+        self.fake('flatpak', """printf '%s\n' '' 'Café "Tools"	org.example.Tools' 'No app ID'""")
+        result = self.run_helper(helper, 'flatpak')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), [
+            {'name': 'Café "Tools"', 'id': 'org.example.Tools'},
+            {'name': 'No app ID', 'id': ''},
+        ])
+
+        self.fake('apt-get', 'exit 0')
+        self.fake('apt-mark', "printf '%s\n' held-app")
+        self.fake('apt', """[ "$LC_ALL" = C ] || exit 7
+        printf '%s\n' 'Listing...' \
+            'held-app/stable 2.0 amd64 [upgradable from: 1.0]' \
+            'example/stable 3.0 amd64 [upgradable from: 2.0]'""")
+        result = self.run_helper(helper, 'check')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), [{'name': 'example', 'current': '2.0', 'new': '3.0'}])
+
+        self.fake('snap', """case "$1" in
+            refresh) printf '%s\n' 'Name Version' 'example 3.0' ;;
+            list) printf '%s\n' 'Name Version' ;;
+        esac""")
+        result = self.run_helper(helper, 'snap')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), [{'name': 'example', 'current': '', 'new': '3.0'}])
+
+    def test_update_listings_distinguish_normal_statuses_from_errors(self):
+        helper = 'scripts/system/sys-updates.sh'
+        self.fake('dnf', "printf '%s\n' 'sample.x86_64 2.0 updates'; exit 100")
+        result = self.run_helper(helper, 'check')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), [{'name': 'sample', 'current': '', 'new': '2.0'}])
+        self.fake('dnf', 'exit 7')
+        result = self.run_helper(helper, 'check')
+        self.assertEqual(result.returncode, 7, result.stderr)
+
+        self.fake('checkupdates', 'exit 2')
+        result = self.run_helper(helper, 'check')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), [])
+        self.fake('checkupdates', "printf '%s\n' 'sample 1.0 -> 2.0'")
+        result = self.run_helper(helper, 'check')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), [{'name': 'sample', 'current': '1.0', 'new': '2.0'}])
 
     def test_update_success_survives_failed_refresh_without_fallback(self):
         self.env['QS_STATUS'] = '1'

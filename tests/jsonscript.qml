@@ -1,7 +1,6 @@
 import QtQuick
 import Quickshell
 import "lib" as Lib
-import "services" as Services
 
 ShellRoot {
     id: root
@@ -9,12 +8,12 @@ ShellRoot {
 
     Lib.JsonScript {
         id: worker
-        script: "system/user-widgets.py"
+        script: "theming/theme-hooks.py"
         onFailed: (message, operation) => {
             root.reportedFailure = operation === "check";
         }
         onSucceeded: (result, operation) => {
-            if (root.reportedFailure && operation === "list" && Array.isArray(result.widgets))
+            if (root.reportedFailure && operation === "list" && Array.isArray(result.hooks))
                 console.warn("RESULT: all JsonScript tests passed");
             else
                 console.warn("RESULT: JsonScript deferred action ran out of order");
@@ -22,7 +21,7 @@ ShellRoot {
     }
 
     Component.onCompleted: {
-        if (!worker.run("check", [Services.Paths.configDir + "/missing"])
+        if (!worker.run("check")
                 || !worker.defer("list") || worker.run("list") || worker.defer("check"))
             console.warn("RESULT: JsonScript did not reserve its pending action");
     }

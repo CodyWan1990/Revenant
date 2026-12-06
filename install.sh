@@ -41,7 +41,7 @@ usage() {
         'Usage: ./install.sh [--fresh | --update] [--i3-starter] [--no-packages] [-n] [-y]' \
         '       ./install.sh -h | --help' \
         '' \
-        'Default: set up a missing copy or update an existing managed copy.'
+        'Default: set up a missing copy, or update a managed copy and review available WM starters.'
     if [[ -t 1 ]]; then step 'Options'; fi
     printf '%s\n' \
         '--fresh       Review dependencies and window manager setup.' \
@@ -502,7 +502,7 @@ case $ids in
         desktop_apps+=(thunar tumbler-plugins-extra x11-utils)
         if [[ $ids == *' ubuntu '* ]]; then desktop_apps+=(firefox)
         else desktop_apps+=(firefox-esr); fi
-        pkgs=(quickshell xclip xdotool maim imagemagick jq x11-xserver-utils xinput
+        pkgs=(quickshell xclip xdotool maim imagemagick x11-xserver-utils xinput
               libnotify-bin xdg-utils python3-xlib python3-gi qml6-module-qt-labs-folderlistmodel
               qml6-module-qtquick-effects network-manager pipewire-pulse wireplumber pulseaudio-utils bluez upower
               brightnessctl lm-sensors cava dex fonts-cascadia-code
@@ -513,7 +513,7 @@ case $ids in
         i3_pkg=i3-wm
         xorg_pkgs=(xorg-server xorg-xinit)
         desktop_apps+=(thunar firefox xorg-xdpyinfo adw-gtk-theme)
-        pkgs=(quickshell xclip xdotool maim imagemagick jq xorg-xset xorg-xrandr
+        pkgs=(quickshell xclip xdotool maim imagemagick xorg-xset xorg-xrandr
               xorg-xinput libnotify xdg-utils python-xlib python-gobject qt6-declarative
               networkmanager pipewire-pulse wireplumber libpulse bluez upower brightnessctl lm_sensors
               cava dex ttf-cascadia-code-nerd noto-fonts-emoji
@@ -525,7 +525,7 @@ case $ids in
         xorg_pkgs=(xorg-x11-server-Xorg xorg-x11-xinit)
         desktop_apps+=(Thunar firefox xdpyinfo xprop adw-gtk3-theme)
         lightdm_packages=(lightdm lightdm-gtk)
-        pkgs=(quickshell xclip xdotool maim ImageMagick jq xset xrandr xinput
+        pkgs=(quickshell xclip xdotool maim ImageMagick xset xrandr xinput
               libnotify xdg-utils python3-xlib python3-gobject qt6-qtdeclarative
               NetworkManager pipewire-pulseaudio wireplumber pulseaudio-utils bluez upower
               brightnessctl lm_sensors cava dex-autostart cascadia-code-nf-fonts
@@ -798,11 +798,11 @@ apply_packages() {
 }
 
 review_config() {
-    local area=$1 option=$2 output rc reply operation=review label=$2
+    local area=$1 option=$2 policy=${3:-fresh} output rc reply operation=review label=${2#seed-} prompt
     if [[ $area == i3 ]]; then label='i3'; fi
-    if [[ $option == sxhkdrc ]]; then label='BSPWM shortcuts'; fi
+    if [[ $label == sxhkdrc ]]; then label='BSPWM shortcuts'; fi
     if (( dry )); then operation=preview
-    elif [[ $shell_kind == change ]]; then operation=review-source; fi
+    elif [[ $policy != managed && $shell_kind == change ]]; then operation=review-source; fi
     if output=$(helper integration "$area" "$option" "$operation"); then
         plan_output "$output"
     else
@@ -814,7 +814,9 @@ review_config() {
     fi
     if (( dry )); then
         case $kind in
-            change) say 'Would apply after approval.' ;;
+            change)
+                if [[ $policy == managed ]]; then say 'Would seed after separate approval.'
+                else say 'Would apply after approval.'; fi ;;
             protected) say 'Protected: separate approval required.' ;;
             phrase) say 'Protected: type "replace i3" in a terminal to apply.' ;;
         esac
@@ -831,12 +833,17 @@ review_config() {
             IFS= read -r reply || reply=''
             if [[ $reply != 'replace i3' ]]; then results+=('Config: i3 replacement declined.'); return; fi ;;
         protected)
-            if ! ask 'Append Revenant integration to the existing i3 config?' protected; then
-                results+=('Config: i3 append declined.')
+            if [[ $area == i3 ]]; then prompt='Append Revenant integration to the existing i3 config?'
+            else prompt="Back up the existing $label and install the Revenant starter?"; fi
+            if ! ask "$prompt" protected; then
+                results+=("Config: $label change declined.")
                 return
             fi ;;
         change)
-            if [[ $area == bspwm ]] && ! ask "Create the missing $label starter?"; then
+            if [[ $policy == managed ]] && ! ask "Seed the missing $label starter?" protected; then
+                results+=("Config: $label starter declined.")
+                return
+            elif [[ $policy != managed && $area == bspwm ]] && ! ask "Create the missing $label starter?"; then
                 results+=("Config: $label starter declined.")
                 return
             fi ;;
@@ -848,9 +855,9 @@ apply_configs() {
     local i area option output rc label
     for i in "${!config_tokens[@]}"; do
         area=${config_areas[i]} option=${config_options[i]}
-        label=$option
+        label=${option#seed-}
         if [[ $area == i3 ]]; then label='i3'; fi
-        if [[ $option == sxhkdrc ]]; then label='BSPWM shortcuts'; fi
+        if [[ $label == sxhkdrc ]]; then label='BSPWM shortcuts'; fi
         if ! command -v "$area" >/dev/null || { [[ $area == bspwm ]] && ! command -v sxhkd >/dev/null; }; then
             fail "Missing runtime for $label config. See docs/installer.md."
             results+=("Config: $label skipped because a WM prerequisite is missing.")
@@ -886,7 +893,7 @@ review_qt() {
     say 'Qt: seed Fusion and the Revenant palette when personal theme settings are absent.'
     plan_output "$plan"
     if (( dry )); then return 0; fi
-    if [[ $kind == protected ]] && ! ask 'Add the Qt platform theme to the existing login profile?' protected; then
+    if [[ $kind == protected ]] && ! ask 'Apply the reviewed Qt platform theme setup to the existing login profile?' protected; then
         results+=('Qt: login profile change declined.')
         return 0
     fi
@@ -906,7 +913,7 @@ apply_qt() {
             return 0
         fi
         apply_output "$output"
-        results+=("Qt: platform theme added to ~/$qt_login for the next X11 login.")
+        results+=("Qt: login setup saved to ~/$qt_login for the next X11 login.")
     fi
     if output=$(python3 -B "$dest/scripts/theming/theme-templates.py" seed-qt "$config/revenant"); then
         results+=("Qt: $output")
@@ -945,9 +952,32 @@ if [[ $mode == update ]]; then
         if ask 'Apply this shell update?'; then
             if output=$(helper apply "$shell_token"); then apply_output "$output"; else summary "$?"; fi
             next='Start the updated shell with qs -c revenant from your X11 session.'
-        elif (( dry )); then next='Rerun without --dry-run to review and apply.'; fi
+        elif (( dry )); then next='Rerun without --dry-run to review and apply.'
+        else summary 0; fi
     fi
-    summary 0
+    if (( ! update && EUID != 0 && (interactive || dry) )) \
+        && [[ $shell_kind != stop && -f $dest/.installed-from.json ]] \
+        && { (( dry )) || supported_quickshell; }; then
+        detect_wms
+        if (( ${#detected[@]} )); then
+            step 'Window manager starters'
+            config_areas=() config_options=() config_tokens=()
+            for area in "${detected[@]}"; do
+                case $area in
+                    i3) review_config i3 starter managed ;;
+                    bspwm)
+                        if ! command -v sxhkd >/dev/null; then
+                            say 'BSPWM starters need sxhkd. Install it and rerun setup.'
+                            continue
+                        fi
+                        review_config bspwm seed-bspwmrc managed
+                        review_config bspwm seed-sxhkdrc managed ;;
+                esac
+            done
+            apply_configs
+        fi
+    fi
+    summary "$partial"
 fi
 
 detect_wms

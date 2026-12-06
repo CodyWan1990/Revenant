@@ -101,8 +101,7 @@ Widgets that aren't part of the shell live in `~/.config/revenant/widgets/<id>/`
 a `widget.json` (name, icon, description, option rows in the catalog's schema)
 and a `Widget.qml` that imports the shell as `qs.services`, `qs.components.bar`,
 `qs.lib` — the same live objects, so it themes like a built-in. They join the
-catalog as type `user:<id>` (`scripts/system/user-widgets.py` lists them;
-`services/WidgetCatalog.qml` merges them), show up in Settings → Bar → Widgets
+catalog as type `user:<id>`, show up in Settings → Bar → Widgets
 marked "yours", and reload on save; a `user:*` entry on the bar that the catalog hasn't seen yet makes it look again. See the [manifest and preview guide](../widget-options.md#declaring-options-for-your-own-widget)
 and the [widget check](Development.md#develop). The [hello example](../../examples/widgets/hello/)
 is a template.
@@ -130,7 +129,7 @@ runs the enabled personal scripts. Other switchers
 
 Use [Settings → Shell → Plugins](../../plugins/README.md) to opt in to the
 built-in Kitty, Qt, GTK, KDE, i3 and BSPWM theme templates. They run on Apply and
-have a separate **Apply current theme to templates** button. Follow each
+have a separate **Apply to enabled integrations** button. Follow each
 app’s setup guide to connect it to the generated palette.
 
 After 30 seconds, the [hook runner](../../scripts/theming/theme-hooks.py) kills

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Check one of your own bar widgets before calling it done:
 #   1. widget.json: valid, known option row types, no reserved keys
-#      (scripts/system/user-widgets.py check).
+#      using the same manifest reader as the running shell.
 #   2. Widget.qml: loaded once in a sandbox shell (offscreen, its own HOME and
 #      D-Bus session, the tests/bin stand-ins first on PATH, like
 #      run-qs-tests.sh) with every option at its fallback. Fails if it doesn't
@@ -21,11 +21,7 @@ settle_s="${CHECK_SETTLE:-2}"
 # shellcheck source=qs-sandbox.sh
 source "$root/scripts/dev/qs-sandbox.sh"
 
-spec="$(python3 -B "$root/scripts/system/user-widgets.py" check "$folder")" || {
-    jq -r '.errors[] | "check-widget: \(.id): \(.message)"' <<<"$spec" >&2
-    exit 1
-}
-command -v qs >/dev/null 2>&1 || { echo "check-widget: widget.json ok; qs not found, Widget.qml not loaded" >&2; exit 0; }
+command -v qs >/dev/null 2>&1 || { echo "check-widget: qs not found, widget check skipped" >&2; exit 0; }
 
 work="$(mktemp -d)"
 # Its own runtime dir, kept short: Quickshell's IPC socket goes in it.
@@ -33,12 +29,6 @@ run="$(mktemp -d /tmp/rv.XXXX)"
 trap 'rm -rf "$work" "$run"' EXIT
 mkdir -p "$work/cfg" "$work/home"
 cp -a "$root"/{assets,components,lib,panels,plugins,scripts,services,themes,widgets} "$work/cfg/"
-
-# Every option at its fallback, as Settings → Bar → Widgets would add it.
-instance="$(jq -c '.widgets[0] | {id: "check", type, style: "underline", color: "auto", iconSet: "auto", surface: "inherit"}
-    + ([.options[] | select(.key != null and .fallback != null) | {(.key): .fallback}] | add // {})' <<<"$spec")"
-qml_url="file://$folder/Widget.qml"
-spec_icon="$(jq '.widgets[0].icon // ""' <<<"$spec")"   # a JSON string: safe to paste into QML
 
 # Quickshell registers a qs.<dir> module only for folders the shell's own
 # files import (it scans from shell.qml), so import them here as the real
@@ -53,6 +43,11 @@ import "components/bar" as BarUi
 import "components/settings" as SettingsUi
 import "panels" as Panels
 ShellRoot {
+    Lib.UserWidgetManifest {
+        id: manifest
+        folder: Quickshell.env("REVENANT_CHECK_WIDGET")
+        onResultChanged: if (result?.error) console.warn("RESULT: " + result.error)
+    }
     FloatingWindow {
         implicitWidth: 600; implicitHeight: 40; visible: true
         Row {
@@ -60,19 +55,26 @@ ShellRoot {
             Loader {
                 id: loader
                 height: parent.height
-                source: "$qml_url"
-                onLoaded: { if ("instance" in item) item.instance = $instance; }
+                source: manifest.result?.entry ? manifest.widgetUrl : ""
+                onLoaded: {
+                    const entry = manifest.result.entry;
+                    const instance = { id: "check", type: entry.type, style: "underline",
+                                       color: "auto", iconSet: "auto", surface: "inherit" };
+                    for (const row of entry.options)
+                        if (row.key != null && row.fallback != null) instance[row.key] = row.fallback;
+                    if ("instance" in item) item.instance = instance;
+                }
             }
         }
     }
     Timer {
-        interval: $settle_s * 1000; running: true
+        interval: $settle_s * 1000; running: !!manifest.result?.entry
         onTriggered: {
             if (loader.status !== Loader.Ready) {
                 console.warn("RESULT: did not load (status " + loader.status + ")");
                 return;
             }
-            const icons = [["widget.json icon", $spec_icon], ["Widget.qml icon", loader.item.icon || ""]];
+            const icons = [["widget.json icon", manifest.result.entry.icon], ["Widget.qml icon", loader.item.icon || ""]];
             for (const [where, key] of icons)
                 if (key && !(key in Services.Icons.map))
                     console.warn("BADICON: " + where + " \"" + key + "\" is not an Icons key; use one of: "
@@ -91,7 +93,7 @@ command -v dbus-run-session >/dev/null 2>&1 && dbus=(dbus-run-session --)
 box="$work/home"
 HOME="$box" XDG_CONFIG_HOME="$box/.config" XDG_CACHE_HOME="$box/.cache" XDG_STATE_HOME="$box/.state" \
     XDG_RUNTIME_DIR="$run" PATH="$root/tests/bin:$PATH" I3SHELL_TEST=1 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
-    setsid "${dbus[@]}" qs -p "$work/cfg" >"$work/raw.log" 2>&1 &
+    REVENANT_CHECK_WIDGET="$folder" setsid "${dbus[@]}" qs -p "$work/cfg" >"$work/raw.log" 2>&1 &
 pid=$!
 await_result "$pid" "$work/raw.log" $((settle_s + 20))
 stop_group "$pid"

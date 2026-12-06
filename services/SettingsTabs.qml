@@ -81,7 +81,7 @@ QtObject {
               { id: "bspwm_options", text: "Windows & gaps", nerd: "", material: "tune",
                 keywords: ["bspwm", "borders", "tiling", "split", "monocle", "focus"],
                 source: Qt.resolvedUrl("../plugins/bspwmsettings/BspwmOptionsPage.qml") }
-          ] : []).concat(Services.Settings.sxhkdSettingsEnabled ? [
+          ] : []).concat(Services.Wm.backend === "bspwm" && Services.Settings.sxhkdSettingsEnabled ? [
               { id: "sxhkd_keybinds", text: "sxhkd Keybinds", nerd: "", material: "keyboard_capslock",
                 keywords: ["keybinds", "hotkeys", "shortcuts", "sxhkdrc"],
                 source: Qt.resolvedUrl("../plugins/sxhkdsettings/SxhkdKeybindsPage.qml") }

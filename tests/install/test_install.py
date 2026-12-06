@@ -469,6 +469,7 @@ esac''')
                 package_line, = [line for line in out.splitlines() if 'plan: sudo ' in line]
                 for package in (browser, file_manager, 'feh', 'copyq', 'kitty', 'qt5ct', 'qt6ct', 'xsettingsd'):
                     self.assertIn(package, package_line.split())
+                self.assertNotIn('jq', package_line.split())
                 self.assertEqual({pkg for pkg in package_line.split() if pkg.startswith('adw-gtk')},
                                  {gtk_theme} if gtk_theme else set())
                 shutil.rmtree(env['REVENANT_SYSTEM_ROOT'])
@@ -504,14 +505,31 @@ esac''')
             self.assertEqual(link.resolve(), self.config / 'revenant/integrations/qt/palette.conf')
             self.assertIn('#282a36', link.read_text())
 
-        for display, before, expected in ((':42', '', 'qt5ct'), (':42', 'gtk3', 'gtk3'), ('', '', '')):
+        self.fake('systemctl', 'printf "%s\n" "$*:$QT_QPA_PLATFORMTHEME" >> "$HOME/qt-imports"')
+        imports = self.home / 'qt-imports'
+        for display, before, expected in ((':42', '', 'qt5ct'), (':42', 'gtk3', 'gtk3'),
+                                          (':42', 'qt6ct', 'qt6ct'), ('', 'qt5ct', 'qt5ct')):
             probe = subprocess.run(['/bin/sh', '-c', '. "$HOME/.profile"; printf "%s" "$QT_QPA_PLATFORMTHEME"'],
                                    env=self.env | {'DISPLAY': display, 'QT_QPA_PLATFORMTHEME': before},
                                    text=True, capture_output=True, check=True)
             self.assertEqual(probe.stdout, expected)
+        self.assertEqual(imports.read_text().splitlines(), [
+            '--user import-environment QT_QPA_PLATFORMTHEME:qt5ct',
+            '--user import-environment QT_QPA_PLATFORMTHEME:qt6ct',
+        ])
 
+        modern = profile.read_text()
+        start = modern.index('if [ -n "${DISPLAY:-}" ] && command -v systemctl')
+        end = modern.index('# <<< Revenant Qt <<<', start)
+        legacy = modern[:start] + modern[end:] + '# personal footer\n'
+        profile.write_text(legacy)
+        code, out = self.terminal('--fresh', '--no-packages', '--yes', env=env, reply='y')
+        self.assertEqual(code, 0, out)
+        self.assertEqual(profile.read_text(), modern + '# personal footer\n')
+        self.assertEqual((self.home / '.profile.1.bak').read_text(), legacy)
         self.assertEqual(self.install('--fresh', '--no-packages', '--yes', env=env)[0], 0)
         self.assertEqual(profile.read_text().count('# >>> Revenant Qt >>>'), 1)
+        self.assertFalse((self.home / '.profile.2.bak').exists())
 
     def test_missing_quickshell_is_reported_without_publishing_wm_config(self):
         self.fake('qs', 'exit 1')
@@ -1964,6 +1982,87 @@ chmod +x "${0%/*}/i3"''')
         self.assertNotIn('Configure i3', out)
         self.assertTrue((self.config / 'bspwm/bspwmrc').exists())
         self.assertFalse((self.config / 'i3').exists())
+
+    def test_managed_wizard_offers_new_bspwm_with_backup_and_separate_consent(self):
+        self.fresh()
+        self.fake('bspwm', 'exit 0')
+        self.fake('sxhkd', 'exit 0')
+        rc = self.config / 'bspwm/bspwmrc'
+        rc.parent.mkdir()
+        rc.write_text('# personal startup\n')
+        rc.chmod(0o644)
+        shortcuts = self.config / 'sxhkd/bspwmrc'
+        shortcuts.parent.mkdir()
+        shared = shortcuts.with_name('sxhkdrc')
+        shared.write_text('# shared shortcuts\n')
+        backup = rc.with_name('bspwmrc.bak')
+        backup.write_text('# earlier backup\n')
+        next_backup = rc.with_name('bspwmrc.1.bak')
+
+        code, out = self.install('--dry-run', '--yes')
+        self.assertEqual(code, 0, out)
+        self.assertIn(str(next_backup), out)
+        self.assertNotIn('[y/N]', out)
+        self.assertFalse(next_backup.exists())
+        code, out = self.terminal('--update', '--yes')
+        self.assertEqual(code, 0, out)
+        self.assertNotIn('Window manager starters', out)
+        code, out = self.install('--yes')
+        self.assertEqual(code, 0, out)
+        self.assertFalse(shortcuts.exists())
+        self.assertEqual(rc.read_text(), '# personal startup\n')
+
+        code, out = self.terminal('--yes', reply=['n', 'n'])
+        self.assertEqual(code, 0, out)
+        self.assertIn('Back up the existing bspwmrc', out)
+        self.assertIn('Seed the missing BSPWM shortcuts starter?', out)
+        self.assertFalse(next_backup.exists())
+        self.assertFalse(shortcuts.exists())
+
+        code, out = self.terminal('--yes', reply=['y', 'y'])
+        self.assertEqual(code, 0, out)
+        self.assertEqual(next_backup.read_text(), '# personal startup\n')
+        self.assertEqual(next_backup.stat().st_mode & 0o777, 0o644)
+        self.assertEqual(backup.read_text(), '# earlier backup\n')
+        self.assertEqual(rc.read_bytes(), (self.src / 'scripts/install/bspwmrc.in').read_bytes())
+        self.assertTrue(rc.stat().st_mode & 0o100)
+        self.assertTrue(shortcuts.is_file())
+        self.assertEqual(shared.read_text(), '# shared shortcuts\n')
+        code, out = self.terminal('--yes')
+        self.assertEqual(code, 0, out)
+        self.assertNotIn('[y/N]', out)
+        self.assertFalse(rc.with_name('bspwmrc.2.bak').exists())
+
+    def test_managed_bspwm_seed_rejects_edits_after_review(self):
+        self.fresh()
+        target = self.config / 'bspwm/bspwmrc'
+        target.parent.mkdir()
+        target.write_text('# reviewed startup\n')
+        cmd = ['python3', '-B', str(self.src / 'scripts/install/shell-copy.py'),
+               'integration', str(self.src), str(self.target), 'update', 'bspwm', 'seed-bspwmrc']
+        review = subprocess.run([*cmd, 'review'], env=self.env, capture_output=True, text=True, check=True)
+        kind, token = review.stdout.splitlines()[0].split()
+        self.assertEqual(kind, 'protected')
+        target.write_text('# edit after review\n')
+        apply = subprocess.run([*cmd, 'apply', token], env=self.env, capture_output=True, text=True)
+        self.assertEqual(apply.returncode, 3, apply.stderr)
+        self.assertIn('integration plan changed', apply.stderr)
+        self.assertEqual(target.read_text(), '# edit after review\n')
+        self.assertFalse(target.with_name('bspwmrc.bak').exists())
+
+    def test_managed_wizard_uses_typed_i3_replacement_approval(self):
+        self.fresh()
+        folder = self.config / 'i3'
+        main = folder / 'config'
+        main.write_text('# existing i3 setup\n')
+        code, out = self.terminal('--yes', reply='n')
+        self.assertEqual(code, 0, out)
+        self.assertIn('Type "replace i3"', out)
+        self.assertEqual(main.read_text(), '# existing i3 setup\n')
+        code, out = self.terminal('--yes', reply='replace i3')
+        self.assertEqual(code, 0, out)
+        self.assertEqual((folder.with_name('i3.bak') / 'config').read_text(), '# existing i3 setup\n')
+        self.assertIn('applied for the next login', out)
 
     def test_bspwm_apply_preserves_a_config_created_after_review(self):
         env = self.package_env('ubuntu')

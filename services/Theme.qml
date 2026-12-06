@@ -348,12 +348,12 @@ QtObject {
                 const status = result.templates[id];
                 internal.setupId = "";
                 if (!status.error) {
+                    const results = Object.assign({}, internal.templateResults);
+                    delete results[id];
+                    internal.templateResults = results;
                     const enabled = Services.Settings.themeTemplates;
                     if (operation === "disconnect-kitty") {
                         Services.Settings.themeTemplates = enabled.filter(value => value !== id);
-                        const results = Object.assign({}, internal.templateResults);
-                        delete results[id];
-                        internal.templateResults = results;
                     } else {
                         if (!enabled.includes(id)) Services.Settings.themeTemplates = enabled.concat(id);
                         if (internal.setupSlug !== root.activeSlug) root.reapplyTemplates();

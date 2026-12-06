@@ -58,7 +58,7 @@ ShellRoot {
             switch (root.stage) {
             case 0:
                 root.check(!tabs.pageById(route), "sxhkd editor starts hidden");
-                settings.wmBackend = "none";
+                settings.wmBackend = "i3";
                 win.openPage("plugins");
                 root.stage++;
                 break;
@@ -66,6 +66,11 @@ ShellRoot {
                 const toggle = win.loadedPage && root.find(win.loadedPage, "sxhkdSettingsToggle");
                 if (!toggle) return;
                 toggle.keyActivate();
+                root.check(settings.sxhkdSettingsEnabled && !tabs.pageById(route) && !!tabs.pageById("keybinds"),
+                           "i3 keeps its own shortcuts and hides sxhkd even when the plugin is enabled");
+                settings.wmBackend = "none";
+                root.check(!tabs.rows.some(row => row.id === "wm"), "no supported WM hides the whole category");
+                settings.wmBackend = "bspwm";
                 win.openPage(route);
                 root.stage++;
                 break;
@@ -74,7 +79,7 @@ ShellRoot {
                 const page = win.loadedPage;
                 if (!page?.config || page.busy) return;
                 root.check(win.pageId === route && page.config.bindings[0].section === "Applications",
-                           "plugin switch opens the real editor and reads sectioned shortcuts without a WM");
+                           "the enabled plugin opens in BSPWM and reads sectioned shortcuts");
                 root.check(!root.find(page, "reloadSxhkd").enabled, "reload requires an active sxhkd daemon");
                 if (!Services.Apps.pickable.some(app => app.title === "Fixture Calculator")) return;
                 root.check(page.bindings[0].action === "Open Fixture Calculator" && page.bindings[1].action === "Close window",
@@ -244,7 +249,7 @@ ShellRoot {
                     mouse = Qt.createQmlObject('import QtTest; TestCase { when: false }', win.contentItem);
                 } catch (error) {
                     console.warn("  skip: real mouse events (QtTest QML module not installed)");
-                    settings.sxhkdSettingsEnabled = false;
+                    settings.wmBackend = "i3";
                     root.stage = 14;
                     break;
                 }
@@ -271,11 +276,16 @@ ShellRoot {
                 root.check(!win.loadedPage.bindings.some(binding => binding.action === "Open my terminal")
                            && win.loadedPage.bindings.some(binding => binding.action === "Close window"),
                            "the second click removes only the intended shortcut");
-                settings.sxhkdSettingsEnabled = false;
+                settings.wmBackend = "i3";
                 root.stage++;
                 break;
             case 14:
-                root.check(win.pageId !== route && !tabs.pageById(route), "turning the plugin off unloads the editor");
+                root.check(win.pageId !== route && !tabs.pageById(route) && settings.sxhkdSettingsEnabled,
+                           "switching to i3 unloads the editor and keeps its preference");
+                settings.wmBackend = "bspwm";
+                root.check(!!tabs.pageById(route), "returning to BSPWM restores the enabled editor");
+                settings.sxhkdSettingsEnabled = false;
+                root.check(!tabs.pageById(route), "turning the plugin off hides the editor in BSPWM");
                 root.finish();
                 break;
             }

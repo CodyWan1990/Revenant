@@ -4,13 +4,14 @@
 
 Open **Settings → Shell → Plugins** and turn on the templates you want. They
 apply the current theme when enabled and update on future theme changes.
-Use **Apply current theme to templates** to retry enabled templates. Startup
-and previews leave the generated files alone.
+Use **Apply to enabled integrations** to retry enabled templates. Open a
+card’s **Details** for status messages, instructions and paths. Startup and
+previews leave the generated files alone.
 
 On the Qt and GTK rows, **Set up and enable** connects the current palette
 and turns on the template in one step. The row reports what is ready, any
-missing requirements, and when to reopen apps or sign back in. **Run setup
-again** checks and repairs the connections. Setup keeps unrelated settings
+missing requirements, and when to reopen apps or sign back in. The setup
+button disappears once the connection is ready. Setup keeps unrelated settings
 and backs up changed configuration files beside their originals as
 `*.before-revenant-*`.
 
@@ -34,8 +35,10 @@ beside `kitty.conf` when it changes, and the generated palette remains available
 Setup uses your per-user Kitty configuration path, including
 `KITTY_CONFIG_DIRECTORY` when set in the shell’s environment. For Kitty
 launched with a separate `--config` file, use the include shown in Plugins
-in that file. Use Kitty’s config reload shortcut if the change does not apply
-immediately.
+in that file. If the include goes missing while the template is enabled,
+choose **Connect palette**. Kitty reloads palette changes automatically
+when its config watcher is enabled. Use Kitty’s config reload shortcut
+when watching is off.
 
 ## Use Qt theme
 
@@ -43,7 +46,8 @@ Choose **Set up and enable** to select Fusion and the custom palette in each
 installed Qt configuration tool. Start apps with their Qt platform theme
 (`QT_QPA_PLATFORMTHEME=qt5ct` for Qt 5 or `qt6ct` for Qt 6). Some Qt 6 builds,
 including Fedora 45’s `qt6ct` package, also accept `qt5ct`, so both versions can
-use that session default. [Fresh setup](../docs/installer.md#qt-theme-setup)
+use that session default. Plugins shows which tools are configured, plus any
+login or per-app launch action for the current session. [Fresh setup](../docs/installer.md#qt-theme-setup)
 can seed the palette and X11 login export. Log out and back in after changing
 the export. Set a different value for an individual app at launch if its Qt
 platform theme requires it.
@@ -100,7 +104,7 @@ The Settings IPC targets `plugins`, `theme_hooks`, `i3_integration`,
 
 ## Use BSPWM Theme
 
-Enable **BSPWM Theme** and choose **Apply current theme to templates**. The
+Enable **BSPWM Theme** and choose **Apply to enabled integrations**. The
 template uses the theme’s selection, comment and blue colours for unfocused,
 active and focused borders, and blue for split preselection feedback. It
 applies them immediately in BSPWM and restores the last published palette
@@ -142,7 +146,7 @@ an option there to let `bspwmrc` set it again on the next BSPWM restart.
 
 ## Use sxhkd Settings
 
-Enable **sxhkd Settings** under **Settings → Shell → Plugins**, then open
+In a BSPWM session, enable **sxhkd Settings** under **Settings → Shell → Plugins**, then open
 **Window manager → sxhkd Keybinds** (`settingsPage sxhkd_keybinds`). It edits
 the main config of your sxhkd daemon on this X display, including a custom
 file selected with `-c`. With no daemon running, it opens the default

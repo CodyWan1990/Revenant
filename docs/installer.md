@@ -6,7 +6,7 @@ Run [`install.sh`](../install.sh) from a complete checkout as your regular user.
 
 | Mode | Work it can do |
 |---|---|
-| Default | Fresh setup when the shell target is absent. Otherwise, a managed shell-copy update. |
+| Default | Fresh setup when the shell target is absent. Otherwise, a managed shell-copy update and an optional review of starters for detected window managers. |
 | `--fresh` | Shell copy, dependencies, and guided setup for the selected WM. |
 | `--update` | Verified managed shell copy from this checkout only. |
 | `--i3-starter` | Request the i3 starter for an existing shell. Also works with `--fresh`. |
@@ -19,7 +19,7 @@ The wizard uses a single detected WM automatically. When both are installed it u
 - `--dry-run` (`-n`) shows the available choices, package plan based on current metadata, and config changes it can determine without staging or validating files. It never prompts or writes. Fresh setup summarizes the shell copy by path count. Use `--update --dry-run` on a managed install for the full file list.
 - `--yes` (`-y`) approves the reviewed setup and eligible starter files. An unresolved WM choice in a non-interactive run defaults to shell-only. Interactive runs still ask for an unresolved WM choice.
 - Protected actions require their own approval during review, even with `--yes`. These include appending to an existing i3 config, enabling the Fedora COPR, a standalone APT refresh and creating the Debian Backports source. Explicit i3 starter replacement requires typing `replace i3` in a terminal.
-- A final review confirmation precedes package transactions and config writes. Package output goes to a private temporary log. A failed command prints an excerpt and the retained log path. Redirected output uses plain status lines.
+- Fresh setup has a final review before package transactions and config writes. The managed updater asks separately for each optional starter. Package output goes to a private temporary log. A failed command prints an excerpt and the retained log path. Redirected output uses plain status lines.
 
 ## Exit statuses
 
@@ -45,7 +45,7 @@ Fresh setup includes `feh` for wallpaper and `copyq` for clipboard text history,
 
 ### Qt theme setup
 
-With i3 or BSPWM selected, fresh setup reviews an X11 Qt export in `~/.profile` on Fedora, `~/.xsessionrc` on Debian and Ubuntu, or `~/.xprofile` on Arch. Appending to a profile requires separate approval and creates a backup. The export keeps the platform theme already set by the session. Otherwise it uses `qt5ct` when available, or `qt6ct` if only that tool is installed.
+With i3 or BSPWM selected, fresh setup reviews an X11 Qt export in `~/.profile` on Fedora, `~/.xsessionrc` on Debian and Ubuntu, or `~/.xprofile` on Arch. Appending to a profile requires separate approval and creates a backup. The export keeps the platform theme already set by the session. Otherwise it uses `qt5ct` when available, or `qt6ct` if only that tool is installed. During X11 login, the managed block also imports the selected qtct setting into the systemd user manager for apps it starts.
 
 On a new configuration the installer sets Fusion and the Revenant palette for both installed Qt tools, then enables Qt Theme. If you already have Revenant settings or custom qtct settings, use **Settings → Plugins → Qt Theme** to opt in. Log out and back in after setting the export. If a custom login or `startx` script bypasses your profile, put `export QT_QPA_PLATFORMTHEME=qt5ct` before it starts the window manager, or use `qt6ct` with a Qt 6-only setup.
 
@@ -77,6 +77,16 @@ A source created by the installer stays enabled even if the refresh or install f
 ## i3 and BSPWM integration
 
 For i3, fresh setup can create the [starter](../i3/starter/config) in a missing or empty config directory. It can offer a separately approved append to a simple existing config after validating it. Configs with unresolved includes, pre-existing Revenant startup, linked paths, or legacy layouts may need [manual integration](#manual-integration). Explicit `--i3-starter` can replace an existing tree with typed approval and a retained backup. The installer validates staged changes with `i3 -C` before publishing them.
+
+On an existing managed install, the default wizard reviews each detected
+WM's starter, including a WM installed after Revenant. Use
+`./install.sh --dry-run` to preview the files and backup paths. In a terminal
+the wizard asks before seeding a missing starter or replacing an existing
+one, even with `--yes`. Identical starters are skipped. Replacing an i3 tree
+requires typing `replace i3`. BSPWM's startup file and BSPWM-specific sxhkd
+file each have their own confirmation and retained backup. Generic
+`sxhkd/sxhkdrc` is left alone. The installer does not reload a running WM.
+Use `--update` for a shell-copy-only update.
 
 The i3 starter uses `i3-sensible-terminal` for Super+Return. Fresh setup installs Kitty, which the wrapper can find. If you bring an existing i3 config, keep your working binding or check it before login if the summary cannot resolve it. Validate manual edits with `i3 -C -c "${XDG_CONFIG_HOME:-$HOME/.config}/i3/config"`.
 
@@ -166,6 +176,7 @@ To bring back a normally installed instance, run `qs -c revenant` in the X11 ses
 |---|---|
 | Existing shell directory swapped, including a previously empty target in fresh mode | `~/.config/quickshell/revenant.before-<hex-id>` beside the target |
 | Existing i3 config appended to | `~/.config/i3/config.bak`, then `config.1.bak`, `config.2.bak`, etc. |
+| Existing BSPWM starter file replaced | `bspwm/bspwmrc.bak` or `sxhkd/bspwmrc.bak` under the XDG config directory, with numbered alternatives |
 | Existing i3 directory replaced | `~/.config/i3.bak`, then `i3.1.bak`, `i3.2.bak`, etc., beside the i3 directory |
 
 The numbered names use the first free slot; even a dangling symlink counts as occupied. A newly created path has no original to save. Unchanged copies aren't swapped or backed up. Backups are retained, not pruned. Publication of each path is atomic on a supported filesystem; fresh setup as a whole is not a transaction. If an error names a hidden sibling such as `.revenant.recovery-<hex-id>`, inspect both it and the target before moving or deleting anything: one can hold your original.

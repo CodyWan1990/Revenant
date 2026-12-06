@@ -2,10 +2,10 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "services" as Services
+import "lib/UserWidgetSpec.js" as Spec
 
 /// Regression test for the user's own widgets (<config>/widgets/<id>/):
-/// services/WidgetCatalog.qml merges what scripts/system/user-widgets.py
-/// lists, Settings.normalizeWidget() keeps a user widget's option keys even
+/// services/WidgetCatalog.qml watches the widget folders. Settings.normalizeWidget() keeps a user widget's option keys even
 /// before the folder has been read, a broken folder is reported, and saving a
 /// widget's file gives it a new url() (live reload).
 /// Run with scripts/dev/run-qs-tests.sh.
@@ -46,6 +46,25 @@ ShellRoot {
         check(inst.style !== undefined && inst.color === "auto", "and still fills the shared keys");
         check(cat.url("user:demo") === "", "unknown user type has no url yet");
 
+        const cases = {
+            engine: { type: "format", key: "format" },
+            gesture: { type: "action", key: "action" },
+            group: { section: "Heading" },
+            type: { key: "setting" }
+        };
+        for (const field of Object.keys(cases).concat("preview")) {
+            let rejected = 0;
+            for (const value of [[], {}]) {
+                const manifest = field === "preview" ? { preview: value }
+                    : { options: [Object.assign({}, cases[field], { [field]: value })] };
+                try { Spec.parse("test", JSON.stringify(manifest)); }
+                catch (error) { if (error.message.includes(field)) rejected++; }
+            }
+            check(rejected === 2, "malformed " + field + " values are reported");
+        }
+        const entry = Spec.parse("test", '{"preview":"live","options":[{"type":"action","key":"action","gesture":"left","default":"none"}]}');
+        check(entry.preview === "live" && entry.options[0].fallback === "none",
+              "a valid manifest keeps its preview and normalizes option defaults");
         step = 1;
         write('mkdir -p "$1/demo" "$1/broken" && '
             + 'printf \'{"name":"Demo","icon":"help","about":"A test widget.","options":[{"key":"greeting","label":"G","type":"text","fallback":"hi"}]}\' > "$1/demo/widget.json" && '
@@ -57,6 +76,7 @@ ShellRoot {
     Connections {
         target: root.cat
         function onUserEntriesChanged() { Qt.callLater(root.advance); }
+        function onUserErrorsChanged() { Qt.callLater(root.advance); }
     }
 
     function advance() {
@@ -90,17 +110,21 @@ ShellRoot {
         } else if (step === 3 && cat.has("user:late")) {
             check(cat.url("user:late").indexOf("/late/Widget.qml?v=") > 0, "the bar asking for it makes the catalog find it");
             step = 4;
+            write('printf \'{"name":"Repaired"}\' > "$1/broken/widget.json"', false);
+            watchdog.restart();
+        } else if (step === 4 && cat.has("user:broken")) {
+            check(!cat.userErrors.some(e => e.id === "broken"), "repairing a malformed manifest clears its error");
+            step = 5;
+            write('rm "$1/broken/Widget.qml"', false);
+            watchdog.restart();
+        } else if (step === 5 && cat.userErrors.some(e => e.id === "broken" && e.message === "no Widget.qml")) {
+            check(!cat.has("user:broken"), "removing Widget.qml drops the entry and reports the missing file");
+            step = 6;
             finish();
         }
     }
 
-    // Ask for the late widget's url until the files exist; the first ask
-    // after they do must trigger the scan. Repeated asks inside 5 s must not.
-    property int lateScans: 0
-    Connections {
-        target: root.cat.scanner
-        function onSucceeded() { if (root.step === 3) root.lateScans++; }
-    }
+    // Ask for the late widget's URL the way the bar does.
     Timer {
         id: lateProbe
         interval: 300
@@ -115,9 +139,8 @@ ShellRoot {
         id: watchdog
         interval: 8000
         onTriggered: {
-            if (root.step === 2) root.check(false, "an edit gives a new url");
-            else if (root.step === 3) root.check(false, "a late folder is found when the bar asks (scans: " + root.lateScans + ")");
-            else return;
+            if (root.step === 6) return;
+            root.check(false, "widget catalog timed out at step " + root.step);
             root.finish();
         }
     }
@@ -127,9 +150,9 @@ ShellRoot {
         repeat: true
         running: true
         onTriggered: {
-            if (!Services.Settings.ready || root.cat.scanner.running) return;
+            if (!Services.Settings.ready) return;
             stop();
-            try { root.start(); }
+            try { root.start(); watchdog.start(); }
             catch (error) { console.warn("RESULT: user-widget tests FAILED with " + error); }
         }
     }

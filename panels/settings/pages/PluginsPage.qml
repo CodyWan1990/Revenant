@@ -41,6 +41,13 @@ SettingsUi.SettingsPage {
     }
 
     Connections {
+        target: Services.Wm
+        function onBackendChanged() {
+            if (root.pageShown) setupStatus.defer("status", [Services.Paths.configDir]);
+        }
+    }
+
+    Connections {
         target: Services.Theme
         function onTemplateSetupFinished(id, result) {
             root.themeSetup = Object.assign({}, root.themeSetup, { [id]: result });
@@ -123,24 +130,23 @@ SettingsUi.SettingsPage {
 
             SettingsUi.SectionHeader { text: "Theme integrations" }
 
-            GridLayout {
+            Flow {
+                id: themeGrid
                 width: parent.width
-                columns: width >= Services.Ui.px(630) ? 2 : 1
-                columnSpacing: Services.Ui.spaceMd
-                rowSpacing: Services.Ui.spaceMd
-                uniformCellWidths: true
+                spacing: Services.Ui.spaceMd
+                readonly property int cardWidth: width >= Services.Ui.px(630) ? Math.floor((width - spacing) / 2) : width
                 Repeater {
                     model: [
-                        { id: "kitty", name: "Kitty Theme", description: "Use the current palette in Kitty.", icon: "keyboard",
+                        { id: "kitty", name: "Kitty Theme", description: "Terminal colours", icon: "keyboard",
                           setup: "include " + Services.Paths.configDir + "/integrations/kitty/revenant.conf" },
-                        { id: "qt", name: "Qt Theme", description: "Use the Revenant palette with Fusion in qt5ct and qt6ct.", icon: "apps",
+                        { id: "qt", name: "Qt Theme", description: "Qt 5 and Qt 6 app colours", icon: "apps",
                           setup: Services.Paths.configDir + "/integrations/qt/palette.conf" },
-                        { id: "gtk", name: "GTK Theme", description: "Connect live GTK3 colours and the libadwaita palette.", icon: "apps",
+                        { id: "gtk", name: "GTK Theme", description: "GTK3 and libadwaita colours", icon: "apps",
                           setup: Services.Paths.configDir + "/integrations/gtk/" },
-                        { id: "kde", name: "KDE Theme", description: "Set the KDE application colour scheme.", icon: "theme", setup: "" },
-                        { id: "i3", name: "i3 Theme", description: "Colour i3 window borders and titles.", icon: "window",
+                        { id: "kde", name: "KDE Theme", description: "KDE application colours", icon: "theme", setup: "" },
+                        { id: "i3", name: "i3 Theme", description: "Window borders and titles", icon: "window",
                           setup: "include " + (Services.Paths.configDir + "/integrations/i3/colors.config").replace(/ /g, "\\ ") },
-                        { id: "bspwm", name: "BSPWM Theme", description: "Colour BSPWM borders and split preselection.", icon: "window", setup: "" }
+                        { id: "bspwm", name: "BSPWM Theme", description: "Window borders and split previews", icon: "window", setup: "" }
                     ]
 
                     delegate: SettingsUi.PluginCard {
@@ -148,17 +154,39 @@ SettingsUi.SettingsPage {
                         required property var modelData
                         readonly property bool canSetUp: modelData.id === "qt" || modelData.id === "gtk"
                             || (modelData.id === "i3" && Services.Wm.backend === "i3")
+                            || (modelData.id === "kitty" && template.checked)
                         readonly property var status: root.themeSetup[modelData.id]
                         readonly property var result: Services.Theme.templateResults[modelData.id]
+                        property bool showDetails: false
+                        readonly property bool settingUp: Services.Theme.templateSetupId === modelData.id
+                        readonly property bool needsSetup: canSetUp && !status?.ready
+                        readonly property string problem: checked
+                            ? (result?.error ?? status?.error ?? "") : (status?.error ?? "")
+                        readonly property string resultMessage: checked && !result?.error ? (result?.message ?? "") : ""
+                        readonly property string setupMessage: status?.message ?? ""
+                        readonly property bool hasDetails: modelData.setup !== "" || problem !== ""
+                            || setupMessage !== "" || resultMessage !== ""
+                        readonly property string cardSummary: {
+                            if (settingUp) return "Connecting…";
+                            if (problem) return "Needs attention";
+                            if (!checked) return modelData.description;
+                            if (modelData.id === "i3" && Services.Wm.backend !== "i3") return "Applies in i3";
+                            if (modelData.id === "bspwm" && Services.Wm.backend !== "bspwm") return "Applies in BSPWM";
+                            if (!canSetUp) return modelData.description;
+                            if (!status) return "Checking connection…";
+                            if (status.sessionAction === "login") return "Login setup needed";
+                            if (status.sessionAction === "launch") return "App launch setting needed";
+                            if (status.gtk4Connected && needsSetup) return "Libadwaita connected · GTK3 setup needed";
+                            return status.ready ? "Connected" : "Setup needed";
+                        }
                         objectName: modelData.id + "ThemeCard"
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
+                        width: themeGrid.cardWidth
                         icon: modelData.icon
                         name: modelData.name
-                        summary: modelData.description
+                        summary: cardSummary
                         toggleName: modelData.id + "ThemeToggle"
                         checked: Services.Settings.themeTemplates.includes(modelData.id)
-                        toggleEnabled: Services.Settings.ready && Services.Theme.templateSetupId !== modelData.id
+                        toggleEnabled: Services.Settings.ready && !settingUp
                             && (modelData.id !== "kitty" || (!Services.Theme.templatesRunning && (checked || !Services.Theme.loading)))
                         onToggled: value => {
                             if (modelData.id === "kitty") {
@@ -171,37 +199,70 @@ SettingsUi.SettingsPage {
                             if (value) Services.Theme.reapplyTemplates([modelData.id]);
                         }
 
-                        Components.LinkButton {
-                            objectName: modelData.id + "ThemeSetup"
-                            visible: template.canSetUp
-                            enabled: Services.Settings.ready && !setupStatus.running
-                                && !Services.Theme.templatesRunning && !Services.Theme.loading
-                            text: Services.Theme.templateSetupId === modelData.id ? "Setting up…"
-                                : template.status?.ready ? "Run setup again" : template.checked ? "Set up" : "Set up and enable"
-                            onClicked: Services.Theme.setupTemplate(modelData.id)
-                        }
-
-                        Components.StatusLine {
-                            kind: template.status?.error ? "error" : "info"
-                            text: template.status?.error ?? template.status?.message ?? ""
-                        }
-
-                        TextEdit {
+                        Flow {
                             width: parent.width
-                            visible: template.checked && text !== ""
-                            text: modelData.setup
-                            textFormat: TextEdit.PlainText
-                            color: Services.Colors.surfaceVariantText
-                            font.family: Services.Ui.monoFont
-                            font.pixelSize: Services.Ui.textSmall
-                            readOnly: true
-                            selectByMouse: true
-                            wrapMode: TextEdit.Wrap
+                            spacing: Services.Ui.spaceMd
+                            visible: template.needsSetup || template.hasDetails
+
+                            Components.LinkButton {
+                                objectName: modelData.id + "ThemeSetup"
+                                visible: template.needsSetup
+                                onVisibleChanged: Qt.callLater(root.refreshStops)
+                                enabled: visible && Services.Settings.ready && !setupStatus.busy
+                                    && !Services.Theme.templatesRunning && !Services.Theme.loading
+                                text: template.settingUp ? "Connecting…"
+                                    : modelData.id === "kitty" ? "Connect palette"
+                                    : template.checked ? "Set up" : "Set up and enable"
+                                onClicked: Services.Theme.setupTemplate(modelData.id)
+                            }
+
+                            Components.LinkButton {
+                                objectName: modelData.id + "ThemeDetailsButton"
+                                visible: template.hasDetails
+                                onVisibleChanged: Qt.callLater(root.refreshStops)
+                                text: template.showDetails ? "Hide details"
+                                    : template.problem ? "View error"
+                                    : template.status?.sessionAction === "login" ? "Login instructions"
+                                    : template.status?.sessionAction === "launch" ? "Launch instructions"
+                                    : "Details"
+                                onClicked: template.showDetails = !template.showDetails
+                            }
                         }
 
-                        Components.StatusLine {
-                            kind: template.result?.error ? "error" : "info"
-                            text: template.checked ? template.result?.error ?? template.result?.message ?? "" : ""
+                        Column {
+                            objectName: modelData.id + "ThemeDetails"
+                            visible: template.showDetails && template.hasDetails
+                            width: parent.width
+                            spacing: Services.Ui.spaceSm
+
+                            Components.StatusLine {
+                                kind: "error"
+                                text: template.problem
+                            }
+
+                            Components.Prose {
+                                visible: text !== ""
+                                text: template.setupMessage
+                            }
+
+                            Components.Prose {
+                                visible: text !== ""
+                                text: template.resultMessage !== template.setupMessage ? template.resultMessage : ""
+                            }
+
+                            TextEdit {
+                                objectName: modelData.id + "ThemePath"
+                                width: parent.width
+                                visible: text !== ""
+                                text: modelData.setup
+                                textFormat: TextEdit.PlainText
+                                color: Services.Colors.surfaceVariantText
+                                font.family: Services.Ui.monoFont
+                                font.pixelSize: Services.Ui.textSmall
+                                readOnly: true
+                                selectByMouse: true
+                                wrapMode: TextEdit.WrapAnywhere
+                            }
                         }
                     }
                 }
@@ -214,7 +275,7 @@ SettingsUi.SettingsPage {
 
             SettingsUi.PrimaryButton {
                 objectName: "applyThemeTemplates"
-                text: Services.Theme.templatesRunning ? "Applying templates…" : "Apply current theme to templates"
+                text: Services.Theme.templatesRunning ? "Applying theme…" : "Apply to enabled integrations"
                 enabled: !Services.Theme.templatesRunning && !Services.Theme.loading
                     && Services.Settings.themeTemplates.length > 0
                 onClicked: Services.Theme.reapplyTemplates()

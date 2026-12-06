@@ -18,10 +18,17 @@ ShellRoot {
     Panels.TaskManager { id: tm }
     // The victim: our own process, nothing else.
     Process { id: victim; command: ["sleep", "313"]; running: true }
+    FileView {
+        id: fixturePid
+        path: Quickshell.env("HOME") + "/taskmanager-pid"
+        blockWrites: true
+        printErrors: false
+    }
+    property int victimPid: 0
     property bool victimGone: false
     Process {
         id: alive
-        command: ["kill", "-0", String(victim.processId)]
+        command: ["kill", "-0", String(root.victimPid)]
         onExited: code => root.victimGone = code !== 0  // qmllint disable signal-handler-parameters
     }
 
@@ -35,25 +42,29 @@ ShellRoot {
         switch (step) {
         case 0:
             if (!victim.processId) return;
+            victimPid = victim.processId;
+            fixturePid.setText(String(victimPid) + "\n");
             tm.open();
             break;
         case 1: {
-            const i = indexOfPid(victim.processId);
-            if (i < 0) return;   // wait for top's first sample
+            tm.processView.forceLayout();
+            const i = indexOfPid(victimPid);
+            if (i < 0 || tm.processView.contentHeight <= tm.processView.height) return;
             check(tm.shown[i].name === "sleep", "the process list shows our sleep");
-            const rootProc = tm.shown.findIndex(p => p.user === "root");
-            if (rootProc >= 0) {
-                tm.selectedPid = tm.shown[rootProc].pid;
+            const other = tm.shown.find(p => p.user !== tm.me);
+            check(!!other, "the fixture lists a process owned by someone else");
+            if (other) {
+                tm.selectedPid = other.pid;
                 tm.endSelected("TERM");
                 check(tm.message.includes("administrator") && tm.armed === null, "another user's process is refused with a message");
             }
-            tm.selectedPid = victim.processId;
+            tm.selectedPid = victimPid;
             // Scroll down, then let a refresh land (below) and check it held.
             tm.processView.contentY = Math.max(0, Math.min(200, tm.processView.contentHeight - tm.processView.height));
             root.scrolledTo = tm.processView.contentY;
             root.procsBefore = tm.procs;
             tm.endSelected("TERM");
-            check(tm.armed?.pid === victim.processId, "the first press only arms");
+            check(tm.armed?.pid === victimPid, "the first press only arms");
             alive.running = true;
             break;
         }
@@ -61,7 +72,7 @@ ShellRoot {
             if (alive.running || tm.procs === root.procsBefore) return;   // wait for a refresh
             check(root.scrolledTo > 0 && Math.abs(tm.processView.contentY - root.scrolledTo) < 1,
                   "a refresh keeps the scroll position (" + root.scrolledTo + " → " + tm.processView.contentY + ")");
-            check(tm.current?.pid === victim.processId, "the selection stays on the same process after a refresh");
+            check(tm.current?.pid === victimPid, "the selection stays on the same process after a refresh");
             check(!victimGone, "and the process is still running");
             tm.endSelected("TERM");
             check(tm.armed === null, "the second press sends it");

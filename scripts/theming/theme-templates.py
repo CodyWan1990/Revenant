@@ -394,7 +394,7 @@ def edit_app_config(base, relative, update, *, write=True, create=True, create_o
         return False
 
 
-def kitty_config(logical, enabled):
+def kitty_config(logical, enabled=True, *, write=True):
     if directory := os.environ.get('KITTY_CONFIG_DIRECTORY'):
         config = Path(directory).expanduser() / 'kitty.conf'
     else:
@@ -428,7 +428,7 @@ def kitty_config(logical, enabled):
             if kept and kept[-1] != lines[-1] and not original.endswith(b'\n'):
                 return contents.removesuffix(b'\r\n') if contents.endswith(b'\r\n') else contents.removesuffix(b'\n')
             return contents
-        if len(kept) == len(lines) - 1 and kept == lines[:-1]:
+        if (not write and len(kept) < len(lines)) or (len(kept) == len(lines) - 1 and kept == lines[:-1]):
             return original
         newline = b'\r\n' if b'\r\n' in original else b'\n'
         directive = b'include ' + os.fsencode(palette)
@@ -437,8 +437,15 @@ def kitty_config(logical, enabled):
         return contents + directive + newline
 
     # Stow and Git checkouts can have group-writable files under a user-owned directory.
-    edit_app_config(target.parent, Path(target.name), update, create=enabled, mask=0o002)
-    return {'message': 'Kitty palette include added.' if enabled else 'Kitty palette include removed.'}
+    unchanged = edit_app_config(target.parent, Path(target.name), update, write=write, create=enabled, mask=0o002)
+    connected = enabled if write else unchanged
+    if connected:
+        message = 'Kitty palette include connected. Kitty reloads palette changes when config watching is on.'
+    elif write:
+        message = 'Kitty palette include removed.'
+    else:
+        message = 'Connect the palette include to apply colours in Kitty.'
+    return {'ready': connected, 'message': message}
 
 
 def theme_link(base, relative, target, *, write=True):
@@ -507,15 +514,28 @@ def setup_qt(logical, *, write, seed=False):
                                    write=write, create_only=seed)
         if not write:
             ready = ready and linked and selected
-    platform = (os.environ.get('QT_QPA_PLATFORMTHEME') or '').split(':')[0]
-    if platform == 'qt6ct' and 'qt5ct' in tools:
+    if not ready:
+        return {'ready': False, 'message': ''}
+    versions = {'qt5ct': 'Qt 5', 'qt6ct': 'Qt 6'}
+    connected = ' and '.join(versions[tool] for tool in tools)
+    platform = (os.environ.get('QT_QPA_PLATFORMTHEME') or '').partition(':')[0].lower()
+    if platform == 'qt5ct' and 'qt6ct' in tools:
+        note = ('Reopen Qt 5 apps. Some Qt 6 builds also accept qt5ct. '
+                'Launch a Qt 6 app with QT_QPA_PLATFORMTHEME=qt6ct if it needs its own platform theme.')
+    elif platform == 'qt6ct' and 'qt5ct' in tools:
         note = 'Reopen Qt 6 apps. Launch Qt 5 apps with QT_QPA_PLATFORMTHEME=qt5ct.'
     elif platform in tools:
-        note = 'Reopen Qt apps to load the palette.'
+        note = f'Reopen {versions[platform]} apps using {platform}.'
+    elif platform:
+        choices = ' or '.join(f'QT_QPA_PLATFORMTHEME={tool} for {versions[tool]} apps' for tool in tools)
+        note = f'This session selects a different platform theme. At app launch, use {choices}.'
     else:
-        default = tools[0]
-        note = f'Set QT_QPA_PLATFORMTHEME={default} in your X11 login profile, then log out and back in.'
-    return {'ready': ready, 'message': f'Ready. {note}' if ready else ''}
+        note = (f'Set QT_QPA_PLATFORMTHEME={tools[0]} in your X11 login profile, '
+                'then log out and back in.')
+    result = {'ready': True, 'message': f'Palette connected for {connected}. {note}'}
+    if platform not in tools:
+        result['sessionAction'] = 'launch' if platform else 'login'
+    return result
 
 
 def gtk4_settings(original, stylesheet):
@@ -607,7 +627,7 @@ def setup_gtk(logical, *, write):
                 raise ValueError('Set up the GTK3 theme links for live switching.')
         setup_xsettings(logical.parent, write=write)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        return {'ready': False, 'message': f'{gtk4_message} GTK3: {error}'}
+        return {'ready': False, 'gtk4Connected': gtk4, 'message': f'{gtk4_message} GTK3: {error}'}
     return {'ready': gtk4, 'message': f'{gtk4_message} GTK3 live switching is ready.'}
 
 
@@ -663,7 +683,7 @@ def template_root(logical):
 def setup_status(logical):
     template_root(logical)
     results = {}
-    for app, status in (('qt', setup_qt), ('gtk', setup_gtk)):
+    for app, status in (('kitty', kitty_config), ('qt', setup_qt), ('gtk', setup_gtk)):
         try:
             results[app] = status(logical, write=False)
         except (OSError, ValueError) as error:
@@ -720,7 +740,7 @@ def apply(logical, ids, raw_palette, disabled, *, setup=False, seed_qt=False):
                             results[app] = {'message': 'Existing Revenant settings kept. Use Qt Theme in Plugins.'}
                             continue
                         setup_qt(logical, write=False, seed=True)
-                    message = 'Qt palette ready.'
+                    message = 'Qt palette file is current.'
                     changed = put('qt/palette.conf', qt_palette(palette))
                     if setup:
                         status = setup_qt(logical, write=True, seed=seed_qt)
@@ -732,7 +752,7 @@ def apply(logical, ids, raw_palette, disabled, *, setup=False, seed_qt=False):
                         continue
                     if changed:
                         if refresh_qtct(logical.parent):
-                            message += ' Live reload requested from qtct.'
+                            message += ' Live reload requested for apps using qtct.'
                         else:
                             message += ' Reopen apps to use the new colours.'
                 elif app == 'gtk':

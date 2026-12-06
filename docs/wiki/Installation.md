@@ -65,16 +65,16 @@ Use these packages for manual setup and see the [installer guide](../installer.m
 - **NetworkManager** (Wi-Fi, connections) and **PipeWire** (volume, OSD,
   visualiser), **BlueZ** for Bluetooth
 - `copyq` for text clipboard history and `feh`, `xrandr` and `xdpyinfo` for wallpaper
-- `xclip`, `xdotool`, `maim`, ImageMagick, `jq`, `xset`, `notify-send` and `xdg-open`
+- `xclip`, `xdotool`, `maim`, ImageMagick, `xset`, `notify-send` and `xdg-open`
 - Python modules: python-xlib, PyGObject (`gi`)
 - a **Nerd Font** (bar icons) and **Noto Color Emoji**; an icon theme for
   tray icons
 
 | | Packages |
 |---|---|
-| Debian / Ubuntu | `quickshell` (Debian 13: [`quickshell/trixie-backports` if needed](../installer.md#debian-13-backports)), `xclip xdotool maim imagemagick feh copyq jq x11-xserver-utils x11-utils libnotify-bin xdg-utils network-manager pipewire-pulse python3-xlib python3-gi fonts-noto-color-emoji qml6-module-qt-labs-folderlistmodel qml6-module-qtquick-effects` |
-| Arch | `quickshell xclip xdotool maim imagemagick feh copyq jq xorg-xset xorg-xrandr xorg-xdpyinfo libnotify xdg-utils networkmanager pipewire-pulse python-xlib python-gobject noto-fonts-emoji` |
-| Fedora | `quickshell` (if your Fedora package is below 0.3, see [repository options](../installer.md#packages-and-system-changes)), `xclip xdotool maim ImageMagick feh copyq jq xset xrandr xdpyinfo libnotify xdg-utils NetworkManager pipewire-pulseaudio python3-xlib python3-gobject google-noto-color-emoji-fonts` |
+| Debian / Ubuntu | `quickshell` (Debian 13: [`quickshell/trixie-backports` if needed](../installer.md#debian-13-backports)), `xclip xdotool maim imagemagick feh copyq x11-xserver-utils x11-utils libnotify-bin xdg-utils network-manager pipewire-pulse python3-xlib python3-gi fonts-noto-color-emoji qml6-module-qt-labs-folderlistmodel qml6-module-qtquick-effects` |
+| Arch | `quickshell xclip xdotool maim imagemagick feh copyq xorg-xset xorg-xrandr xorg-xdpyinfo libnotify xdg-utils networkmanager pipewire-pulse python-xlib python-gobject noto-fonts-emoji` |
+| Fedora | `quickshell` (if your Fedora package is below 0.3, see [repository options](../installer.md#packages-and-system-changes)), `xclip xdotool maim ImageMagick feh copyq xset xrandr xdpyinfo libnotify xdg-utils NetworkManager pipewire-pulseaudio python3-xlib python3-gobject google-noto-color-emoji-fonts` |
 
 For WM setup, install `i3` (`i3-wm` on Arch) or `bspwm` with `sxhkd`. For Touchpad, see the [X11 driver and manual package requirements](../touchpad.md#requirements-and-device-status).
 

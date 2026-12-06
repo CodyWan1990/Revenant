@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Pending system package updates as JSON: [{"name","current","new"}, ...]
-# Used by services/Updates.qml. Never needs root: it only reads the package
-# lists already on disk (apt's daily timer / pacman-contrib / dnf refresh them).
+# Used by services/Updates.qml. Listing updates does not require root.
 #
 #   sys-updates.sh check     print the JSON list (default)
 #   sys-updates.sh manager   print the detected manager: apt | pacman | dnf | none
@@ -26,10 +25,29 @@ manager() {
     else echo none; fi
 }
 
-# name<TAB>current<TAB>new lines on stdin -> JSON array
+# Tab-separated package rows on stdin -> JSON array.
 to_json() {
-    jq -Rsc '[split("\n")[] | select(length > 0) | split("\t")
-              | {name: .[0], current: (.[1] // ""), new: (.[2] // "")}]'
+    python3 -B -c '
+import json
+import sys
+
+keys = sys.argv[1:] or ["name", "current", "new"]
+rows = []
+for raw in sys.stdin.buffer:
+    line = raw.removesuffix(b"\n")
+    if line:
+        fields = line.decode("utf-8", errors="replace").split("\t")
+        rows.append(dict(zip(keys, fields + [""] * len(keys))))
+print(json.dumps(rows))
+' "$@"
+}
+
+check_status() {
+    local normal=$1 code=0
+    shift
+    "$@" || code=$?
+    if (( code == normal )); then return 0; fi
+    return "$code"
 }
 
 check() {
@@ -38,7 +56,7 @@ check() {
         # "name/suite new arch [upgradable from: current]"
         local held
         held=$(apt-mark showhold 2>/dev/null | tr '\n' ' ')
-        apt list --upgradable 2>/dev/null | awk -v held=" $held " '
+        LC_ALL=C apt list --upgradable 2>/dev/null | awk -v held=" $held " '
             /\[upgradable from: / {
                 split($1, n, "/"); name = n[1]
                 if (index(held, " " name " ")) next
@@ -46,11 +64,11 @@ check() {
                 printf "%s\t%s\t%s\n", name, cur, $2
             }' | to_json ;;
     pacman)
-        # "name current -> new"
-        checkupdates 2>/dev/null | awk '{printf "%s\t%s\t%s\n", $1, $2, $4}' | to_json ;;
+        # "name current -> new"; exit 2 means no updates.
+        check_status 2 checkupdates 2>/dev/null | awk '{printf "%s\t%s\t%s\n", $1, $2, $4}' | to_json ;;
     dnf)
         # exits 100 when updates exist; lines are "name.arch new repo"
-        dnf check-update -q 2>/dev/null | awk 'NF == 3 && $1 ~ /\./ {
+        check_status 100 dnf check-update -q 2>/dev/null | awk 'NF == 3 && $1 ~ /\./ {
             name = $1; sub(/\.[^.]*$/, "", name); printf "%s\t\t%s\n", name, $2 }' | to_json ;;
     *) echo '[]' ;;
     esac
@@ -64,14 +82,14 @@ snap_check() {
     local pending
     pending=$(snap refresh --list 2>/dev/null | awk 'NR > 1 && NF >= 2 {print $1 "\t" $2}')
     [[ -n $pending ]] || { echo '[]'; return; }
-    awk -F'\t' 'NR == FNR { cur[$1] = $2; next } { printf "%s\t%s\t%s\n", $1, cur[$1], $2 }' \
+    awk -F'\t' 'FILENAME == ARGV[1] { cur[$1] = $2; next } { printf "%s\t%s\t%s\n", $1, cur[$1], $2 }' \
         <(snap list 2>/dev/null | awk 'NR > 1 {print $1 "\t" $2}') <(printf '%s\n' "$pending") | to_json
 }
 
 flatpak_check() {
     command -v flatpak >/dev/null 2>&1 || { echo '[]'; return; }
     flatpak remote-ls --updates --columns=name,application 2>/dev/null \
-        | jq -Rsc '[split("\n")[] | select(length > 0) | split("\t") | {name: .[0], id: (.[1] // "")}]'
+        | to_json name id
 }
 
 # Keep the launch path's symlink spelling: Quickshell IPC matches it literally.

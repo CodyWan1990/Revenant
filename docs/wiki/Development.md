@@ -75,7 +75,7 @@ never pushes.
 
 Run the gate from the Revenant checkout you want to check. It needs Bash,
 Python 3, Perl, `qmllint` with Quickshell's QML modules, and, for runtime
-coverage, `qs`, `jq` and `setsid`. Install `dbus-run-session` for a private
+coverage, `qs` and `setsid`. Install `dbus-run-session` for a private
 D-Bus session per QML test or widget check. The gate uses fixtures and
 temporary paths; it does not install the shell, packages or services. The
 QML runners stop their own test groups and remove their temporary directories
@@ -85,9 +85,9 @@ on exit; there is no deployment to undo.
 `tests/` and `examples/`; warnings fail the gate. It then checks architecture
 rules, Bash syntax and Python compilation, runs both Python unittest suites
 ([installer](../../tests/install/) and [system helpers](../../tests/system/)), runs the
-QML suite, and checks each example widget. If `qs` is absent, the QML runner
-exits successfully without running tests and the widget checker validates
-only the manifest. Some Python tests also skip when their tools are missing.
+QML suite, and checks each example widget. If `qs` is absent, the gate skips
+the QML suite and the widget checks, which use the shell’s manifest reader.
+Some Python tests also skip when their tools are missing.
 Read the skip messages before treating a passing gate as runtime coverage.
 
 Dev/test tools (not needed to run the shell):
@@ -218,7 +218,6 @@ Settings controls, fonts and spacing: [docs/settings-ui.md](../settings-ui.md).
 | `system/missing-tryexec.py` | `services/Apps.qml` | desktop entries whose `TryExec` isn't installed |
 | `system/cpu-stats.sh`, `temps.sh` | system widgets | JSON |
 | `system/color-pick.py`, `rfkill.py`, `click-watch.py` | colour picker, Bluetooth, dropdowns | python3-xlib / rfkill |
-| `system/user-widgets.py` | `services/WidgetCatalog.qml` | your widgets folder as JSON; `check <folder>` |
 | `system/agents-doc.sh` | `shell.qml`, at start | copies AGENTS.md to the config dir |
 | [`install/shell-copy.py`](../../scripts/install/shell-copy.py) | `install.sh` | plans and publishes managed copies and guided i3/login edits |
 | `dev/check.sh`, `check-architecture.sh`, `run-qs-tests.sh`, `check-widget.sh` | you, before committing | see *Develop* |

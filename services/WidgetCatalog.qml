@@ -1,7 +1,7 @@
 pragma Singleton
 
 import QtQuick
-import Quickshell.Io
+import Qt.labs.folderlistmodel
 import QtQml.Models
 import "../lib" as Lib
 import "../lib/OptionSpec.js" as OptionSpec
@@ -15,7 +15,7 @@ import "." as Services
 /// Adding a widget type = a file in widgets/ + one entry below.
 ///
 /// The user's own widgets (<config>/widgets/<id>/widget.json + Widget.qml,
-/// listed by scripts/system/user-widgets.py) join as `userEntries`, type
+/// discovered in QML) join as `userEntries`, type
 /// "user:<id>", with the same entry shape plus `about`, `path` and `mtime`.
 ///
 /// A widget reads each option as `instance.<key> ?? <fallback>`, with the
@@ -628,12 +628,12 @@ QtObject {
         { type: "spacer", name: "Spacer / Separator", icon: "", file: "Separator.qml", hidden: true, optionsFrom: "separator" }
     ]
 
-    /// The user's widgets, from scripts/system/user-widgets.py (rescanUser()).
+    /// The user's widgets, from the watched folders below.
     property var userEntries: []
     /// [{ id, message }] for folders in the widgets dir that couldn't be used.
     property var userErrors: []
     /// Where they live (<config>/widgets).
-    property string userDir: Services.Paths.configDir + "/widgets"
+    readonly property string userDir: Services.Paths.configDir + "/widgets"
     readonly property var allEntries: entries.concat(userEntries)
 
     readonly property var byType: {
@@ -773,7 +773,7 @@ QtObject {
         if (!entry && isUser(type)) noteMissing(type);
         // ?v=<mtime>: a new URL after an edit, so the Loader builds the new
         // version instead of the engine's cached one (live reload).
-        if (entry?.path) return "file://" + entry.path + "?v=" + entry.mtime;
+        if (entry?.path) return entry.url + "?v=" + entry.mtime;
         return entry?.file ? Qt.resolvedUrl("../widgets/" + entry.file) : "";
     }
 
@@ -788,49 +788,61 @@ QtObject {
         const now = Date.now();
         if (now - (missingAt[type] ?? -1e9) < 5000) return;
         missingAt[type] = now;   // plain bookkeeping: mutating emits nothing, on purpose
-        if (!scanner.running) Qt.callLater(rescanUser);   // a scan in flight settles it anyway
+        Qt.callLater(rescanUser);
     }
     property var missingAt: ({})
 
+    readonly property url userFolderUrl: "file://" + userDir.split("/").map(encodeURIComponent).join("/")
+
     function rescanUser() {
-        if (!scanner.run("list")) rescanAgain = true;
-    }
-    property bool rescanAgain: false
-
-    readonly property Lib.JsonScript scanner: Lib.JsonScript {
-        script: "system/user-widgets.py"
-        fallbackError: "Could not read your widgets folder."
-        onSucceeded: result => {
-            // Same list: keep the old arrays, so nothing downstream re-evaluates.
-            if (JSON.stringify(result.widgets) !== JSON.stringify(root.userEntries)) root.userEntries = result.widgets;
-            if (JSON.stringify(result.errors) !== JSON.stringify(root.userErrors)) root.userErrors = result.errors;
-            root.userDir = result.dir;
-            for (const error of result.errors) console.warn("WidgetCatalog: widgets/" + error.id + ":", error.message);
-            root.finishScan();
+        // Qt cannot watch a directory that does not exist yet.
+        if (!folders.count || !isWidgetFolder(folders.get(0, "filePath"))) {
+            folders.folder = Qt.resolvedUrl("../");
+            folders.folder = userFolderUrl;
         }
-        onFailed: message => { console.warn("WidgetCatalog:", message); root.finishScan(); }
-    }
-    function finishScan() {
-        if (!rescanAgain) return;
-        rescanAgain = false;
-        Qt.callLater(rescanUser);
+        for (let i = 0; i < manifests.count; i++)
+            (manifests.objectAt(i) as Lib.UserWidgetManifest)?.reload();
     }
 
-    /// One watcher per file of each listed widget: saving one rescans, which
-    /// bumps its mtime and so its url().
-    readonly property Instantiator watchers: Instantiator {
-        // (No Array.flatMap in Qt's JS engine.)
-        model: root.userEntries.reduce((files, entry) =>
-            files.concat([entry.path, entry.path.replace(/Widget\.qml$/, "widget.json")]), [])
-        delegate: FileView {
-            required property string modelData
-            path: modelData
-            watchChanges: true
-            onFileChanged: root.rescanUser()
+    function isWidgetFolder(path) {
+        return typeof path === "string" && path.slice(0, path.lastIndexOf("/")) === userDir;
+    }
+
+    readonly property FolderListModel folders: FolderListModel {
+        folder: root.userFolderUrl
+        showFiles: false
+        showDirs: true
+        showDotAndDotDot: false
+        sortCaseSensitive: true
+    }
+
+    readonly property Instantiator manifests: Instantiator {
+        model: String(root.folders.folder) === String(root.userFolderUrl) ? root.folders : null
+        delegate: Lib.UserWidgetManifest {
+            required property string filePath
+            folder: root.isWidgetFolder(filePath) ? filePath : ""
+            onResultChanged: Qt.callLater(root.collectUserWidgets)
         }
+        onObjectAdded: Qt.callLater(root.collectUserWidgets)
+        onObjectRemoved: Qt.callLater(root.collectUserWidgets)
     }
 
-    Component.onCompleted: rescanUser()
+    function collectUserWidgets() {
+        const entries = [], errors = [];
+        for (let i = 0; i < manifests.count; i++) {
+            const manifest = manifests.objectAt(i) as Lib.UserWidgetManifest;
+            if (!manifest?.folder) continue;
+            const result = manifest.result;
+            if (result?.entry) entries.push(result.entry);
+            else if (result?.error) errors.push({ id: manifest.widgetId, message: result.error });
+        }
+        if (JSON.stringify(entries) !== JSON.stringify(userEntries)) userEntries = entries;
+        if (JSON.stringify(errors) === JSON.stringify(userErrors)) return;
+        for (const error of errors)
+            if (!userErrors.some(old => old.id === error.id && old.message === error.message))
+                console.warn("WidgetCatalog: widgets/" + error.id + ":", error.message);
+        userErrors = errors;
+    }
 
     /// Every option key any type declares. normalizeWidget() carries these
     /// through a save/load round-trip and drops anything else. Derived rather
