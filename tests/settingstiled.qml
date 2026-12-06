@@ -58,9 +58,25 @@ ShellRoot {
                     "hiding the window closes Settings logically without closing the overlay");
                 win.openPage("colours");
                 break;
-            case 5:
+            case 5: {
                 root.check(win.isOpen && win.visible && win.loadedPage?.pageShown && win.loadedPage?.tab === "colours",
                     "Settings can reopen at a different section after hiding");
+                const find = item => {
+                    if (item.objectName === "settingsCloseButton") return item;
+                    for (const child of item.children) {
+                        const hit = find(child);
+                        if (hit) return hit;
+                    }
+                    return null;
+                };
+                const button = find(win.surface);
+                root.check(button?.visible, "the close button is visible in the tiled header");
+                button?.clicked();
+                break;
+            }
+            case 6:
+                root.check(!win.isOpen && !win.visible && !win.loadedPage?.pageShown,
+                    "the close button closes and hides Settings");
                 stop();
                 console.warn(root.failures === 0 ? "RESULT: all tiled Settings tests passed"
                                                 : "RESULT: tiled Settings tests FAILED");

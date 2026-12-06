@@ -479,17 +479,16 @@ Components.OverlayPanel {
                     Item {
                         id: pageHeader
                         Layout.fillWidth: true
-                        Layout.maximumWidth: Services.Ui.settingsPageMaxWidth
-                        Layout.alignment: Qt.AlignHCenter
                         Layout.preferredHeight: Math.max(72, pageHeading.implicitHeight + Services.Ui.spaceXl)
+                        readonly property real contentInset: 24 + Math.max(0, width - Services.Ui.settingsPageMaxWidth) / 2
 
                         Rectangle {
                             anchors.bottom: parent.bottom
                             anchors.left: parent.left
                             anchors.right: parent.right
                             anchors.margins: 1
-                            anchors.leftMargin: 24
-                            anchors.rightMargin: 24
+                            anchors.leftMargin: pageHeader.contentInset
+                            anchors.rightMargin: pageHeader.contentInset
                             height: 1
                             color: Services.Ui.subtleBorder
                         }
@@ -497,9 +496,10 @@ Components.OverlayPanel {
                         Column {
                             id: pageHeading
                             anchors.left: parent.left
-                            anchors.leftMargin: 24
+                            anchors.leftMargin: pageHeader.contentInset
+                            anchors.right: closeButton.left
+                            anchors.rightMargin: Services.Ui.spaceMd
                             anchors.verticalCenter: parent.verticalCenter
-                            width: Math.max(0, pageHeader.width - 48)
                             spacing: 2
                             Components.StyledText {
                                 id: pageCategory
@@ -526,8 +526,7 @@ Components.OverlayPanel {
                         Components.StyledText {
                             visible: Math.max(pageTitle.implicitWidth, pageCategory.implicitWidth)
                                 + implicitWidth + 16 <= pageHeading.width
-                            anchors.right: parent.right
-                            anchors.rightMargin: 24
+                            anchors.right: pageHeading.right
                             anchors.verticalCenter: parent.verticalCenter
                             text: Services.KeyMode.enabled
                                 ? (win.zone === "sidebar" ? "j/k pages · l / Enter to edit · / search · q close"
@@ -536,6 +535,21 @@ Components.OverlayPanel {
                                                           : "↑↓ rows · ←→ adjust · Enter · Tab back")
                             color: Services.Colors.surfaceVariantText
                             font.pixelSize: Services.Ui.textCaption
+                        }
+
+                        Components.TextButton {
+                            id: closeButton
+                            objectName: "settingsCloseButton"
+                            anchors.right: parent.right
+                            anchors.rightMargin: Services.Ui.spaceMd
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "\u2715"
+                            Accessible.name: "Close Settings"
+                            horizontalPadding: Services.Ui.spaceSm
+                            idleColor: "transparent"
+                            idleTextColor: Services.Colors.surfaceVariantText
+                            borderWidth: 0
+                            onClicked: win.close()
                         }
                     }
 
