@@ -84,12 +84,13 @@ For an existing BSPWM setup, add the startup line to your effective `bspwmrc` an
 # In bspwmrc, before starting Revenant
 bspc rule -a '*:*:revenant' state=floating center=on border=off focus=on
 bspc rule -a '*:*:revenant-shot' state=floating layer=above border=off focus=on
+bspc rule -a '*:*:revenant-settings' state=tiled
 
 # In bspwmrc, inside the startup branch for a new WM session
 qs --path "$HOME/.config/quickshell/revenant/shell.qml" &
 ```
 
-The title rules float the launcher and other transient panels. The Settings window uses its own title and tiles normally. Apply new rules before reopening a panel in an existing session.
+The title rules float the launcher and other transient panels and tile Settings. Add the Settings rule after any broader floating rules, then close and reopen Settings to apply it to the new window.
 
 ```text
 # In sxhkdrc

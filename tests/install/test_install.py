@@ -1844,6 +1844,8 @@ esac''')
         commands = self.log.read_text().splitlines()
         self.assertIn('rule -a *:*:revenant state=floating center=on border=off focus=on', commands)
         self.assertIn('rule -a *:*:revenant-shot state=floating layer=above border=off focus=on', commands)
+        self.assertIn('rule -r *:*:revenant-settings', commands)
+        self.assertEqual(commands[-1], 'rule -a *:*:revenant-settings state=tiled')
         self.assertTrue(all(command.startswith('rule ') for command in commands))
 
         self.fake('xrandr', 'echo "HDMI-1 connected primary"')
