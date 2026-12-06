@@ -72,6 +72,7 @@ Rectangle {
 
         // ─── Summary line (click to open) ───
         RowLayout {
+            id: header
             Layout.fillWidth: true
             spacing: 10
 
@@ -127,15 +128,6 @@ Rectangle {
                 color: Services.Colors.surfaceVariantText
                 font.family: Services.Settings.fontFamily
                 font.pixelSize: Services.Ui.textSmall
-            }
-            MouseArea {
-                parent: row
-                x: 0
-                y: 0
-                width: row.width
-                height: 44
-                cursorShape: Qt.PointingHandCursor
-                onClicked: row.toggleExpanded()
             }
         }
 
@@ -278,5 +270,13 @@ Rectangle {
                 elide: Text.ElideRight
             }
         }
+    }
+    MouseArea {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        height: body.y + header.y + header.height
+        cursorShape: Qt.PointingHandCursor
+        onClicked: row.toggleExpanded()
     }
 }

@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Private filesystem and validation operations for install.sh (Linux only)."""
 
-import ctypes
 from contextlib import contextmanager
 import errno
 import fcntl
@@ -12,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shlex
 import shutil
 import signal
@@ -19,6 +19,9 @@ import stat
 import subprocess
 import sys
 import uuid
+
+
+_rename_at = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'shared/integration_io.py'))['rename']
 
 
 MANIFEST = '.installed-from.json'
@@ -558,15 +561,14 @@ def shell_plan(src, target, mode):
 
 
 def rename(fd, old, new, flags):
-    op = getattr(ctypes.CDLL(None, use_errno=True), 'renameat2', None)
-    if op is None:
-        raise Blocked('atomic renameat2 is unavailable; no non-atomic fallback')
-    op.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
-    if op(fd, os.fsencode(old), fd, os.fsencode(new), flags):
-        err = ctypes.get_errno()
-        if err in (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP, errno.EXDEV):
-            raise Blocked('filesystem does not support this atomic publication; no fallback')
-        raise OSError(err, os.strerror(err))
+    try:
+        _rename_at(old, new, fd, flags)
+    except AttributeError as error:
+        raise Blocked('atomic renameat2 is unavailable; no non-atomic fallback') from error
+    except OSError as error:
+        if error.errno in (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP, errno.EXDEV):
+            raise Blocked('filesystem does not support this atomic publication; no fallback') from error
+        raise
 
 
 def write_tree(path, payload):

@@ -35,8 +35,7 @@ ln -sT "$generated/RevenantGtkB" "$themes/RevenantGtkB"
 
 With both links in place and `xsettingsd` providing XSETTINGS on your display,
 Apply updates the inactive theme, changes only `Net/ThemeName` in the daemon’s
-config, and asks that process to reload. Live reload uses `python-xlib` and
-`dump_xsettings` from the `xsettingsd` package. On a fresh i3 session without
+config, and asks that process to reload. Revenant reads the active settings directly through `python-xlib`. On a fresh i3 session without
 an XSETTINGS provider, create `${XDG_CONFIG_HOME:-$HOME/.config}/xsettingsd/xsettingsd.conf`
 with `Net/ThemeName "RevenantGtkA"`. The Revenant i3 starter starts `xsettingsd`
 at the next login when that file exists. If you use a different provider,

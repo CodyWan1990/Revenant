@@ -195,7 +195,7 @@ Settings controls, fonts and spacing: [docs/settings-ui.md](../settings-ui.md).
 
 | Script | Used by | Notes |
 |---|---|---|
-| `theming/apply-theme-externals.sh` | Theme | loads the palette, runs the hooks |
+| `theming/theme-hooks.py apply` | Theme | loads the palette, runs the hooks |
 | `theming/theme-hooks.py`, `theming/hook-lib.sh` | the above, Settings → Shell → Plugins → Personal | the hook runner (`run`, `list`) and helpers for custom hooks |
 | `theming/apply-theme.sh` | other switchers | the hooks for a bare palette; does not run bundled theme plugins |
 | `theming/theme-templates.py` | Theme | publishes palettes for the selected app templates |

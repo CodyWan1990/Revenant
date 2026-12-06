@@ -77,8 +77,7 @@ PopupWindow {
             Components.ProgressBar {
                 visible: Services.Osd.message === ""
                 Layout.fillWidth: true
-                width: 0                          // RowLayout sizes it
-                height: 8
+                Layout.preferredHeight: 8
                 value: Services.Osd.muted ? 0 : Math.min(100, Services.Osd.value)
                 fillColor: osd.accent
                 trackColor: Services.Colors.color8

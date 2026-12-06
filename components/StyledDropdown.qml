@@ -56,9 +56,8 @@ Item {
     function expand() {
         if (!enabled)
             return;
-        highlight = indexOfCurrent();
         expanded = true;
-        keyScope.forceActiveFocus();
+        if (!filterable) keyScope.forceActiveFocus();
     }
 
     /// Row of currentValue, or 0 when it is not in the list. Plain arithmetic
@@ -74,6 +73,7 @@ Item {
     /// driving. Harmless when nothing else wants it.
     function collapse() {
         expanded = false;
+        filterInput.focus = false;
         keyScope.focus = false;
     }
 
@@ -95,7 +95,6 @@ Item {
         const n = shownModel.length;
         if (n === 0) return;
         highlight = (highlight + delta + n) % n;
-        optionsFlick.ensureVisible(highlight);
     }
 
     function chooseHighlighted() {
@@ -108,14 +107,25 @@ Item {
     onExpandedChanged: {
         if (!expanded)
             return;
-        highlight = indexOfCurrent();
         if (filterable) {
             filterInput.text = "";
             filterInput.forceActiveFocus();
         }
+        highlight = indexOfCurrent();
+        Qt.callLater(revealHighlight);
     }
     // Filtering moves the ground under the cursor; put it back on top.
-    onShownModelChanged: if (expanded && highlight >= (shownModel ?? []).length) highlight = 0
+    onShownModelChanged: if (expanded) {
+        if (highlight >= shownModel.length) highlight = 0;
+        Qt.callLater(revealHighlight);
+    }
+    onHighlightChanged: if (expanded) Qt.callLater(revealHighlight)
+
+    function revealHighlight() {
+        if (!expanded || highlight < 0 || highlight >= optionsList.count) return;
+        optionsList.forceLayout();
+        optionsList.positionViewAtIndex(highlight, ListView.Contain);
+    }
 
     Behavior on implicitHeight {
         NumberAnimation { duration: Services.Ui.durOpen; easing.type: Easing.OutCubic }
@@ -252,16 +262,7 @@ Item {
                         font.family: Services.Settings.fontFamily
                         font.pixelSize: Services.Ui.textBody
                         clip: true
-                        // Typing filters; the cursor keys and Enter belong to
-                        // the list, so they go to the one set of handlers.
-                        Keys.onUpPressed: root.step(-1)
-                        Keys.onDownPressed: root.step(1)
-                        Keys.onEscapePressed: root.collapse()
-                        Keys.onReturnPressed: {
-                            if (root.shownModel.length > 0) {
-                                root.chooseHighlighted();
-                            }
-                        }
+                        Keys.forwardTo: [keyScope]
                     }
 
                     StyledText {
@@ -282,105 +283,87 @@ Item {
                     }
                 }
 
-                Flickable {
-                    id: optionsFlick
+                ListView {
+                    id: optionsList
                     width: parent.width
                     height: parent.height - filterRow.height
-                    contentHeight: optionsCol.implicitHeight
                     clip: true
+                    model: root.shownModel
+                    keyNavigationEnabled: false
 
-                    /// Scroll the keyboard cursor into view using the shared row height.
-                    function ensureVisible(index) {
-                        const top = index * root.choiceHeight;
-                        if (top < contentY)
-                            contentY = top;
-                        else if (top + root.choiceHeight > contentY + height)
-                            contentY = top + root.choiceHeight - height;
-                    }
+                    delegate: Rectangle {
+                        id: optionRow
+                        required property string modelData
+                        required property int index
+                        readonly property bool chosen: modelData === root.currentValue
+                        readonly property bool highlighted: index === root.highlight
+                        width: optionsList.width
+                        height: root.choiceHeight
+                        radius: Services.Ui.radiusSm
+                        color: chosen ? Services.Ui.menuSelectionColor
+                            : highlighted || optionHover.containsMouse ? Services.Ui.menuHoverColor : "transparent"
+                        border.color: Services.Colors.accent
+                        border.width: highlighted ? 1 : 0
 
-                    Column {
-                        id: optionsCol
-                        width: parent.width
+                        Rectangle {
+                            visible: root.paletteSwatches && modelData !== "auto"
+                            anchors.left: parent.left
+                            anchors.leftMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 12
+                            height: 12
+                            radius: Services.Ui.radiusSm
+                            color: Services.Colors.byKey(modelData, "transparent")
+                            border.color: Services.Colors.outline
+                        }
 
-                        Repeater {
-                            id: optionsList
-                            model: root.shownModel
+                        RowLayout {
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.leftMargin: root.paletteSwatches ? 32 : 12
+                            anchors.rightMargin: 8
 
-                            delegate: Rectangle {
-                                id: optionRow
-                                required property string modelData
-                                required property int index
-                                readonly property bool chosen: modelData === root.currentValue
-                                readonly property bool highlighted: index === root.highlight
-                                width: parent.width
-                                height: root.choiceHeight
-                                radius: Services.Ui.radiusSm
-                                color: chosen ? Services.Ui.menuSelectionColor
-                                    : highlighted || optionHover.containsMouse ? Services.Ui.menuHoverColor : "transparent"
-                                border.color: Services.Colors.accent
-                                border.width: highlighted ? 1 : 0
+                            StyledText {
+                                text: root.labelOf(optionRow.modelData)
+                                color: optionRow.chosen ? Services.Ui.menuSelectionText : Services.Colors.foreground
+                                font.pixelSize: Services.Ui.textBodyLarge
+                                font.bold: modelData === root.currentValue
+                                Layout.fillWidth: !optionDescription.visible
+                                elide: Text.ElideRight
+                            }
 
-                                Rectangle {
-                                    visible: root.paletteSwatches && modelData !== "auto"
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: 12
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: 12
-                                    height: 12
-                                    radius: Services.Ui.radiusSm
-                                    color: Services.Colors.byKey(modelData, "transparent")
-                                    border.color: Services.Colors.outline
-                                }
+                            StyledText {
+                                id: optionDescription
+                                readonly property string description: root.descriptions[modelData] ?? ""
+                                visible: description !== ""
+                                text: "(" + description + ")"
+                                font.pixelSize: Services.Ui.textCaption
+                                color: optionRow.chosen ? Services.Ui.menuSelectionText : Services.Colors.surfaceVariantText
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                            }
 
-                                RowLayout {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.leftMargin: root.paletteSwatches ? 32 : 12
-                                    anchors.rightMargin: 8
+                            SwatchRow {
+                                visible: colors.length > 0
+                                colors: root.swatches[optionRow.modelData] ?? []
+                            }
 
-                                    StyledText {
-                                        text: root.labelOf(optionRow.modelData)
-                                        color: optionRow.chosen ? Services.Ui.menuSelectionText : Services.Colors.foreground
-                                        font.pixelSize: Services.Ui.textBodyLarge
-                                        font.bold: modelData === root.currentValue
-                                        Layout.fillWidth: !optionDescription.visible
-                                        elide: Text.ElideRight
-                                    }
+                            StyledText {
+                                text: "✓"
+                                opacity: optionRow.chosen ? 1 : 0
+                                color: Services.Ui.menuSelectionText
+                                font.pixelSize: Services.Ui.textBody
+                            }
+                        }
 
-                                    StyledText {
-                                        id: optionDescription
-                                        readonly property string description: root.descriptions[modelData] ?? ""
-                                        visible: description !== ""
-                                        text: "(" + description + ")"
-                                        font.pixelSize: Services.Ui.textCaption
-                                        color: optionRow.chosen ? Services.Ui.menuSelectionText : Services.Colors.surfaceVariantText
-                                        Layout.fillWidth: true
-                                        elide: Text.ElideRight
-                                    }
-
-                                    SwatchRow {
-                                        visible: colors.length > 0
-                                        colors: root.swatches[optionRow.modelData] ?? []
-                                    }
-
-                                    StyledText {
-                                        text: "✓"
-                                        opacity: optionRow.chosen ? 1 : 0
-                                        color: Services.Ui.menuSelectionText
-                                        font.pixelSize: Services.Ui.textBody
-                                    }
-                                }
-
-                                MouseArea {
-                                    id: optionHover
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    onClicked: {
-                                        root.selected(modelData);
-                                        root.collapse();
-                                    }
-                                }
+                        MouseArea {
+                            id: optionHover
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: {
+                                root.selected(modelData);
+                                root.collapse();
                             }
                         }
                     }

@@ -23,7 +23,7 @@ change as saved; a visible change alone does not mean it will survive a restart.
 
 | Settings page | Writes | How |
 |---|---|---|
-| Themes & wallpapers | What your enabled hooks write | `scripts/theming/apply-theme-externals.sh` (see *Theming*) |
+| Themes & wallpapers | What your enabled hooks write | `scripts/theming/theme-hooks.py apply` (see *Theming*) |
 | Shell → Plugins → KDE Theme | Managed `.colors` files under `integrations/kde/color-schemes/` and KDE settings through `plasma-apply-colorscheme` | [KDE setup](../../plugins/README.md#use-kde-theme) |
 | Shell → Plugins → Qt Theme | `integrations/qt/palette.conf` in the Revenant settings directory | [Qt setup](../../plugins/README.md#use-qt-theme) |
 | Shell → Plugins → GTK Theme | GTK3 theme and libadwaita palette under `integrations/gtk/`, plus `Net/ThemeName` in the active `xsettingsd` config when live reload is set up | [GTK setup](../../plugins/gtktheme/README.md) |
@@ -115,7 +115,7 @@ name that matches a shipped theme gets a suffix, so shipped files are never
 overwritten). The active slug is in the state dir's `current`;
 `services/Colors.qml` watches it and recolours the shell live.
 
-On every apply, `scripts/theming/apply-theme-externals.sh <slug>` loads the
+On every apply, `scripts/theming/theme-hooks.py apply <slug>` loads the
 palette and runs enabled executables in `~/.config/revenant/hooks/theme.d/`
 through `scripts/theming/theme-hooks.py`. Hooks receive
 `NAME BG FG COMMENT SELECTION RED GREEN YELLOW BLUE MAUVE CYAN` (hex, no

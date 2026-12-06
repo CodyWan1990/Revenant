@@ -32,7 +32,7 @@ work="$(mktemp -d)"
 run="$(mktemp -d /tmp/rv.XXXX)"
 trap 'rm -rf "$work" "$run"' EXIT
 mkdir -p "$work/cfg" "$work/home"
-cp -a "$root"/{assets,components,lib,panels,plugins,scripts,services,widgets} "$work/cfg/"
+cp -a "$root"/{assets,components,lib,panels,plugins,scripts,services,themes,widgets} "$work/cfg/"
 
 # Every option at its fallback, as Settings → Bar → Widgets would add it.
 instance="$(jq -c '.widgets[0] | {id: "check", type, style: "underline", color: "auto", iconSet: "auto", surface: "inherit"}
@@ -69,18 +69,18 @@ ShellRoot {
         interval: $settle_s * 1000; running: true
         onTriggered: {
             if (loader.status !== Loader.Ready) {
-                console.log("RESULT: did not load (status " + loader.status + ")");
+                console.warn("RESULT: did not load (status " + loader.status + ")");
                 return;
             }
             const icons = [["widget.json icon", $spec_icon], ["Widget.qml icon", loader.item.icon || ""]];
             for (const [where, key] of icons)
                 if (key && !(key in Services.Icons.map))
-                    console.log("BADICON: " + where + " \"" + key + "\" is not an Icons key; use one of: "
+                    console.warn("BADICON: " + where + " \"" + key + "\" is not an Icons key; use one of: "
                         + Object.keys(Services.Icons.map).join(" "));
             // What it shows after its first poll: a fallback ("0", "--") here means its data didn't arrive.
             const shown = typeof loader.item.text === "string"
                 ? ", shows \"" + loader.item.text.replace(/<[^>]*>/g, "") + "\"" : "";
-            console.log("RESULT: loaded, width " + loader.item.implicitWidth + shown);
+            console.warn("RESULT: loaded, width " + loader.item.implicitWidth + shown);
         }
     }
 }

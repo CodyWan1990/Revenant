@@ -32,24 +32,15 @@ SettingsUi.SettingsPage {
     /// Adding: "" (closed) | "app" | "custom"
     property string formMode: ""
 
-    readonly property bool busy: worker.running || queued !== null
+    readonly property bool busy: worker.busy
     function shown(e) { return e.runsHere && !e.essential && !e.plumbing; }
     readonly property var startupApps: entries.filter(e => e.source === "xdg" && shown(e))
         .sort((a, b) => a.name.localeCompare(b.name))
     readonly property var services: entries.filter(e => e.source === "systemd" && shown(e))
         .sort((a, b) => a.name.localeCompare(b.name))
 
-    /// A click during the background refresh waits and runs right after it.
-    property var queued: null
     function run(operation, args = []) {
-        if (worker.run(operation, args)) message = "";
-        else queued = { operation: operation, args: args };
-    }
-    function runQueued() {
-        if (!queued) return;
-        const next = queued;
-        queued = null;
-        run(next.operation, next.args);
+        if (worker.defer(operation, args)) message = "";
     }
 
     Component.onCompleted: run("list")
@@ -63,7 +54,7 @@ SettingsUi.SettingsPage {
         script: "system/autostart.py"
         environment: ({ REVENANT_WM_BACKEND: Services.Wm.backend })
         fallbackError: "Could not read or change the autostart entries."
-        onFailed: message => { root.message = message; root.messageIsError = true; root.runQueued(); }
+        onFailed: message => { root.message = message; root.messageIsError = true; }
         onSucceeded: (result, operation) => {
             root.entries = result.entries;
             root.dexInstalled = result.dex ?? true;
@@ -77,7 +68,6 @@ SettingsUi.SettingsPage {
                 })[operation] ?? "";
                 root.messageIsError = false;
             }
-            Qt.callLater(root.runQueued);
         }
     }
 

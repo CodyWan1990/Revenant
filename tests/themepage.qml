@@ -10,7 +10,7 @@ import "panels/settings/pages" as Pages
 /// and the Colours grid is one 2-D stop: arrows move inside it, Enter
 /// applies, moving never does, Undo goes one theme back, the filter counts
 /// and type-to-search work. The sandbox has no theme files (so applying a
-/// theme runs no hook: apply-theme-externals.sh finds no palette) and no
+/// theme runs no hook: theme-hooks.py finds no palette) and no
 /// presets; the themes below are fakes put into Services.Theme.themes.
 /// Run with scripts/dev/run-qs-tests.sh.
 ShellRoot {

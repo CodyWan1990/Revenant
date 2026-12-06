@@ -216,7 +216,7 @@ Components.OverlayPanel {
                 Components.TextButton {
                     text: "Clear history"
                     visible: picker.section !== "emoji" && picker.current.length > 0
-                    enabled: !textWipeProc.running
+                    enabled: picker.section !== "text" || !textDeleteProc.busy
                     onClicked: picker.clearSection()
                 }
             }

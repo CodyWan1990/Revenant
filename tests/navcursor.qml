@@ -193,9 +193,25 @@ ShellRoot {
         specPage.adjust(1);
         check(intRow.held === 15, "Right adds one step (got " + intRow.held + ")");
 
-        console.warn(failures === 0
-            ? "\nRESULT: all row-cursor tests passed"
-            : "\nRESULT: " + failures + " test(s) FAILED");
-        Qt.quit();
+        drop.model = Array.from({ length: 40 }, (_, index) => "Choice " + index);
+        drop.held = "Choice 39";
+        drop.expand();
+        Qt.callLater(() => {
+            function listIn(item) {
+                if (item.positionViewAtIndex) return item;
+                for (const child of item.children) {
+                    const view = listIn(child);
+                    if (view) return view;
+                }
+                return null;
+            }
+            const view = listIn(drop);
+            check(view && drop.highlight === 39 && view.contentY > 0,
+                "opening a long dropdown scrolls to its selection");
+            console.warn(failures === 0
+                ? "\nRESULT: all row-cursor tests passed"
+                : "\nRESULT: " + failures + " test(s) FAILED");
+            Qt.quit();
+        });
     }
 }

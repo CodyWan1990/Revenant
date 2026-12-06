@@ -144,8 +144,8 @@ QtObject {
     }
 
 
-    function reapplyTemplates() {
-        internal.queueTemplates(internal.capturePalette(root.pathFor(root.activeSlug)));
+    function reapplyTemplates(ids = Services.Settings.themeTemplates) {
+        internal.queueTemplates(internal.capturePalette(root.pathFor(root.activeSlug)), ids);
     }
 
     function setupTemplate(id, enabled = true) {
@@ -255,7 +255,7 @@ QtObject {
             try {
                 let j = JSON.parse(txt || "{}");
                 dark = darkOf(j);
-                name = (j.meta && j.meta.name) || slug;
+                if (typeof j.meta?.name === "string" && j.meta.name.trim()) name = j.meta.name;
                 let pal = j.palette || {};
                 let order = ["bg", "red", "green", "yellow", "blue", "mauve", "cyan", "fg"];
                 for (let k of order) {
@@ -312,12 +312,13 @@ QtObject {
             // The user theme hooks; see theme-hooks.py.
             // Read the switches at dispatch, never from an older queued request.
             externalsProc.run(["env", "REVENANT_HOOKS_DISABLED=" + JSON.stringify(disabled),
-                "bash", Services.Paths.script("theming/apply-theme-externals.sh"), slug]);
+                "python3", "-B", Services.Paths.script("theming/theme-hooks.py"), "apply", slug]);
         }
 
-        function queueTemplates(palette) {
-            if (!Services.Settings.ready || !Services.Settings.themeTemplates.length) return;
-            pendingTemplates = { palette, ids: Services.Settings.themeTemplates.slice() };
+        function queueTemplates(palette, ids = Services.Settings.themeTemplates) {
+            if (!Services.Settings.ready || !ids.length) return;
+            const queued = pendingTemplates?.ids ?? [];
+            pendingTemplates = { palette, ids: [...new Set(queued.concat(ids))] };
             pumpTemplates();
         }
 
@@ -339,7 +340,7 @@ QtObject {
             onRunningChanged: if (!running) Qt.callLater(internal.pumpTemplates)
             onSucceeded: (result, operation) => {
                 if (operation === "apply") {
-                    internal.templateResults = result.templates;
+                    internal.templateResults = Object.assign({}, internal.templateResults, result.templates);
                     return;
                 }
                 const id = internal.setupId;

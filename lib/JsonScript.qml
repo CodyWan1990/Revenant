@@ -29,7 +29,26 @@ QtObject {
     /// that stays false for a moment after a start is requested, and a
     /// second run() in that gap would replace the first one's command.
     readonly property bool running: _requested || proc.running
+    readonly property bool busy: running || _pending !== null
+    property var _pending: null
     property bool _requested: false
+
+    onRunningChanged: if (!running && _pending) Qt.callLater(_runPending)
+
+    /// Accept one user action while a refresh is in flight.
+    function defer(operation, args = []) {
+        if (_pending) return false;
+        if (!running) return run(operation, args);
+        _pending = { operation, args };
+        return true;
+    }
+
+    function _runPending() {
+        if (running || !_pending) return;
+        const next = _pending;
+        _pending = null;
+        run(next.operation, next.args);
+    }
     /// What the current (or last) run was asked to do; the first argument.
     readonly property string operation: _operation
     property string _operation: ""
@@ -43,7 +62,7 @@ QtObject {
     /// run("list") → python3 -B scripts/<script> list
     /// run("save", [a, b]) appends a and b. Pass "" to send no operation.
     function run(operation, args = []) {
-        if (running) return false;
+        if (busy) return false;
         _requested = true;
         startWatch.restart();
         _operation = operation;

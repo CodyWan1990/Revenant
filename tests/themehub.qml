@@ -68,7 +68,7 @@ from pathlib import Path
 pictures, themes = map(Path, sys.argv[1:])
 pictures.mkdir(parents=True, exist_ok=True)
 themes.mkdir(parents=True, exist_ok=True)
-for slug, name, dark in [("test-dark", "Test Dark", True), ("test-light", "Test Light", False)]:
+for slug, name, dark in [("test-dark", 123, True), ("test-light", "Test Light", False)]:
     palette = dict(zip(["bg", "red", "green", "yellow", "blue", "mauve", "cyan", "fg"],
                        ["161820" if dark else "eeeeee", "b95060", "6f9957", "b89942", "5577aa", "99668f", "66999f", "996e62"]))
     (themes / (slug + ".json")).write_text(json.dumps({"meta": {"name": name, "dark": dark}, "palette": palette}))
@@ -103,6 +103,7 @@ for name in ["first", "second"]:
             switch (root.step++) {
             case 1: {
                 root.check(root.popup.isOpen && widget.activeSection === "colours", "opens to Colours when there are no looks");
+                root.check(Services.Theme.names["test-dark"] === "test-dark", "a non-string theme name falls back to its slug");
                 root.check(grid.count === 2 && !grid.inlineHeader, "shows the themes below the pinned controls");
                 const filter = root.find(root.frame, i => i.currentValue === "all" && i.valueAt !== undefined);
                 filter.selected("light");

@@ -477,6 +477,7 @@ esac''')
     def test_fedora_seeds_qt_palette_and_reviewed_login_profile(self):
         env = self.package_env('fedora')
         for rel in ('scripts/theming/theme-templates.py', 'scripts/theming/theme-hooks.py',
+                    'scripts/theming/xsettings.py',
                     'scripts/bspwm/bspwm_config.py', 'themes/dracula.json'):
             (self.src / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / rel, self.src / rel)

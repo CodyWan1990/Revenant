@@ -69,6 +69,31 @@ class ThemeHooksTest(unittest.TestCase):
                     self.assertEqual(log.read_text().splitlines(), expected + ['45-observer.sh:aaddef'])
                     self.assertEqual(settings.read_bytes(), initial)
 
+    def test_apply_uses_personal_palette_without_jq(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch) / HOOKS.ROOT.name
+            themes = root / "themes"
+            themes.mkdir(parents=True)
+            directory = root / "hooks/theme.d"
+            directory.mkdir(parents=True)
+            hook = directory / "observe"
+            hook.write_text('#!/bin/sh\nprintf "%s|%s|%s|%s|%s|%s" "$1" "$2" "$3" "$THEME_SLUG" "$THEME_ORANGE" "$THEME_TEAL"\n')
+            hook.chmod(0o755)
+            palette = themes / "dracula.json"
+            palette.write_text(json.dumps({"meta": {"name": "Local theme"}, "palette": {
+                "bg": "123456", "fg": "abcdef", "orange": "fedcba",
+            }}))
+            env = {**os.environ, "XDG_CONFIG_HOME": scratch, "PATH": scratch}
+            command = [sys.executable, "-B", str(SCRIPT), "apply", "dracula"]
+            result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, "Local theme|123456|abcdef|dracula|fedcba|abcdef")
+            palette.write_text(json.dumps({"palette": {"orange": 0}}))
+            result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("orange is not a hex colour", result.stderr)
+            self.assertEqual(result.stdout, "")
+
     def test_timeout_stops_group_but_not_detached_worker_or_next_hook(self):
         with tempfile.TemporaryDirectory() as scratch:
             home = Path(scratch)

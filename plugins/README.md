@@ -3,9 +3,9 @@
 ## App theme templates
 
 Open **Settings → Shell → Plugins** and turn on the templates you want. They
-run when you apply a theme. Choose **Apply current theme to templates** to
-generate the files for the theme already in use. Startup and previews leave
-the generated files alone.
+apply the current theme when enabled and update on future theme changes.
+Use **Apply current theme to templates** to retry enabled templates. Startup
+and previews leave the generated files alone.
 
 On the Qt and GTK rows, **Set up and enable** connects the current palette
 and turns on the template in one step. The row reports what is ready, any

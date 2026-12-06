@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """List installed icon and cursor themes and apply the X11 desktop selection."""
 
+from contextlib import ExitStack
 import fcntl
 import json
 import os
@@ -11,10 +12,12 @@ import subprocess
 import sys
 import tempfile
 
+from xsettings import NoXSettingsProvider, reload_xsettings, xsettings_config_path, xsettingsd_provider
+
 HOME = Path.home()
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
 DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
-XSETTINGS = CONFIG / "xsettingsd/xsettingsd.conf"
+XSETTINGS = xsettings_config_path(HOME, CONFIG)
 CURSOR_DEFAULT = HOME / ".icons/default/index.theme"
 GTK_FILES = [CONFIG / f"gtk-{version}.0/settings.ini" for version in (3, 4)]
 QT_FILES = [CONFIG / f"{tool}/{tool}.conf" for tool in ("qt5ct", "qt6ct")]
@@ -110,30 +113,34 @@ def toolkit_setting(gtk_key, gkey):
     return ""
 
 
-def current(kind):
+def current(kind, path=XSETTINGS):
     xkey, gtk_key, gkey = KEYS[kind]
-    match = re.search(rf'^\s*{re.escape(xkey)}\s+"([^"]+)"', read(XSETTINGS), re.MULTILINE)
+    match = re.search(rf'^\s*{re.escape(xkey)}\s+"([^"]+)"', read(path), re.MULTILINE) if path else None
     return match[1] if match else toolkit_setting(gtk_key, gkey)
 
 
-def apply(kind, name):
-    xkey, gtk_key, _ = KEYS[kind]
-    if not XSETTINGS.exists():
+def update_xsettings(path, key, name):
+    if not path.exists():
         settings = {
             "Net/ThemeName": ("gtk-theme-name", "gtk-theme"),
             "Gtk/FontName": ("gtk-font-name", "font-name"),
             **{key: (gtk, gnome) for key, gtk, gnome in KEYS.values()},
         }
-        for key, (gtk, gnome) in settings.items():
-            if key == xkey:
+        for setting, (gtk, gnome) in settings.items():
+            if setting == key:
                 continue
             value = toolkit_setting(gtk, gnome)
             if value and not any(char in value for char in '"\\\n\r'):
-                update(XSETTINGS, rf"^{re.escape(key)}\s+", f'{key} "{value}"')
+                update(path, rf"^{re.escape(setting)}\s+", f'{setting} "{value}"')
         size = toolkit_setting("gtk-cursor-theme-size", "cursor-size")
         if re.fullmatch(r"[0-9]+", size):
-            update(XSETTINGS, r"^Gtk/CursorThemeSize\s+", f"Gtk/CursorThemeSize {size}")
+            update(path, r"^Gtk/CursorThemeSize\s+", f"Gtk/CursorThemeSize {size}")
 
+    update(path, rf"^\s*{re.escape(key)}\s+", f'{key} "{name}"')
+
+
+def apply(kind, name):
+    key, gtk_key, _ = KEYS[kind]
     for path in GTK_FILES:
         update(path, rf"^\s*{gtk_key}\s*=", f"{gtk_key}={name}", "[Settings]")
     if kind == "icons":
@@ -142,35 +149,66 @@ def apply(kind, name):
     elif kind == "cursors":
         update(CURSOR_DEFAULT, r"^\s*Inherits\s*=", f"Inherits={name}", "[Icon Theme]")
 
-    update(XSETTINGS, rf"^\s*{re.escape(xkey)}\s+", f'{xkey} "{name}"')
     warnings = []
-    if os.environ.get("DISPLAY"):
-        if not shutil.which("xsettingsd"):
-            warnings.append("Install xsettingsd to apply changes to running GTK apps.")
-        elif run("pgrep", "-u", str(os.getuid()), "-x", "xsettingsd").returncode == 0:
-            if run("pkill", "-HUP", "-u", str(os.getuid()), "-x", "xsettingsd").returncode:
-                warnings.append("Could not reload xsettingsd.")
-        else:
-            with open(os.devnull, "wb") as discard:
-                subprocess.Popen(["xsettingsd", "-c", str(XSETTINGS)], stdin=subprocess.DEVNULL,
-                                 stdout=discard, stderr=discard, start_new_session=True)
-        if kind == "cursors":
-            if not shutil.which("xrdb") or run("xrdb", "-merge", input=f"Xcursor.theme: {name}\n").returncode:
-                warnings.append("Could not update the cursor theme in the current X session.")
-    return warnings
+    path = XSETTINGS
+    if not os.environ.get("DISPLAY"):
+        update_xsettings(path, key, name)
+        return warnings, path
+
+    try:
+        with ExitStack() as stack:
+            try:
+                config, pidfd, live_setting = xsettingsd_provider(stack)
+            except NoXSettingsProvider as missing:
+                update_xsettings(path, key, name)
+                if shutil.which("xsettingsd"):
+                    subprocess.Popen(["xsettingsd", "-s", str(missing.screen), "-c", str(path)],
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL, start_new_session=True)
+                else:
+                    warnings.append("Install xsettingsd to apply changes to running GTK apps.")
+            else:
+                active = config.resolve(strict=True)
+                if not (active.is_relative_to(HOME.resolve()) or active.is_relative_to(CONFIG.resolve())):
+                    raise ValueError("Use a separate user-owned xsettingsd config.")
+                if active.stat().st_uid != os.getuid():
+                    raise ValueError("Use a user-owned xsettingsd config.")
+                setting = key.encode()
+                live_setting(setting)  # Check the owner before editing its config.
+                path = active
+                update_xsettings(path, key, name)
+                reload_xsettings(pidfd, lambda: live_setting(setting), name.encode())
+    except (OSError, ValueError) as error:
+        warnings.append(str(error))
+        path = None
+
+    if kind == "cursors" and (not shutil.which("xrdb") or
+            run("xrdb", "-merge", input=f"Xcursor.theme: {name}\n").returncode):
+        warnings.append("Could not update the cursor theme in the current X session.")
+    return warnings, path
 
 
 def main(args):
     themes = installed_themes()
     warnings = []
+    path = XSETTINGS
     if args != ["list"]:
         if len(args) != 3 or args[0] != "set" or args[2] not in themes.get(args[1], []):
             raise ValueError("Choose an installed icon or cursor theme.")
-        XSETTINGS.parent.mkdir(parents=True, exist_ok=True)
-        with (XSETTINGS.parent / ".revenant-appearance.lock").open("a") as lock:
+        lock_dir = CONFIG / "xsettingsd"
+        lock_dir.mkdir(parents=True, exist_ok=True)
+        with (lock_dir / ".revenant-appearance.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            warnings = apply(args[1], args[2])
-    return {"themes": themes, "current": {kind: current(kind) for kind in KEYS}, "warnings": warnings}
+            warnings, path = apply(args[1], args[2])
+    elif os.environ.get("DISPLAY"):
+        with ExitStack() as stack:
+            try:
+                path, _, _ = xsettingsd_provider(stack)
+            except NoXSettingsProvider:
+                pass
+            except (OSError, ValueError):
+                path = None
+    return {"themes": themes, "current": {kind: current(kind, path) for kind in KEYS}, "warnings": warnings}
 
 
 if __name__ == "__main__":

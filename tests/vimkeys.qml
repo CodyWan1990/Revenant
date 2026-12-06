@@ -489,6 +489,7 @@ ShellRoot {
             power.open();
         },
         function () {
+            if (!power.contentItem.Window.window) return root.step--;
             target(power);
             key(Qt.Key_L);
             check(power.selectedButton === 1, "l: the next button");
@@ -602,12 +603,15 @@ ShellRoot {
     Timer {
         id: poll
         interval: 250
-        repeat: true
         running: true
         property int ticks: 0
         onTriggered: {
             if (++ticks > 120) { console.warn("RESULT: vimkeys tests FAILED — timed out at step " + root.step); stop(); return; }
-            try { root.steps[root.step++](); }
+            try {
+                // QtTest key delivery processes events. Schedule the next step only after this one returns.
+                root.steps[root.step++]();
+                if (root.step < root.steps.length) restart();
+            }
             catch (error) { console.warn("RESULT: vimkeys tests FAILED with " + error + " at step " + (root.step - 1)); stop(); }
         }
     }

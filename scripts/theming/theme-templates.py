@@ -2,7 +2,6 @@
 """Publish opted-in app themes to fixed, Revenant-managed paths."""
 from contextlib import ExitStack, contextmanager
 import fcntl
-import getopt
 import hashlib
 import json
 import os
@@ -10,8 +9,6 @@ from pathlib import Path
 import re
 import runpy
 import shutil
-import signal
-import socket
 import stat
 import subprocess
 import sys
@@ -19,9 +16,11 @@ import time
 import uuid
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / 'shared'))
 sys.path.insert(0, str(HERE.parent / 'bspwm'))
 import bspwm_config
+from xsettings import NoXSettingsProvider, reload_xsettings, xsettings_config_path, xsettingsd_provider
 from integration_io import DIR, HEX, file_stamp, identity, mount, opened, owned_dir, owned_file, rename
 
 hooks = runpy.run_path(str(HERE / 'theme-hooks.py'))
@@ -264,75 +263,6 @@ def replace_file(destination, folder, prior, data, *, selinux_label=None, mask=0
                 pass
 
 
-class NoXSettingsProvider(ValueError):
-    def __init__(self, screen):
-        super().__init__('No active XSETTINGS provider.')
-        self.screen = screen
-
-
-def xsettingsd_provider(stack):
-    try:
-        from Xlib import display, error
-        from Xlib.ext import res
-    except ImportError as exc:
-        raise ValueError('GTK3 live reload needs python-xlib.') from exc
-    try:
-        conn = display.Display()
-        stack.callback(conn.close)
-        if conn.display.socket.family != socket.AF_UNIX:
-            raise ValueError('GTK3 live reload needs a local X11 display.')
-        screen = conn.get_default_screen()
-        atom = conn.intern_atom(f'_XSETTINGS_S{screen}', only_if_exists=True)
-        owner = conn.get_selection_owner(atom) if atom else None
-        if not owner:
-            raise NoXSettingsProvider(screen)
-        ids = conn.res_query_client_ids([{'client': owner.id, 'mask': res.LocalClientPIDMask}]).ids
-        if len(ids) != 1 or len(ids[0].value) != 1 or ids[0].value[0] < 2:
-            raise ValueError('Cannot identify the active XSETTINGS process.')
-        pid = ids[0].value[0]
-        pidfd = os.pidfd_open(pid)
-        stack.callback(os.close, pidfd)
-        proc = Path(f'/proc/{pid}')
-        executable = shutil.which('xsettingsd')
-        if (not executable or proc.stat().st_uid != os.getuid()
-                or not (proc / 'exe').samefile(executable)):
-            raise ValueError('The active XSETTINGS provider is not your xsettingsd process.')
-        env = dict(item.split('=', 1) for item in os.fsdecode((proc / 'environ').read_bytes()).split('\0')
-                   if '=' in item)
-        display_number = re.compile(r'^(?:unix/)?:(\d+)(?:\.\d+)?$')
-        current_display = display_number.fullmatch(os.environ.get('DISPLAY', ''))
-        provider_display = display_number.fullmatch(env.get('DISPLAY', ''))
-        if not current_display or not provider_display or current_display[1] != provider_display[1]:
-            raise ValueError('The xsettingsd process belongs to a different display.')
-        args = os.fsdecode((proc / 'cmdline').read_bytes()).rstrip('\0').split('\0')[1:]
-        options, rest = getopt.gnu_getopt(args, 'c:s:', ['config=', 'screen='])
-        configs = [Path(value) for key, value in options if key in ('-c', '--config')]
-        if rest or len(configs) > 1:
-            raise ValueError('Cannot determine the active xsettingsd config.')
-        if configs:
-            config = (proc / 'cwd').resolve() / configs[0]
-        else:
-            home = Path(env.get('HOME') or Path.home())
-            config_home = Path(env.get('XDG_CONFIG_HOME') or home / '.config')
-            legacy = home / '.xsettingsd'
-            config = legacy if os.access(legacy, os.R_OK) else config_home / 'xsettingsd/xsettingsd.conf'
-    except (error.XError, error.DisplayError, error.ConnectionClosedError, getopt.GetoptError) as exc:
-        raise ValueError(f'Could not check the active XSETTINGS provider: {exc}') from exc
-
-    def live_theme():
-        try:
-            if conn.get_selection_owner(atom) != owner:
-                raise ValueError('The active XSETTINGS provider changed.')
-        except (error.XError, error.DisplayError, error.ConnectionClosedError) as exc:
-            raise ValueError(f'Could not check the active XSETTINGS provider: {exc}') from exc
-        result = subprocess.check_output(['dump_xsettings', '-s', str(screen)], timeout=1,
-                                         stderr=subprocess.DEVNULL)
-        match = THEME_NAME.search(result)
-        return match[1] if match else None
-
-    return config, pidfd, live_theme
-
-
 def gtk3_live(root, render_slot, put, provider):
     with ExitStack() as stack:
         config, pidfd, live_theme = provider
@@ -360,20 +290,8 @@ def gtk3_live(root, render_slot, put, provider):
         start, end = matches[0].span(1)
         contents = prior[1][:start] + slot.encode() + prior[1][end:]
         replace_file(path, folder, prior, contents, selinux_label=label)
-        reload_xsettings(pidfd, live_theme, slot)
+        reload_xsettings(pidfd, live_theme, slot.encode())
         return 'GTK3 theme switched live. Reopen libadwaita apps to refresh their palette.'
-
-
-def reload_xsettings(pidfd, live_theme, slot):
-    try:
-        signal.pidfd_send_signal(pidfd, signal.SIGHUP)
-        for _ in range(10):
-            if live_theme() == slot.encode():
-                return
-            time.sleep(0.05)
-    except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        raise ValueError(f'Theme selection saved, but xsettingsd reload could not be confirmed: {exc}') from exc
-    raise ValueError('Theme selection saved, but xsettingsd did not report the new theme.')
 
 
 def gtk_data_home():
@@ -629,7 +547,7 @@ def xsettings_config(config_path, current, slot, *, running=False):
 def setup_xsettings(config, *, write):
     if not os.environ.get('DISPLAY'):
         raise ValueError('GTK3 live switching needs an X11 session.')
-    if not all(shutil.which(tool) for tool in ('xsettingsd', 'dump_xsettings')):
+    if not shutil.which('xsettingsd'):
         raise ValueError('Install xsettingsd for GTK3 live switching.')
     with ExitStack() as stack:
         try:
@@ -647,11 +565,10 @@ def setup_xsettings(config, *, write):
                 if not (path.is_relative_to(Path.home().resolve()) or path.is_relative_to(config.resolve())):
                     raise ValueError('Use a separate user-owned xsettingsd config.')
                 xsettings_config(path, current, GTK_SLOTS[0], running=True)
-                reload_xsettings(pidfd, live_theme, GTK_SLOTS[0])
+                reload_xsettings(pidfd, live_theme, GTK_SLOTS[0].encode())
             return
 
-    legacy = Path.home() / '.xsettingsd'
-    path = legacy if os.access(legacy, os.R_OK) else config / 'xsettingsd/xsettingsd.conf'
+    path = xsettings_config_path(Path.home(), config)
     xsettings_config(path, None, GTK_SLOTS[0])
     with ExitStack() as stack:
         try:
@@ -676,18 +593,20 @@ def setup_xsettings(config, *, write):
 
 def setup_gtk(logical, *, write):
     gtk = logical / 'integrations/gtk'
-    gtk4 = edit_app_config(logical.parent, Path('gtk-4.0/gtk.css'),
-                           lambda original: gtk4_settings(original, gtk / 'gtk4.css'), write=write)
+    connected = edit_app_config(logical.parent, Path('gtk-4.0/gtk.css'),
+                                lambda original: gtk4_settings(original, gtk / 'gtk4.css'), write=write)
+    gtk4 = bool(write or connected)
+    gtk4_message = 'Libadwaita connected. Reopen apps to load the palette.' if gtk4 else 'Libadwaita needs setup.'
     try:
         if gtk_base() is None:
             raise ValueError(GTK_BASE_HINT)
         for slot in GTK_SLOTS:
             if not theme_link(gtk_data_home(), Path('themes') / slot, gtk / slot, write=write):
-                return {'ready': False, 'message': 'GTK4 connected. Set up GTK3 for live switching.' if gtk4 else ''}
+                raise ValueError('Set up the GTK3 theme links for live switching.')
         setup_xsettings(logical.parent, write=write)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        return {'ready': False, 'message': f'GTK4 connected. {error}' if write or gtk4 else ''}
-    return {'ready': bool(write or gtk4), 'message': 'Ready. Reopen libadwaita apps to load the palette.' if write or gtk4 else ''}
+        return {'ready': False, 'message': f'{gtk4_message} GTK3: {error}'}
+    return {'ready': gtk4, 'message': f'{gtk4_message} GTK3 live switching is ready.'}
 
 
 def kde_scheme(root, logical, palette, put):

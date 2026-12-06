@@ -82,10 +82,13 @@ ShellRoot {
                 root.step++;
                 break;
             case 1:
-                if (disk.bar?.height !== 34 || !disk.theme?.templates?.includes("kitty")) return;
+                if (theme.templatesRunning || disk.bar?.height !== 34 || !disk.theme?.templates?.includes("kitty")) return;
                 root.check(disk.theme?.templates?.join() === "qt,gtk,i3,kitty" && disk.plugins?.i3Settings?.enabled === false,
                            "the linked Settings file saves template opt-outs, i3 editor preference and bar height");
-                root.check(!root.read(base + "qt/palette.conf"), "other toggles and preview do not publish");
+                root.check(!root.read(base + "qt/palette.conf")
+                           && root.read(base + "gtk/gtk4.css").includes("#282a36")
+                           && root.read(base + "i3/colors.config").includes("client.background #282a36"),
+                           "enabling two templates queues both using Dracula without republishing Qt or using the preview");
                 root.check(root.read(kittyConfig) === customKitty + "include " + base + "kitty/revenant.conf\n"
                            && root.read(base + "kitty/revenant.conf").includes("background #282a36"),
                            "enabling Kitty appends its include and publishes the default Dracula palette");

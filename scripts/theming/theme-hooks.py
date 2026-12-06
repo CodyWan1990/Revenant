@@ -22,6 +22,7 @@ A header in the first lines names it on the Settings page:
     # Recolours Herdr's panels and terminals.
 
 Usage:
+    theme-hooks.py apply SLUG                -> load the current palette and run hooks
     theme-hooks.py list                      -> {"hooks": [...]} (JsonScript contract)
     theme-hooks.py run [--slug S] NAME BG FG COMMENT SELECTION RED GREEN YELLOW BLUE MAUVE CYAN
 """
@@ -192,7 +193,42 @@ def cmd_list():
     return 0
 
 
-def cmd_run(argv):
+def cmd_apply(slug):
+    if not slug or Path(slug).name != slug or slug in (".", ".."):
+        print("theme-hooks: expected a theme slug", file=sys.stderr)
+        return 2
+    for directory in (CONFIG / "themes", ROOT / "themes"):
+        try:
+            raw = (directory / (slug + ".json")).read_text(encoding="utf-8")
+        except FileNotFoundError:
+            continue
+        except (OSError, UnicodeError) as error:
+            print(f"theme-hooks: {slug}: {error}", file=sys.stderr)
+            return 1
+        break
+    else:
+        print(f"theme-hooks: no theme {slug}", file=sys.stderr)
+        return 0
+
+    try:
+        theme = json.loads(raw)
+        palette = theme["palette"]
+        def value_or(value, fallback):
+            return fallback if value is None or value is False or value == "" else value
+
+        fallback = value_or(palette.get("fg"), "ffffff")
+        colours = {key: value_or(palette.get(key), fallback) for key in ARG_KEYS + EXTRA_KEYS}
+        for key, value in colours.items():
+            if not isinstance(value, str) or not HEX.fullmatch(value):
+                raise ValueError(f"{key} is not a hex colour")
+        name = (theme.get("meta") or {}).get("name")
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        print(f"theme-hooks: {slug}: {error}", file=sys.stderr)
+        return 1
+    return cmd_run(["--slug", slug, str(name or slug), *(colours[key] for key in ARG_KEYS)], colours)
+
+
+def cmd_run(argv, palette=None):
     slug = ""
     if len(argv) >= 2 and argv[0] == "--slug":
         slug, argv = argv[1], argv[2:]
@@ -202,15 +238,16 @@ def cmd_run(argv):
         return 2
     name, colours = argv[0], [c.lstrip("#") for c in argv[1:]]
     for key, value in zip(ARG_KEYS, colours):
-        if not HEX.match(value):
+        if not HEX.fullmatch(value):
             print(f"theme-hooks: {key} {value!r} is not a hex colour; aborting", file=sys.stderr)
             return 1
 
     env = dict(os.environ)
-    palette = dict(zip(ARG_KEYS, colours))
-    for key in EXTRA_KEYS:  # apply-theme-externals.sh exports these; other callers fall back to fg
-        value = env.get("THEME_" + key.upper(), "").lstrip("#")
-        palette[key] = value if HEX.match(value) else palette["fg"]
+    if palette is None:
+        palette = dict(zip(ARG_KEYS, colours))
+        for key in EXTRA_KEYS:
+            value = env.get("THEME_" + key.upper(), "").lstrip("#")
+            palette[key] = value if HEX.fullmatch(value) else palette["fg"]
     env.update({"THEME_" + k.upper(): v for k, v in palette.items()})
     env.update({"THEME_NAME": name, "THEME_SLUG": slug or env.get("THEME_SLUG", ""),
                 "REVENANT_CONFIG": str(CONFIG)})
@@ -255,6 +292,8 @@ def cmd_run(argv):
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "apply":
+        return cmd_apply(sys.argv[2])
     if len(sys.argv) >= 2 and sys.argv[1] == "list":
         return cmd_list()
     if len(sys.argv) >= 2 and sys.argv[1] == "run":

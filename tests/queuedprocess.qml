@@ -65,12 +65,12 @@ ShellRoot {
         snapshots = [];
         loadingAfterFirst = false;
         scanFixture.run(["sh", "-ec",
-            'mkdir -p "$1" "$3"; ln -sf "$(command -v env)" "$3/env"; ' +
-            'printf \'#!/bin/sh\\nprintf "%%s" "$2" > "$HOME/theme-test-hook"\\n\' > "$3/bash"; chmod +x "$3/bash"; ' +
+            'mkdir -p "$1" "$3"; ' +
+            'printf \'#!/bin/sh\\nprintf "%%s" "$THEME_SLUG" > "$HOME/theme-test-hook"\\n\' > "$3/observe"; chmod +x "$3/observe"; ' +
             'fifo="$1/$2.json"; mkfifo "$fifo"; echo prepared; ' +
             'exec 3>"$fifo"; rm "$fifo"; printf \'{}\\n\' > "$fifo"; echo reading; ' +
             'read -r release; printf \'{}\\n\' >&3',
-            "sh", Services.Paths.userThemesDir, stage, Services.Paths.home + "/theme-test-bin"]);
+            "sh", Services.Paths.userThemesDir, stage, Services.Paths.configDir + "/hooks/theme.d"]);
     }
 
     Lib.QueuedProcess {
@@ -127,11 +127,6 @@ ShellRoot {
                 theme.refresh();
                 resumeScan();
             } else {
-                // Only this sandboxed hook process sees the no-op bash.
-                // The save and active-slug write still use the scratch XDG dirs.
-                theme.internal.externalsProc.environment = {
-                    PATH: Services.Paths.home + "/theme-test-bin"
-                };
                 theme.saveTheme("Saved", { bg: "142857" });
             }
         }
@@ -147,7 +142,8 @@ ShellRoot {
         interval: 50
         repeat: true
         onTriggered: {
-            if (root.theme.loading || scanFixture.busy || root.theme.internal.externalsProc.busy) return;
+            if (root.theme.loading || scanFixture.busy || root.theme.internal.writeProc.busy
+                    || root.theme.internal.externalsProc.busy) return;
             stop();
             const seen = JSON.stringify(root.snapshots);
             root.check(root.loadingAfterFirst, root.stage + ": loading stays true on first exit when a rescan is pending");
@@ -160,7 +156,7 @@ ShellRoot {
                 root.check(root.theme.currentSlug === "saved", "save still selects the saved slug");
                 hookLog.reload();
                 hookLog.waitForJob();
-                root.check(hookLog.text() === "saved" && root.theme.lastError === "", "only the sandbox hook stand-in receives the saved slug");
+                root.check(hookLog.text() === "saved" && root.theme.lastError === "", "the sandbox hook receives the saved slug");
                 root.finish();
             }
         }

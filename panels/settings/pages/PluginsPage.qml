@@ -166,6 +166,7 @@ SettingsUi.SettingsPage {
                             const ids = Services.Settings.themeTemplates;
                             Services.Settings.themeTemplates = value ? ids.concat(modelData.id)
                                 : ids.filter(id => id !== modelData.id);
+                            if (value) Services.Theme.reapplyTemplates([modelData.id]);
                         }
 
                         Components.LinkButton {

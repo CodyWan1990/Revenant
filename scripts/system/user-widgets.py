@@ -233,7 +233,7 @@ def read_widget(folder):
     problem = check_entry(spec)
     if problem:
         return None, f"widget.json: {problem}"
-    mtime = max(spec_path.stat().st_mtime_ns, qml.stat().st_mtime_ns)
+    mtime = f"{spec_path.stat().st_mtime_ns}-{qml.stat().st_mtime_ns}"
     return {
         "type": "user:" + wid,
         "id": wid,

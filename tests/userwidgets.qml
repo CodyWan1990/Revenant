@@ -50,6 +50,7 @@ ShellRoot {
         write('mkdir -p "$1/demo" "$1/broken" && '
             + 'printf \'{"name":"Demo","icon":"help","about":"A test widget.","options":[{"key":"greeting","label":"G","type":"text","fallback":"hi"}]}\' > "$1/demo/widget.json" && '
             + 'printf "import QtQuick\\nItem {}\\n" > "$1/demo/Widget.qml" && '
+            + 'touch -d "tomorrow" "$1/demo/widget.json" && '
             + 'printf "{" > "$1/broken/widget.json" && touch "$1/broken/Widget.qml"');
     }
 
@@ -72,7 +73,7 @@ ShellRoot {
 
             console.warn("— saving the widget");
             step = 2;
-            // A different mtime for sure: mtime_ns, but some filesystems are coarse.
+            // The manifest is still newer after editing Widget.qml.
             // No rescan request: the catalog's FileView watcher must catch it.
             write('sleep 0.05; printf "import QtQuick\\nItem { width: 1 }\\n" > "$1/demo/Widget.qml"', false);
             watchdog.restart();

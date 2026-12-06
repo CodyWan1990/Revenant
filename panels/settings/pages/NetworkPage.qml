@@ -134,20 +134,10 @@ SettingsUi.SettingsPage {
     property var connections: []
     property string savedMessage: ""
     property string savedMessageKind: "ok"
-    readonly property bool busy: saved.running || queued !== null
+    readonly property bool busy: saved.busy
 
-    /// A click that lands during the background refresh would be refused
-    /// (one nmcli run at a time), so it waits here and runs right after.
-    property var queued: null
     function run(operation, args = []) {
-        if (saved.run(operation, args)) savedMessage = "";
-        else queued = { operation: operation, args: args };
-    }
-    function runQueued() {
-        if (!queued) return;
-        const next = queued;
-        queued = null;
-        run(next.operation, next.args);
+        if (saved.defer(operation, args)) savedMessage = "";
     }
 
     /// Kinds that carry the computer's own way out (a VPN or a bridge such
@@ -177,11 +167,9 @@ SettingsUi.SettingsPage {
         onFailed: message => {
             root.savedMessageKind = "error";
             root.savedMessage = message;
-            root.runQueued();
         }
         onSucceeded: (result, operation) => {
             root.connections = result.connections;
-            Qt.callLater(root.runQueued);
             root.savedMessageKind = "ok";
             if (operation !== "connections") root.savedMessage = ({
                 up: "Connected.", down: "Disconnected.", autoconnect: "Saved.", delete: "Deleted."
@@ -203,7 +191,7 @@ SettingsUi.SettingsPage {
         setHold(watching);
         if (watching) {
             details.run("details");
-            if (savedCard.expanded && !busy) run("connections");
+            if (savedCard.expanded) saved.run("connections");
         }
     }
     Component.onCompleted: loaded = true
@@ -283,7 +271,7 @@ SettingsUi.SettingsPage {
         expanded: Services.SettingsTabs.recall("network", "saved", false)
         onToggled: open => {
             Services.SettingsTabs.remember("network", "saved", open);
-            if (open) root.run("connections");
+            if (open) saved.run("connections");
         }
 
         Components.StatusLine {
