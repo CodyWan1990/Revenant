@@ -10,7 +10,7 @@ import "../lib" as Lib
 /// wallpaper folder, and setting them. One place for Settings → Themes &
 /// wallpapers, theme bindings, theme presets and the Quick theme widget.
 ///
-/// scripts/theming/wallpaper.sh does the work (xwallpaper --daemon) and keeps
+/// scripts/theming/wallpaper.sh does the work (feh) and keeps
 /// the choice in the state dir; `current` is read back from it (--state), so
 /// it is right after a login --restore or a change made from a terminal too.
 ///
@@ -61,6 +61,10 @@ QtObject {
         internal.setProc.run(["bash", Services.Paths.script("theming/wallpaper.sh"), "--set"].concat(specs));
     }
 
+    function restore() {
+        internal.setProc.run(["bash", Services.Paths.script("theming/wallpaper.sh"), "--restore"]);
+    }
+
     /// The set in its stored form: a plain path when only "*" is set.
     function compact(map) {
         const keys = Object.keys(map ?? {});
@@ -90,8 +94,10 @@ QtObject {
         property bool again: false
 
         property Lib.QueuedProcess setProc: Lib.QueuedProcess {
-            onFinished: code => {
-                if (code !== 0) root.error = "Could not set the wallpaper";
+            keepAll: true
+            onFinished: (code, argv) => {
+                if (argv[2] === "--set" && code !== 0) root.error = "Could not set the wallpaper";
+                else if (argv[2] === "--restore" && code !== 0) console.warn("Wallpaper: could not restore it");
                 root.refresh();
             }
         }

@@ -6,6 +6,12 @@ super + s
 super + v
     qs ipc --path @SHELL@ call shell clipboard
 
+# Desktop apps
+super + Return
+    kitty
+super + e
+    thunar
+
 # Window and workspace shortcuts
 super + {h,j,k,l}
     bspc node -f {west,south,north,east}

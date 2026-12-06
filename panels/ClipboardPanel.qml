@@ -9,8 +9,7 @@ import "../lib" as Lib
 import "../lib/VimKeys.js" as Vim
 
 /// Clipboard panel with three sections behind one search field:
-///   Text    clipmenu 7's history (clipmenud), driven by scripts/clipboard/clip-*.sh
-///           through a stub launcher, since clipmenu has no list/pick API
+///   Text    the shell's private CopyQ history
 ///   Images  images copied to the clipboard (services/ClipImages.qml)
 ///   Emoji   the vendored emoji table; picking copies and types it
 /// openSection() is what the binds call (IPC clipboard / clipimages / emoji):
@@ -132,7 +131,7 @@ Components.OverlayPanel {
         const entry = selected;
         if (!entry) return;
         if (section === "text") {
-            Quickshell.execDetached(["sh", Services.Paths.script("clipboard/clip-select.sh"), entry.line]);
+            Quickshell.execDetached(Services.Paths.clipboardHistoryCommand.concat("copy", entry.id));
         } else if (section === "images") {
             Services.ClipImages.copy(entry);
         } else {
@@ -148,16 +147,16 @@ Components.OverlayPanel {
             Services.ClipImages.remove(entry);
             return;
         }
-        textDeleteProc.run(["bash", Services.Paths.script("clipboard/clip-delete.sh"), entry.line]);
+        textDeleteProc.run(Services.Paths.clipboardHistoryCommand.concat("remove", entry.id));
     }
 
     function clearSection() {
         if (section === "images") Services.ClipImages.clear();
-        else if (section === "text") textWipeProc.running = true;
+        else if (section === "text") textDeleteProc.run(Services.Paths.clipboardHistoryCommand.concat("clear"));
     }
 
     function loadText() {
-        textListProc.run(["python3", Services.Paths.script("clipboard/clip-entries.py")]);
+        textListProc.run(Services.Paths.clipboardHistoryCommand.concat("list"));
     }
 
     // ─── Emoji: copy, then type it into the window that had focus ───
@@ -378,21 +377,16 @@ Components.OverlayPanel {
         }
     }
 
-    // ─── Text: load clipmenu history ───
+    // ─── Text: load CopyQ history ───
     // Queued (latest wins): a reload asked for mid-load runs once it's done.
     Lib.QueuedProcess {
         id: textListProc
-        // [{ line ("[N] label", for clip-select/-delete), display (the label),
-        //    text (the whole clip, for the preview), binary }], newest first.
         stdout: StdioCollector {
             onStreamFinished: {
                 let entries = [];
-                try { entries = JSON.parse(this.text); }
-                catch (e) { console.warn("ClipboardPanel: bad clip-entries.py output:", e); }
-                // Binary (not valid UTF-8): an image clipmenud stored as text,
-                // because xclip answers its UTF8_STRING request with the image
-                // bytes. Images live in the Images section instead.
-                picker.textEntries = entries.filter(e => e.line && !e.binary);
+                try { if (this.text.trim()) entries = JSON.parse(this.text); }
+                catch (e) { console.warn("ClipboardPanel: bad CopyQ history output:", e); }
+                picker.textEntries = entries;
             }
         }
     }
@@ -402,15 +396,6 @@ Components.OverlayPanel {
         id: textDeleteProc
         keepAll: true
         onFinished: picker.loadText()
-    }
-
-    Process {
-        id: textWipeProc
-        // clipmenu 7 deletes inside its store; clipmenud keeps running.
-        command: ["clipdel", "-d", ".*"]
-        running: false
-        // Clear the list only if clipdel worked; otherwise show what's left.
-        onExited: code => { if (code === 0) picker.textEntries = []; else picker.loadText(); }  // qmllint disable signal-handler-parameters
     }
 
     // ─── Emoji table ─── vendored so the shell stays self-contained.

@@ -1117,7 +1117,6 @@ def i3_plan(src, shell, home, config, explicit, preview, skip=None, *, source_st
                            'include ' + include_path(shell / 'i3/revenant.config'),
                            'include ' + include_path(shell / 'i3/revenant-keys.config'),
                            'exec --no-startup-id qs -c revenant',
-                           "exec --no-startup-id sh -c 'pgrep -x clipmenud >/dev/null || exec clipmenud'",
                            "exec --no-startup-id sh -c 'pgrep -x xsettingsd >/dev/null || [ ! -f \"${XDG_CONFIG_HOME:-$HOME/.config}/xsettingsd/xsettingsd.conf\" ] || exec xsettingsd'",
                            '# <<< revenant <<<', ''))
         payload = current + (b'' if current.endswith(b'\n') else b'\n') + block.encode()

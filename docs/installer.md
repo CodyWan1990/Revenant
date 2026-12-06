@@ -36,11 +36,14 @@ Fresh setup can use APT on Debian and Ubuntu, pacman on Arch, and DNF on Fedora.
 
 - **Arch:** `pacman -Syu` syncs repositories and upgrades the full system as part of an approved package transaction. See the [manual package list](../README.md#packages) if you manage dependencies yourself.
 - **Fedora:** If Quickshell 0.3+ is missing locally, the wizard can request approval for the [third-party Quickshell COPR](https://copr.fedorainfracloud.org/coprs/errornointernet/quickshell/). It applies the fallback only if Quickshell is still below 0.3 or missing after the normal package stage succeeds. If needed, it installs the DNF COPR plugin. The repository stays enabled for future updates.
-- **Desktop extras:** Choose and install your own terminal emulator and graphical login manager. Manage network, sound and other desktop services through your distro. Installer package transactions can run the distro's normal package scripts.
 
-### Manual Clipmenu and xwallpaper setup
+`--fresh` detects an existing login manager from configured aliases and common installed services or executables. With a supported systemd setup, an available X11 session or a selected WM, and no login manager detected, Review offers LightDM and its GTK greeter. The offer requires explicit approval, including with `--yes`. Fedora uses `lightdm-gtk`, and Debian, Ubuntu and Arch use `lightdm-gtk-greeter`.
 
-Text clipboard history needs [Clipmenu 7](https://github.com/cdown/clipmenu) with `clipmenud` running in your X11 session. Follow its upstream build instructions if your distro ships an older version. Install [xwallpaper](https://github.com/stoeckmann/xwallpaper/releases) from your distro or upstream for setting and restoring wallpapers.
+After packages and WM setup, the installer verifies the X11 session and greeter. It adds `/etc/lightdm/lightdm.conf.d/90-revenant-greeter.conf`, enables `lightdm.service`, and selects `graphical.target` for the next boot. Package scripts can start the service during installation. The setup verifies boot configuration without logging in or rebooting.
+
+Fresh setup includes `feh` for wallpaper and `copyq` for clipboard text history, plus Firefox, Kitty, `qt5ct`, `qt6ct`, and Thunar with its packaged add-ons. The Thunar package plan covers archive and media tags, version control, Samba shares, Dropbox, removable media, and thumbnails where the distro provides the packages. Debian uses Firefox ESR. Ubuntu uses its Firefox Snap transition package.
+
+Revenant starts a private CopyQ session for text history at shell startup. If an older WM setup starts `clipmenud`, remove that startup entry if you no longer use it. Log out and back in after upgrading if an older `xwallpaper --daemon` is still repainting the wallpaper.
 
 ### GTK3 palette switching
 
@@ -59,7 +62,7 @@ If a new source is needed, the installer previews the permanent file `/etc/apt/s
 After approval, the installer refreshes APT indexes (not a system upgrade) and explicitly requests only `quickshell/trixie-backports`. APT may also select necessary backported dependencies. For example, an isolated Debian 13 `amd64` APT index simulation selected backported `libcpptrace1` and kept `pipewire-pulse` on stable. The remaining package bundle uses normal APT policy. Final approval applies the full reviewed plan, including any explicitly approved source change.
 
 - **Refresh succeeds, targeted install fails:** setup reports an error and can still run the approved normal bundle, without Quickshell or a Backports target suite in that request.
-- **Refresh fails:** both the Backports refresh and the standalone refresh treat any APT index error as failure. No subsequent package installations are attempted in that run, including the normal bundle, build prerequisites, GTK3 packages and the Kitty fallback. Fix the refresh error before retrying. This does not undo earlier changes.
+- **Refresh fails:** both the Backports refresh and the standalone refresh treat any APT index error as failure. The installer skips the remaining package bundle for that run. Fix the refresh error before retrying. This does not undo earlier changes.
 
 Quickshell readiness is checked separately with `qs --version`: a failed transaction does not make an already detected 0.3+ runtime unusable, and successful package actions alone do not establish readiness.
 
@@ -69,11 +72,11 @@ A source created by the installer stays enabled even if the refresh or install f
 
 For i3, fresh setup can create the [starter](../i3/starter/config) in a missing or empty config directory. It can offer a separately approved append to a simple existing config after validating it. Configs with unresolved includes, pre-existing Revenant startup, linked paths, or legacy layouts may need [manual integration](#manual-integration). Explicit `--i3-starter` can replace an existing tree with typed approval and a retained backup. The installer validates staged changes with `i3 -C` before publishing them.
 
-The i3 starter uses `i3-sensible-terminal` for Super+Return. Install a terminal it can find. If you bring an existing i3 config, keep your working binding or check it before login if the summary cannot resolve it. Validate manual edits with `i3 -C -c "${XDG_CONFIG_HOME:-$HOME/.config}/i3/config"`.
+The i3 starter uses `i3-sensible-terminal` for Super+Return. Fresh setup installs Kitty, which the wrapper can find. If you bring an existing i3 config, keep your working binding or check it before login if the summary cannot resolve it. Validate manual edits with `i3 -C -c "${XDG_CONFIG_HOME:-$HOME/.config}/i3/config"`.
 
 ### BSPWM integration
 
-For BSPWM, the wizard offers two missing files independently. The executable `bspwm/bspwmrc` sets up workspaces 1–5 and starts sxhkd and Revenant at login. The `sxhkd/sxhkdrc` starter adds window and workspace controls plus Super+D for the launcher, Super+S for Settings, and Super+V for clipboard history. Both live under your XDG config root.
+For BSPWM, the wizard offers two missing files independently. The executable `bspwm/bspwmrc` sets up workspaces 1–5 and starts sxhkd and Revenant at login. The `sxhkd/sxhkdrc` starter adds window and workspace controls plus Super+D for the launcher, Super+S for Settings, and Super+V for clipboard history. It also binds Super+Return to Kitty and Super+E to Thunar. Both files live under your XDG config root.
 
 For an existing BSPWM setup, add the startup line to your effective `bspwmrc` and add shortcuts to your effective sxhkd configuration. If these files already start Revenant or sxhkd, keep one startup entry for each. For a default config root:
 
@@ -171,10 +174,9 @@ include ~/.config/quickshell/revenant/i3/revenant.config
 include ~/.config/quickshell/revenant/i3/revenant-keys.config
 
 exec --no-startup-id qs -c revenant
-exec --no-startup-id sh -c 'pgrep -x clipmenud >/dev/null || exec clipmenud'
 ```
 
-The `exec` lines start the shell and, if installed and not already running, clipmenud at i3 startup; they are not commands to run against your current session. Save your original config first, disable conflicting bars, notification daemons and bindings yourself, and validate your edited config with i3 before the next login. Remove the additions and restore your own startup entries to undo. For tray icons and Qt colours, set `QS_ICON_THEME` and `QT_QPA_PLATFORMTHEME` in the login file your session actually sources, if wanted; these are not required to run the shell.
+The `exec` line starts the shell at i3 startup. Save your original config first, disable conflicting bars, notification daemons and bindings yourself, and validate your edited config with i3 before the next login. Remove the additions and restore your own startup entries to undo. For tray icons and Qt colours, set `QS_ICON_THEME` and `QT_QPA_PLATFORMTHEME` in the login file your session actually sources, if wanted; these are not required to run the shell.
 
 If a Quickshell `manifest.conf` or top-level `quickshell/shell.qml` shadows `-c revenant`, leave it in place. Use the same absolute path to the intended Revenant `shell.qml` for **both** startup and IPC. Replace the startup line above, and in your own copy of [`revenant.config`](../i3/revenant.config) replace the existing `$rev` definition. Include that copy instead of the shipped rules, before [`revenant-keys.config`](../i3/revenant-keys.config), so its default IPC bindings use the new `$rev`. Update any custom bindings that call `qs -c revenant` directly as well. For example, if the exact installed path is `/home/alex/.config/quickshell/revenant/shell.qml`:
 

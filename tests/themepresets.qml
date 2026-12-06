@@ -5,7 +5,7 @@ import "services" as Services
 
 /// Regression test for theme presets and per-monitor wallpapers
 /// (services/Wallpaper.qml, Settings.themePresets, Theme.applyPreset) with the
-/// tests/bin xwallpaper/pkill stand-ins: the real wallpaper is never touched,
+/// tests/bin feh and monitor stand-ins: the real wallpaper is never touched,
 /// and no theme hook runs (the sandbox has no theme files).
 /// Run with scripts/dev/run-qs-tests.sh.
 ShellRoot {
@@ -20,7 +20,7 @@ ShellRoot {
     property int step: 0
     property bool initialWallpaperRead: false
 
-    FileView { id: log; path: Services.Paths.home + "/xwallpaper.log"; blockLoading: true; blockAllReads: true }
+    FileView { id: log; path: Services.Paths.home + "/feh.log"; blockLoading: true; blockAllReads: true }
     function logged() { log.reload(); log.waitForJob(); return log.text(); }
 
     Process {
@@ -46,7 +46,7 @@ ShellRoot {
             if (!root.initialWallpaperRead || Services.Theme.currentSlug !== "nord") return;
             stop();
             root.step = 1;
-            root.wp.setMap({ "*": root.pics + "/a.png", "DP-9": "b.png" });   // b.png: not in the wallpaper folder
+            root.wp.setMap({ "*": root.pics + "/a.png", "DP-0": "b.png" });   // b.png: not in the wallpaper folder
         }
     }
 
@@ -67,17 +67,15 @@ ShellRoot {
             check(Object.keys(wp.current).length === 0, "a missing picture sets nothing");
             check(wp.error !== "", "and is reported");
             step = 2;
-            wp.setMap({ "*": pics + "/a.png", "DP-9": pics + "/b.png" });
+            wp.setMap({ "*": pics + "/a.png", "DP-0": pics + "/b.png" });
             return;
         }
         case 2: {
-            check(wp.current["*"] === pics + "/a.png" && wp.current["DP-9"] === pics + "/b.png", "a per-monitor set is stored");
-            const last = logged().trim().split("\n").filter(l => !l.startsWith("pkill")).pop() ?? "";
-            check(last.indexOf("--output all --zoom " + pics + "/a.png") === 9
-                  && last.indexOf("--output DP-9 --zoom " + pics + "/b.png") > 0,
-                  "xwallpaper gets the all-monitors picture first (" + last + ")");
-            check(logged().includes("pkill"), "the previous daemon is stopped (through the stand-in)");
-            check(wp.imageOn("DP-9") === pics + "/b.png" && wp.imageOn("HDMI-1") === pics + "/a.png", "imageOn falls back to *");
+            check(wp.current["*"] === pics + "/a.png" && wp.current["DP-0"] === pics + "/b.png", "a per-monitor set is stored");
+            const last = logged().trim().split("\n").pop() ?? "";
+            check(last === "--no-fehbg --bg-fill -- " + pics + "/a.png " + pics + "/b.png",
+                  "feh gets images in Xinerama order (" + last + ")");
+            check(wp.imageOn("DP-0") === pics + "/b.png" && wp.imageOn("DP-1") === pics + "/a.png", "imageOn falls back to *");
 
             check(Services.Theme.currentSlug === "nord", "the active theme is read");
             const id = Services.Settings.saveThemePreset({ name: "Night drive", theme: "nord", wallpapers: wp.compact(wp.current) });
@@ -99,24 +97,24 @@ ShellRoot {
             check(!Services.Theme.applyPreset("nope"), "and refuses an unknown one");
             return;
         case 4:
-            check(wp.current["DP-9"] === pics + "/b.png" && wp.current["*"] === pics + "/a.png", "applying it brings the whole set back");
+            check(wp.current["DP-0"] === pics + "/b.png" && wp.current["*"] === pics + "/a.png", "applying it brings the whole set back");
             check(Services.Theme.activePreset?.id === "night-drive", "and it is active again");
             step = 5;
-            wp.set(pics + "/c.png", "DP-9");
+            wp.set(pics + "/c.png", "DP-0");
             return;
         case 5:
-            check(wp.current["DP-9"] === pics + "/c.png" && wp.current["*"] === pics + "/a.png", "one monitor changes, the rest stay");
+            check(wp.current["DP-0"] === pics + "/c.png" && wp.current["*"] === pics + "/a.png", "one monitor changes, the rest stay");
 
             // Per-monitor picture folders.
             const shared = Services.Settings.wallpaperDir;
-            Services.Settings.setWallpaperDir("DP-9", pics);
-            check(wp.dirFor("DP-9") === pics && wp.dirFor("HDMI-1") === shared && wp.dirFor("*") === shared,
+            Services.Settings.setWallpaperDir("DP-0", pics);
+            check(wp.dirFor("DP-0") === pics && wp.dirFor("DP-1") === shared && wp.dirFor("*") === shared,
                   "a monitor can have its own folder; the others use the shared one");
-            Services.Settings.setWallpaperDir("DP-9", shared);
-            check(Services.Settings.wallpaperDirs["DP-9"] === undefined, "picking the shared folder again drops its own");
-            Services.Settings.setWallpaperDir("DP-9", pics);
-            Services.Settings.setWallpaperDir("DP-9", "");
-            check(wp.dirFor("DP-9") === shared, "and so does an empty one");
+            Services.Settings.setWallpaperDir("DP-0", shared);
+            check(Services.Settings.wallpaperDirs["DP-0"] === undefined, "picking the shared folder again drops its own");
+            Services.Settings.setWallpaperDir("DP-0", pics);
+            Services.Settings.setWallpaperDir("DP-0", "");
+            check(wp.dirFor("DP-0") === shared, "and so does an empty one");
 
             // A preset can bring a bar layout (a saved bar preset) along.
             const S = Services.Settings;
@@ -148,7 +146,7 @@ ShellRoot {
             check(S.themePresets[0].bar === undefined, "and it can be cleared");
 
             // Old per-theme wallpapers become presets, once.
-            Services.Settings.themeWallpapers = { nord: { "*": pics + "/a.png", "DP-9": pics + "/b.png" },
+            Services.Settings.themeWallpapers = { nord: { "*": pics + "/a.png", "DP-0": pics + "/b.png" },
                 dracula: "c.png", gone: "" };
             const before = Services.Settings.themePresets.length;
             check(Services.Settings.migrateThemeWallpapers({ dracula: "Dracula" }) === 1,

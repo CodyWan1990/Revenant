@@ -1,0 +1,3 @@
+#!/bin/sh
+# Record wallpaper calls without touching any X11 display.
+printf '%s\n' "$*" >> "$HOME/feh.log"

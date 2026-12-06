@@ -2,7 +2,7 @@ import QtQuick
 import "../../services" as Services
 import ".." as Components
 
-/// The Text section: clipmenu's history, one row per clip, with ×.
+/// The Text section: CopyQ history, one row per clip, with ×.
 ListView {
     id: textList
     /// The clipboard panel (panels/ClipboardPanel.qml): selection, actions.
@@ -38,6 +38,7 @@ ListView {
             anchors.rightMargin: 8
             anchors.verticalCenter: parent.verticalCenter
             text: entryRow.modelData.display
+            textFormat: Text.PlainText
             color: entryRow.selected ? Services.Ui.menuSelectionText : Services.Colors.foreground
             font.pixelSize: Services.Ui.textBodyLarge
             elide: Text.ElideRight

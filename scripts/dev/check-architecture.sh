@@ -125,7 +125,7 @@ rg -q 'Services\.(Paw|PawConfig|Outputs|Xkb|Niri)\b' "$root" --glob '*.qml' \
 rg -q 'Quickshell\.Wayland|WlrLayershell' "$root" --glob '*.qml' \
     && problem "Wayland-only API in an X11 shell"
 # …and the Wayland CLI tools nirishell used; the X11 equivalents are xclip /
-# clipmenu, maim / slop, xdotool and scripts/theming/wallpaper.sh.
+# CopyQ, maim / slop, xdotool and scripts/theming/wallpaper.sh.
 rg -q '\b(wl-copy|wl-paste|cliphist|grim|slurp|swaybg|swww|wtype|ydotool|niri)\b' "$root" \
     --glob '*.qml' --glob '*.sh' --glob '!check-architecture.sh' \
     && problem "a Wayland-only tool is called (use the X11 equivalent)"

@@ -37,6 +37,10 @@ QtObject {
     readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR")
         || "/tmp/" + shellName + "-" + (Quickshell.env("USER") || "user")
 
+    readonly property var clipboardHistoryCommand: [
+        "bash", script("clipboard/text-history.sh"), runtimeDir + "/" + shellName + "-clip-text"
+    ]
+
     // FileView can't create directories, so make sure these exist (the /tmp
     // fallback private to this user: mode 0700, set only when created).
     Component.onCompleted: {

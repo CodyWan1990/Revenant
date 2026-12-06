@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Set the wallpaper (wallpaper.sh: xwallpaper, remembered; `wallpaper.sh
+# Set the wallpaper (wallpaper.sh: feh, remembered; `wallpaper.sh
 # --restore` at login brings it back).
 # Usage: apply-wallpaper.sh <image-path> [output]
 #   no output: every monitor (drops the per-monitor choices)

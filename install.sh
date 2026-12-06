@@ -174,7 +174,9 @@ trap 'interrupted 129' HUP
 run() {
     local label=${2##*/} rc=0 frame
     case $label in
-        sh) label='Write Debian Backports source' ;;
+        sh)
+            if [[ ${5:-} == revenant-lightdm ]]; then label='Configure LightDM greeter'
+            else label='Write Debian Backports source'; fi ;;
         *) label+=" ${3:-}" ;;
     esac
     say "$label"
@@ -444,18 +446,63 @@ startx_available() {
     else command -v startx >/dev/null; fi
 }
 
+dm_aliases=(/etc/systemd/system/display-manager.service /run/systemd/system/display-manager.service)
+dm_default=/etc/X11/default-display-manager
+lightdm_config=/etc/lightdm/lightdm.conf.d/90-revenant-greeter.conf
+login_manager_detected=0
+lightdm_approved=0
+lightdm_pkg_stage_ok=0
+
 graphical_login() {
-    [[ -e $system_root/etc/systemd/system/display-manager.service || -s $system_root/etc/X11/default-display-manager ]]
+    local path
+    for path in "${dm_aliases[@]}" "$dm_default"; do
+        if [[ -e $system_root$path || -L $system_root$path ]]; then return 0; fi
+    done
+    return 1
+}
+
+installed_login_manager() {
+    local allowed=${1:-} name dir path
+    # Disabled managers still count as installed. The generic alias also
+    # covers custom units that aren't in this list.
+    for name in lightdm gdm gdm3 sddm lxdm xdm xdm-archlinux greetd ly 'ly@' slim nodm lemurs emptty cosmic-greeter; do
+        [[ $name != "$allowed" ]] || continue
+        if [[ -z $system_root ]] && command -v "$name" >/dev/null; then return 0; fi
+        for dir in /usr/bin /usr/sbin /usr/local/bin /usr/local/sbin; do
+            if [[ -x $system_root$dir/$name ]]; then return 0; fi
+        done
+        for dir in /etc /run /usr/lib /lib; do
+            path="$system_root$dir/systemd/system/$name.service"
+            if [[ -e $path || -L $path ]]; then return 0; fi
+        done
+    done
+    return 1
+}
+
+xsession_available() {
+    local session
+    if [[ -n $wm ]]; then [[ -s $system_root/usr/share/xsessions/$wm.desktop ]]; return; fi
+    for session in "$system_root"/usr/share/xsessions/*.desktop; do
+        if [[ -s $session ]]; then return 0; fi
+    done
+    return 1
 }
 
 fam='' pkgs=() mgr=() pending=() missing=() xorg_pkgs=()
+lightdm_packages=(lightdm lightdm-gtk-greeter)
+desktop_apps=(feh copyq kitty qt5ct qt6ct tumbler xarchiver
+              thunar-archive-plugin thunar-media-tags-plugin thunar-volman
+              thunar-vcs-plugin thunar-shares-plugin thunar-dropbox-plugin)
 case $ids in
     *' debian '*|*' ubuntu '*)
         fam=apt
         mgr=(sudo apt-get install -y -q --no-remove)
         i3_pkg=i3
         xorg_pkgs=(xserver-xorg xinit)
-        pkgs=(quickshell xclip xdotool maim imagemagick xwallpaper jq x11-xserver-utils xinput
+        desktop_apps+=(thunar tumbler-plugins-extra x11-utils)
+        if [[ $ids == *' ubuntu '* ]]; then desktop_apps+=(firefox)
+        else desktop_apps+=(firefox-esr); fi
+        pkgs=(quickshell xclip xdotool maim imagemagick jq x11-xserver-utils xinput
               libnotify-bin xdg-utils python3-xlib python3-gi qml6-module-qt-labs-folderlistmodel
               qml6-module-qtquick-effects network-manager pipewire-pulse wireplumber pulseaudio-utils bluez upower
               brightnessctl lm-sensors cava dex fonts-cascadia-code
@@ -465,7 +512,8 @@ case $ids in
         mgr=(sudo pacman -Syu --needed --noconfirm)
         i3_pkg=i3-wm
         xorg_pkgs=(xorg-server xorg-xinit)
-        pkgs=(quickshell xclip xdotool maim imagemagick xwallpaper jq xorg-xset xorg-xrandr
+        desktop_apps+=(thunar firefox xorg-xdpyinfo)
+        pkgs=(quickshell xclip xdotool maim imagemagick jq xorg-xset xorg-xrandr
               xorg-xinput libnotify xdg-utils python-xlib python-gobject qt6-declarative
               networkmanager pipewire-pulse wireplumber libpulse bluez upower brightnessctl lm_sensors
               cava dex ttf-cascadia-code-nerd noto-fonts-emoji
@@ -475,7 +523,9 @@ case $ids in
         mgr=(sudo dnf install -y --skip-unavailable)
         i3_pkg=i3
         xorg_pkgs=(xorg-x11-server-Xorg xorg-x11-xinit)
-        pkgs=(quickshell xclip xdotool maim ImageMagick xwallpaper jq xset xrandr xinput
+        desktop_apps+=(Thunar firefox xdpyinfo)
+        lightdm_packages=(lightdm lightdm-gtk)
+        pkgs=(quickshell xclip xdotool maim ImageMagick jq xset xrandr xinput
               libnotify xdg-utils python3-xlib python3-gobject qt6-qtdeclarative
               NetworkManager pipewire-pulseaudio wireplumber pulseaudio-utils bluez upower
               brightnessctl lm_sensors cava dex-autostart cascadia-code-nf-fonts
@@ -515,6 +565,116 @@ package_plan() {
     done
 }
 
+review_lightdm() {
+    local package boot_target
+    (( ! login_manager_detected )) || return 0
+    if [[ ! -d $system_root/run/systemd/system ]] || ! command -v systemctl >/dev/null; then
+        return
+    fi
+    if [[ -e $system_root$lightdm_config || -L $system_root$lightdm_config ]]; then
+        say "LightDM setup file already exists: $lightdm_config. Review it manually."
+        return
+    fi
+    boot_target=$(systemctl get-default 2>/dev/null) || return
+    case $boot_target in
+        graphical.target|multi-user.target) ;;
+        *) say "Keeping custom boot target $boot_target."; return ;;
+    esac
+    for package in "${lightdm_packages[@]}"; do
+        if { [[ $fam == apt ]] && [[ -z $(apt_candidate "$package" 2>/dev/null) ]]; } ||
+            { [[ $fam == pacman ]] && ! pacman -Si "$package" >/dev/null 2>&1; }; then
+            say "LightDM unavailable in local package metadata: $package."
+            return
+        fi
+    done
+
+    say "Optional graphical login: ${lightdm_packages[*]}."
+    if [[ -z $wm ]] && ! xsession_available; then
+        say 'LightDM needs an X11 session. Select a window manager to include one.'
+        return
+    fi
+    say "Setup selects the GTK greeter in $lightdm_config, enables LightDM and selects graphical.target for boot."
+    say 'Package scripts may start LightDM. The installer enables it for the next boot.'
+    if ask 'Set up LightDM for graphical login?' protected; then
+        lightdm_approved=1
+        pkgs+=("${lightdm_packages[@]}")
+    fi
+}
+
+lightdm_boot_allowed() {
+    local path unit chosen
+    if installed_login_manager lightdm; then return 1; fi
+    for path in "${dm_aliases[@]}"; do
+        path=$system_root$path
+        if [[ -e $path || -L $path ]]; then
+            unit=$(readlink -- "$path") && [[ ${unit##*/} == lightdm.service ]] || return 1
+        fi
+    done
+    path=$system_root$dm_default
+    if [[ -e $path || -L $path ]]; then
+        [[ -f $path ]] && chosen=$(<"$path") && [[ ${chosen##*/} == lightdm ]] || return 1
+    fi
+}
+
+apply_lightdm() {
+    local boot_target session=''
+    if (( ! lightdm_pkg_stage_ok )); then
+        results+=('LightDM: boot setup skipped after the package stage failed.')
+        return
+    fi
+    if ! lightdm_boot_allowed; then
+        fail 'Login manager configuration changed during setup. LightDM boot setup skipped.'
+        return
+    fi
+    if ! xorg_available || ! xsession_available ||
+        [[ ! -s $system_root/usr/share/xgreeters/lightdm-gtk-greeter.desktop ]] ||
+        { [[ $wm == bspwm ]] && [[ ! -x $config/bspwm/bspwmrc ]]; }; then
+        fail 'LightDM boot setup needs Xorg, the GTK greeter and a usable X11 session.'
+        results+=('LightDM: boot setup skipped. Check the package results and X11 session configuration.')
+        return
+    fi
+    boot_target=$(systemctl get-default 2>/dev/null) || boot_target=''
+    if [[ $boot_target != graphical.target && $boot_target != multi-user.target ]]; then
+        fail 'Boot target changed or could not be verified. LightDM boot setup skipped.'
+        return
+    fi
+    if [[ -n $wm ]]; then session="user-session=$wm"; fi
+
+    # Publish only the approved drop-in. A competing file or symlink wins.
+    if run sudo /bin/sh -c '
+        set -eu
+        parent=${1%/*}
+        for directory in "${parent%/*}" "$parent"; do
+            if [ "$directory" = "$parent" ] && [ ! -e "$directory" ]; then
+                mkdir -m 0755 -- "$directory"
+            fi
+            if [ -d "$directory" ] && [ ! -L "$directory" ] &&
+                permissions=$(stat -c "%u:%a" -- "$directory") &&
+                [ "${permissions%:*}" = "$(id -u)" ] &&
+                [ "$((0${permissions#*:} & 022))" -eq 0 ]; then continue; fi
+            printf "Unsafe LightDM configuration directory: %s\n" "$directory" >&2
+            exit 1
+        done
+        stage=$(mktemp -- "$parent/.revenant-lightdm.XXXXXXXX")
+        trap '\''rm -f -- "$stage"'\'' EXIT
+        printf "%s\n" "[Seat:*]" "greeter-session=lightdm-gtk-greeter" "$2" > "$stage"
+        chmod 0644 -- "$stage"
+        ln -T -- "$stage" "$1"
+    ' revenant-lightdm "$lightdm_config" "$session" &&
+        lightdm_boot_allowed &&
+        { [[ $(systemctl is-enabled lightdm.service 2>/dev/null) == enabled ]] || run sudo systemctl enable lightdm.service; } &&
+        lightdm_boot_allowed &&
+        [[ $(systemctl is-enabled lightdm.service 2>/dev/null) == enabled ]] &&
+        boot_target=$(systemctl get-default 2>/dev/null) &&
+        [[ $boot_target == graphical.target || $boot_target == multi-user.target ]] &&
+        { [[ $boot_target == graphical.target ]] || run sudo systemctl set-default graphical.target; } &&
+        [[ $(systemctl get-default 2>/dev/null) == graphical.target ]]; then
+        results+=('LightDM: enabled for graphical login on the next boot.')
+    else
+        fail 'LightDM boot setup incomplete. Check the diagnostics and the current display manager.'
+    fi
+}
+
 copr_project=errornointernet/quickshell
 review_packages() {
     local command
@@ -524,13 +684,18 @@ review_packages() {
         results+=("Packages: $package_block")
         return
     fi
+    pkgs+=("${desktop_apps[@]}")
+    if [[ $fam == apt && $ids == *' ubuntu '* ]] && ! command -v firefox >/dev/null; then
+        say 'Ubuntu provides Firefox through its Snap transition package.'
+    fi
     xorg_available || pkgs+=("${xorg_pkgs[0]}")
-    if ! graphical_login && ! startx_available; then pkgs+=("${xorg_pkgs[1]}"); fi
     case $install_wm in
         i3) pkgs+=("$i3_pkg") ;;
         bspwm) pkgs+=(bspwm sxhkd) ;;
     esac
 
+    review_lightdm
+    if (( ! lightdm_approved )) && ! graphical_login && ! startx_available; then pkgs+=("${xorg_pkgs[1]}"); fi
     if [[ $fam == apt && $ID == debian && $VERSION_CODENAME == trixie ]]; then
         review_trixie_quickshell || true
     fi
@@ -577,7 +742,7 @@ apply_copr() {
 
 apply_packages() {
     (( packages )) && [[ -n $fam ]] || return 0
-    local p tx_failed=0 skipped=()
+    local p tx_failed=0 skipped=() without_lightdm=()
     if (( backports_approved )); then
         if ! apply_trixie_quickshell; then
             tx_failed=1
@@ -587,6 +752,21 @@ apply_packages() {
         if refresh_apt_indexes; then apt_refreshed=1; else tx_failed=1; fi
     fi
     if (( apt_refreshed )); then package_plan; fi
+    if (( lightdm_approved && ! tx_failed )); then
+        if graphical_login || installed_login_manager; then
+            fail 'A login manager appeared after review. LightDM installation skipped.'
+            lightdm_approved=0
+        elif [[ " ${missing[*]} " == *' lightdm '* || " ${missing[*]} " == *" ${lightdm_packages[1]} "* ]]; then
+            fail 'LightDM packages changed after review. LightDM installation skipped.'
+            lightdm_approved=0
+        fi
+        if (( ! lightdm_approved )); then
+            for p in "${pending[@]}"; do
+                if [[ $p != lightdm && $p != "${lightdm_packages[1]}" ]]; then without_lightdm+=("$p"); fi
+            done
+            pending=("${without_lightdm[@]}")
+        fi
+    fi
     if (( ! tx_failed && ${#pending[@]} )); then
         if run "${mgr[@]}" "${pending[@]}"; then
             results+=('Packages: dependency transaction completed.')
@@ -612,6 +792,7 @@ apply_packages() {
             fail 'Quickshell COPR setup failed. See the install log.'
         fi
     fi
+    if (( ! tx_failed )); then lightdm_pkg_stage_ok=1; fi
     if (( ${#missing[@]} )); then results+=("Packages unavailable: ${missing[*]}."); fi
     if (( ${#skipped[@]} )); then results+=("Packages skipped by DNF: ${skipped[*]}."); fi
 }
@@ -723,6 +904,14 @@ fi
 detect_wms
 reviewed_wms=${detected[*]}
 say "Supported WMs detected: ${reviewed_wms:-none}"
+if (( fresh )); then
+    if graphical_login || installed_login_manager; then
+        login_manager_detected=1
+        say 'Login manager detected.'
+    else
+        say 'No login manager detected.'
+    fi
+fi
 if supported_quickshell; then say "Quickshell $qs_version detected."; else say 'Quickshell 0.3+ is required.'; fi
 progress 2 'Choose'
 if (( i3starter )); then
@@ -807,6 +996,7 @@ else
     if (( ${#config_tokens[@]} )); then results+=('Config: skipped until Quickshell 0.3+ is available.'); fi
     next='Install Quickshell 0.3+, check qs --version, then rerun setup. See docs/installer.md.'
 fi
+if (( lightdm_approved )); then apply_lightdm; fi
 if [[ $wm == i3 ]] && command -v i3 >/dev/null; then
     terminal=$(helper terminal 2>/dev/null) || terminal=unknown
     case $terminal in
@@ -824,7 +1014,7 @@ if [[ -n $wm ]] && ! graphical_login; then
     results+=("TTY login: configure ~/.xinitrc to run exec $wm, then use startx.")
 fi
 if (( fresh )); then
-    if ! command -v clipmenud >/dev/null; then results+=('Clipboard history: Clipmenu 7 is a manual setup.'); fi
-    if ! command -v xwallpaper >/dev/null; then results+=('Wallpapers: install xwallpaper to set and restore them.'); fi
+    if ! command -v copyq >/dev/null; then results+=('Clipboard text history: install CopyQ.'); fi
+    if ! command -v feh >/dev/null; then results+=('Wallpapers: install feh to set and restore them.'); fi
 fi
 summary "$partial"

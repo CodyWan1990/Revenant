@@ -6,7 +6,7 @@
 # your desktop while it runs (about 20 s).
 #
 # Usage: screenshots.sh [theme-slug]          default: tokyonight
-# Needs: Xephyr, i3, qs, maim, ImageMagick (magick), xwallpaper; xdotool (optional, hides the pointer).
+# Needs: Xephyr, i3, qs, maim, ImageMagick (magick), feh; xdotool (optional, hides the pointer).
 set -euo pipefail
 
 shell_root() { local d; d=$(cd "$(dirname "$(readlink -f "$0")")" && pwd); while [[ ! -e $d/shell.qml && $d != / ]]; do d=$(dirname "$d"); done; printf '%s\n' "$d"; }
@@ -14,7 +14,7 @@ root="$(shell_root)"
 name="$(basename "$root")"
 theme="${1:-tokyonight}"
 [[ -f $root/themes/$theme.json ]] || { echo "screenshots: no theme $theme in themes/" >&2; exit 2; }
-for tool in Xephyr i3 qs maim magick xwallpaper; do
+for tool in Xephyr i3 qs maim magick feh; do
     command -v "$tool" >/dev/null || { echo "screenshots: $tool is not installed" >&2; exit 2; }
 done
 
@@ -91,7 +91,7 @@ APPS
 printf 'font pango:monospace 9\ndefault_border pixel 2\ninclude %s\n' "$root/i3/revenant.config" > "$box/i3.config"
 
 # The test stand-ins for xset/pactl/nmcli, so the shell reads canned values;
-# not xwallpaper (it should really draw, on the nested display) nor i3-msg.
+# not feh (it should really draw, on the nested display) nor i3-msg.
 bin="$box/bin"; mkdir -p "$bin"; cp "$root"/tests/bin/{xset,pactl,nmcli} "$bin/"
 # -u I3SOCK / SWAYSOCK: i3-msg prefers I3SOCK over the display's own i3, so
 # an inherited one would point this shell at *your* i3 (it then sees your

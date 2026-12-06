@@ -11,7 +11,7 @@ rofi:
   volume, media, and Network (with a traffic graph) / Bluetooth /
   Notifications / Updates sections
 - notifications with history, and an on-screen display for volume
-- a clipboard panel: text (clipmenu), copied images and emoji, one popup
+- a clipboard panel: text (CopyQ), copied images and emoji, one popup
 - Flameshot-style screenshots: freeze the screen, pick a window, monitor or
   area, draw arrows and boxes, then copy or save
 - an app launcher, Alt+Tab window switcher, power menu, Task Manager,
@@ -123,19 +123,17 @@ Use these packages for manual setup and see the [installer guide](docs/installer
   (Debian, Ubuntu, Fedora) / `i3-wm` (Arch)
 - **NetworkManager** (Wi-Fi, connections) and **PipeWire** (volume, OSD,
   visualiser), **BlueZ** for Bluetooth
-- **clipmenu 7** (`clipmenud`) for text history: not in the normal bundle
-  (Arch's package is 6.x); see the [manual setup](docs/installer.md#manual-clipmenu-and-xwallpaper-setup)
-- `xclip`, `xdotool`, `maim`, ImageMagick, `xwallpaper`, `jq`,
-  `xset` / `xrandr`, `notify-send`, `xdg-open`
+- `copyq` for text clipboard history and `feh`, `xrandr` and `xdpyinfo` for wallpaper
+- `xclip`, `xdotool`, `maim`, ImageMagick, `jq`, `xset`, `notify-send` and `xdg-open`
 - Python modules: python-xlib, PyGObject (`gi`)
 - a **Nerd Font** (bar icons) and **Noto Color Emoji**; an icon theme for
   tray icons
 
 | | Packages |
 |---|---|
-| Debian / Ubuntu | `quickshell` (Debian 13: [`quickshell/trixie-backports` if needed](docs/installer.md#debian-13-backports)), `xclip xdotool maim imagemagick xwallpaper jq x11-xserver-utils libnotify-bin xdg-utils network-manager pipewire-pulse python3-xlib python3-gi fonts-noto-color-emoji qml6-module-qt-labs-folderlistmodel qml6-module-qtquick-effects` |
-| Arch | `quickshell xclip xdotool maim imagemagick xwallpaper jq xorg-xset xorg-xrandr libnotify xdg-utils networkmanager pipewire-pulse python-xlib python-gobject noto-fonts-emoji` |
-| Fedora | `quickshell` (if your Fedora package is below 0.3, see [repository options](docs/installer.md#packages-and-system-changes)), `xclip xdotool maim ImageMagick jq xset xrandr libnotify xdg-utils NetworkManager pipewire-pulseaudio python3-xlib python3-gobject google-noto-color-emoji-fonts`; `xwallpaper` is a [manual install](docs/installer.md#manual-clipmenu-and-xwallpaper-setup), not part of the runtime bundle |
+| Debian / Ubuntu | `quickshell` (Debian 13: [`quickshell/trixie-backports` if needed](docs/installer.md#debian-13-backports)), `xclip xdotool maim imagemagick feh copyq jq x11-xserver-utils x11-utils libnotify-bin xdg-utils network-manager pipewire-pulse python3-xlib python3-gi fonts-noto-color-emoji qml6-module-qt-labs-folderlistmodel qml6-module-qtquick-effects` |
+| Arch | `quickshell xclip xdotool maim imagemagick feh copyq jq xorg-xset xorg-xrandr xorg-xdpyinfo libnotify xdg-utils networkmanager pipewire-pulse python-xlib python-gobject noto-fonts-emoji` |
+| Fedora | `quickshell` (if your Fedora package is below 0.3, see [repository options](docs/installer.md#packages-and-system-changes)), `xclip xdotool maim ImageMagick feh copyq jq xset xrandr xdpyinfo libnotify xdg-utils NetworkManager pipewire-pulseaudio python3-xlib python3-gobject google-noto-color-emoji-fonts` |
 
 For WM setup, install `i3` (`i3-wm` on Arch) or `bspwm` with `sxhkd`. For Touchpad, see the [X11 driver and manual package requirements](docs/touchpad.md#requirements-and-device-status).
 
@@ -297,12 +295,7 @@ Do Not Disturb and Clear all).
 Clipboard: one panel (`panels/ClipboardPanel.qml`) with Text, Images and
 Emoji sections under one search field. Each bind opens its own section,
 switches to it if the panel is up on another, or closes it if it is already
-showing; Tab / Shift+Tab and Ctrl+1–3 switch inside. clipmenu 7 keeps text
-only, so `scripts/clipboard/clip-image-watch.py` (started by `services/ClipImages.qml`)
-keeps the images; a re-copied image moves to the front instead of being
-stored twice. Text entries that aren't valid UTF-8 are hidden: those are
-images clipmenud stored as text (xclip answers its text request with the
-image bytes).
+showing; Tab / Shift+Tab and Ctrl+1–3 switch inside. CopyQ keeps the text history in a private runtime directory. The image history uses the shell's own watcher. Both stores are separate from personal configuration and are normally cleared at logout by the system runtime directory.
 
 Screenshots: Print freezes every monitor as a BMP in `$XDG_RUNTIME_DIR` and
 opens `panels/ScreenshotSelector.qml` across all outputs. On i3 the shipped
@@ -414,7 +407,7 @@ Picking colours leaves the wallpaper alone; to keep a theme and wallpapers
 together, save them as a preset (below). Older per-theme wallpapers
 (`theme.wallpapers`) are turned into presets once, named after their theme.
 Wallpapers are set by
-`scripts/theming/wallpaper.sh --set` (xwallpaper; `--restore` at login).
+`scripts/theming/wallpaper.sh --set` (feh; `--restore` at login).
 With more than one monitor, **Settings → Themes & wallpapers → Wallpapers → Set it on** picks one
 monitor or all of them; a monitor with no picture of its own (or one plugged in
 later) shows the all-monitors one. With a monitor picked, its **Folder** can
@@ -584,12 +577,11 @@ Settings controls, fonts and spacing: [docs/settings-ui.md](docs/settings-ui.md)
 | `theming/apply-theme.sh` | other switchers | the hooks for a bare palette; does not run bundled theme plugins |
 | `theming/theme-templates.py` | Theme | publishes palettes for the selected app templates |
 | `theming/kitty-theme.sh` | legacy callers | retired entry point; prints setup guidance and exits with status `1` without writing |
-| `theming/wallpaper.sh`, `apply-wallpaper.sh` | Wallpapers / Theme, login | xwallpaper `--daemon` (follows monitor changes) |
+| `theming/wallpaper.sh`, `apply-wallpaper.sh` | Wallpapers / Theme, login | feh (reapplied on monitor changes) |
 | `screenshot/screenshot-capture.sh` | Print binds, IPC `screenshot` | maim (BMP) + window rects → IPC `screenshotSelect`; rects from the i3 tree, or from `ewmh-windows.py` when `i3-msg -t get_version` fails |
 | `screenshot/ewmh-windows.py` | `screenshot-capture.sh` (no i3) | needs python3-xlib; prints the focused window rect, then all shown window rects, topmost first; both empty when the WM keeps no EWMH client list |
 | `screenshot/screenshot-deliver.sh` | screenshot selector | PNG encode, xclip, save, notification |
-| `clipboard/clip-*.sh` | clipboard panel, Text | clipmenu 7 via a stub `CM_LAUNCHER` |
-| `clipboard/clip-entries.py` | clipboard panel, Text | the entries as JSON, each with its full text from clipmenu's store |
+| `clipboard/text-history.sh` | clipboard panel, Text | private CopyQ session and history operations |
 | `clipboard/clip-image-watch.py` | `services/ClipImages.qml` | saves copied images (XFixes owner-change events), newest 40 |
 | `i3/i3-key-editor.py`, `i3/keybinds.py` | Settings → Keybinds, cheat sheet | `keybinds.py` parses; the editor writes |
 | `i3/i3-window-options.py`, `i3/i3_config.py` | Settings → Windows & gaps | `i3_config.py` is shared by every i3 writer |

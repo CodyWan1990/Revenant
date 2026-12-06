@@ -5,12 +5,11 @@ import Quickshell
 import Quickshell.Io
 import "." as Services
 
-/// Image clipboard history, beside clipmenu's text history (clipmenu 7 keeps
-/// text only). scripts/clipboard/clip-image-watch.py waits for the CLIPBOARD owner to
+/// Image clipboard history, beside the CopyQ text history. scripts/clipboard/clip-image-watch.py waits for the CLIPBOARD owner to
 /// change and saves offered images in `dir`; this re-lists `dir` when it says
 /// "changed". Files are "<epoch ms>-<hash>.<ext>", so name order is age order.
 ///
-/// `dir` is in Paths.runtimeDir, like clipmenu's store: per user, 0700, in RAM
+/// `dir` is in Paths.runtimeDir, like CopyQ's private store: per user, 0700, in RAM
 /// and gone at logout. Not started under scripts/dev/run-qs-tests.sh (I3SHELL_TEST),
 /// where it would record the real session's clipboard.
 QtObject {

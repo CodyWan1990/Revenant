@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keep a history of images copied to the CLIPBOARD (clipmenu 7 keeps text only).
+"""Keep a history of images copied to the CLIPBOARD.
 
 Usage: clip-image-watch.py DIR [MAX]
 
@@ -10,7 +10,7 @@ image again renames it to the front instead of storing a second file. Keeps
 the newest MAX (default 40) and prints "changed" after each change, so
 services/ClipImages.qml can re-list DIR.
 
-DIR should be in $XDG_RUNTIME_DIR, like clipmenu's own store: per user, mode
+DIR should be in $XDG_RUNTIME_DIR, like the CopyQ text history: per user, mode
 0700, in RAM and gone at logout.
 """
 import ctypes

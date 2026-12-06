@@ -30,7 +30,7 @@ class Installer(unittest.TestCase):
         cls.common_bin = Path(common.name)
         for name in ('bash', 'cat', 'chmod', 'cp', 'cut', 'dirname', 'env', 'git', 'grep', 'head',
                      'id', 'ln', 'mkdir', 'mktemp', 'mv', 'python3', 'readlink', 'rm', 'sed', 'sh',
-                     'sleep', 'sort', 'stty', 'tail', 'timeout', 'touch', 'uname', 'awk'):
+                     'sleep', 'sort', 'stat', 'stty', 'tail', 'timeout', 'touch', 'uname', 'awk'):
             cls.common_bin.joinpath(name).symlink_to(shutil.which(name, path='/usr/bin:/bin'))
 
     def setUp(self):
@@ -124,7 +124,7 @@ esac''')
         self.fake('rpm', 'exit 1')
         self.fake('dpkg-query', 'exit 1')
         self.fake('dpkg', 'exit 1')
-        self.fake('xwallpaper', 'exit 0')
+        self.fake('feh', 'exit 0')
         return {'REVENANT_OS_RELEASE': str(release), 'REVENANT_SYSTEM_ROOT': str(sysroot),
                 'TMPDIR': str(self.root)}
 
@@ -443,16 +443,34 @@ esac''')
         self.assertNotIn('sudo apt-get update', self.log.read_text())
         self.assertNotIn('sudo apt-get install', self.log.read_text())
 
-    def test_fresh_preview_reviews_runtime_without_desktop_extras(self):
+    def test_fresh_preview_reviews_only_the_requested_desktop_apps(self):
         env = self.package_env('ubuntu')
         code, out = self.install('--fresh', '--dry-run', env=env)
         self.assertEqual(code, 0, out)
         package_line, = [line for line in out.splitlines() if 'plan: sudo apt-get install' in line]
-        self.assertIn('python3-xlib', package_line.split())
-        for package in ('kitty', 'lightdm', 'adw-gtk3', 'i3', 'bspwm', 'sxhkd'):
+        for package in ('feh', 'copyq', 'thunar', 'thunar-archive-plugin', 'thunar-media-tags-plugin',
+                        'thunar-vcs-plugin', 'thunar-shares-plugin', 'thunar-dropbox-plugin',
+                        'thunar-volman', 'tumbler-plugins-extra', 'firefox', 'kitty', 'qt5ct', 'qt6ct',
+                        'python3-xlib'):
+            self.assertIn(package, package_line.split())
+        for package in ('lightdm', 'adw-gtk3', 'i3', 'bspwm', 'sxhkd', 'xwallpaper', 'clipmenu'):
             self.assertNotIn(package, package_line.split())
         self.assertFalse(self.config.exists())
         self.assertFalse(self.log.exists())
+
+    def test_fresh_browser_and_file_manager_package_names(self):
+        for distro, browser, file_manager in (('debian', 'firefox-esr', 'thunar'),
+                                               ('fedora', 'firefox', 'Thunar'),
+                                               ('arch', 'firefox', 'thunar')):
+            with self.subTest(distro=distro):
+                env = self.package_env(distro)
+                code, out = self.install('--fresh', '--dry-run', env=env)
+                self.assertEqual(code, 0, out)
+                package_line, = [line for line in out.splitlines() if 'plan: sudo ' in line]
+                for package in (browser, file_manager, 'feh', 'copyq', 'kitty', 'qt5ct', 'qt6ct'):
+                    self.assertIn(package, package_line.split())
+                shutil.rmtree(env['REVENANT_SYSTEM_ROOT'])
+                self.assertFalse(self.log.exists())
 
     def test_missing_quickshell_is_reported_without_publishing_wm_config(self):
         self.fake('qs', 'exit 1')
@@ -484,6 +502,115 @@ esac''')
         code, out = self.install('--dry-run', env=env)
         self.assertEqual(code, 0, out)
         self.assertRegex(out, r'(?m)plan: sudo apt-get install .* xserver-xorg$')
+
+    def lightdm_env(self, distro='fedora'):
+        env = self.package_env(distro)
+        system = Path(env['REVENANT_SYSTEM_ROOT'])
+        (system / 'etc/X11/default-display-manager').unlink()
+        (system / 'run/systemd/system').mkdir(parents=True)
+        (system / 'etc/systemd/system').mkdir(parents=True)
+        self.fake('systemctl', '''case "$*" in
+  'get-default') if [ -f "$HOME/boot-target" ]; then cat "$HOME/boot-target"; else echo multi-user.target; fi;;
+  'is-enabled lightdm.service') [ -L "$REVENANT_SYSTEM_ROOT/etc/systemd/system/display-manager.service" ] &&
+      echo enabled;;
+  *) echo "unexpected systemctl $*" >> "$LOG"; exit 91;;
+esac''')
+        self.fake('sudo', '''echo "sudo $1 $2 ${3:-}" >> "$LOG"
+case "$*" in
+  'dnf install -y --skip-unavailable '*)
+    case " $* " in *' lightdm lightdm-gtk '*) ;; *) exit 91;; esac
+    umask 022
+    mkdir -p "$REVENANT_SYSTEM_ROOT/etc/lightdm" "$REVENANT_SYSTEM_ROOT/usr/share/xgreeters" "$REVENANT_SYSTEM_ROOT/usr/share/xsessions"
+    printf '[Desktop Entry]\n' > "$REVENANT_SYSTEM_ROOT/usr/share/xgreeters/lightdm-gtk-greeter.desktop"
+    printf '[Desktop Entry]\n' > "$REVENANT_SYSTEM_ROOT/usr/share/xsessions/${TEST_WM:-i3}.desktop"
+    if [ "${TEST_LOGIN_RACE:-0}" = 1 ]; then
+        ln -s /usr/lib/systemd/system/gdm.service "$REVENANT_SYSTEM_ROOT/etc/systemd/system/display-manager.service"
+    fi;;
+  '/bin/sh -c '*)
+    [ "$4" = revenant-lightdm ] && [ "$5" = /etc/lightdm/lightdm.conf.d/90-revenant-greeter.conf ] || exit 91
+    /bin/sh -c "$3" "$4" "$REVENANT_SYSTEM_ROOT$5" "$6";;
+  'systemctl enable lightdm.service')
+    ln -s /usr/lib/systemd/system/lightdm.service "$REVENANT_SYSTEM_ROOT/etc/systemd/system/display-manager.service";;
+  'systemctl set-default graphical.target') printf 'graphical.target\n' > "$HOME/boot-target";;
+  *) exit 91;;
+esac''')
+        return env, system
+
+    def test_lightdm_preview_shows_distro_greeter_without_mutation(self):
+        for distro, greeter in (('fedora', 'lightdm-gtk'), ('ubuntu', 'lightdm-gtk-greeter'),
+                                ('arch', 'lightdm-gtk-greeter')):
+            with self.subTest(distro=distro):
+                env, system = self.lightdm_env(distro)
+                code, out = self.terminal('--dry-run', '--yes', env=env)
+                self.assertEqual(code, 0, out)
+                self.assertIn('No login manager detected.', out)
+                self.assertIn(f'Optional graphical login: lightdm {greeter}.', out)
+                self.assertNotIn('[y/N]', out)
+                self.assertFalse(self.log.exists())
+                self.assertFalse(self.config.exists())
+                shutil.rmtree(system)
+
+    def test_lightdm_is_not_offered_for_an_installed_or_configured_manager(self):
+        env, system = self.lightdm_env()
+        unit = system / 'usr/lib/systemd/system/gdm.service'
+        unit.parent.mkdir(parents=True)
+        unit.touch()
+        for mode in ('installed', 'configured'):
+            with self.subTest(mode=mode):
+                if mode == 'configured':
+                    unit.unlink()
+                    # Even a broken alias may represent a deliberate selection.
+                    (system / 'etc/systemd/system/display-manager.service').symlink_to('/missing/custom.service')
+                code, out = self.terminal('--dry-run', env=env)
+                self.assertEqual(code, 0, out)
+                self.assertIn('Login manager detected.', out)
+                self.assertNotIn('Optional graphical login', out)
+                self.assertFalse(self.log.exists())
+
+    def test_lightdm_requires_opt_in_and_final_approval(self):
+        env, system = self.lightdm_env()
+        for args, reply in (((), ['y', 'n']), (('--yes',), 'n')):
+            with self.subTest(args=args):
+                (self.bin / 'sudo').write_text(
+                    '#!/bin/sh\ncase "$1" in -v) exit 0;; -n) shift;; esac\n'
+                    'echo "sudo $*" >> "$LOG"\n')
+                code, out = self.terminal(*args, env=env, reply=reply)
+                self.assertEqual(code, 0, out)
+                self.assertIn('Set up LightDM for graphical login?', out)
+                if args:
+                    self.assertNotIn(' lightdm ', self.log.read_text() + ' ')
+                    self.assertTrue(self.target.exists())
+                else:
+                    self.assertFalse(self.log.exists())
+                    self.assertFalse(self.target.exists())
+                self.assertFalse((system / 'etc/lightdm').exists())
+                self.assertFalse((self.home / 'boot-target').exists())
+
+    def test_lightdm_setup_follows_bspwm_config_and_uses_fedora_greeter(self):
+        env, system = self.lightdm_env()
+        self.fake('bspwm', 'exit 0')
+        self.fake('sxhkd', 'exit 0')
+        (self.bin / 'i3').unlink()
+        code, out = self.terminal('--yes', env=env | {'TEST_WM': 'bspwm'}, reply='y')
+        self.assertEqual(code, 0, out)
+        self.assertIn('applied for the next login', out)
+        self.assertIn('LightDM: enabled for graphical login on the next boot.', out)
+        self.assertTrue((self.config / 'bspwm/bspwmrc').stat().st_mode & 0o100)
+        self.assertEqual((system / 'etc/lightdm/lightdm.conf.d/90-revenant-greeter.conf').read_text(),
+                         '[Seat:*]\ngreeter-session=lightdm-gtk-greeter\nuser-session=bspwm\n')
+        self.assertEqual((self.home / 'boot-target').read_text(), 'graphical.target\n')
+        self.assertIn('sudo systemctl enable lightdm.service', self.log.read_text())
+        self.assertNotRegex(self.log.read_text(), r'systemctl (?:start|restart|isolate)|--now')
+
+    def test_lightdm_does_not_override_a_login_manager_added_during_install(self):
+        env, system = self.lightdm_env()
+        code, out = self.terminal('--yes', env=env | {'TEST_LOGIN_RACE': '1'}, reply='y')
+        self.assertEqual(code, 1, out)
+        self.assertIn('Login manager configuration changed during setup.', out)
+        self.assertEqual(os.readlink(system / 'etc/systemd/system/display-manager.service'),
+                         '/usr/lib/systemd/system/gdm.service')
+        self.assertFalse((system / 'etc/lightdm/lightdm.conf.d').exists())
+        self.assertNotIn('sudo systemctl', self.log.read_text())
 
     def test_fedora_copr_is_approved_before_apply(self):
         env = self.package_env('fedora')
@@ -1693,6 +1820,8 @@ sleep 0.3''')
         self.assertIn(f"qs --path '{self.target / 'shell.qml'}' &", rc.read_text())
         self.assertIn(f"qs ipc --path '{self.target / 'shell.qml'}' call shell launcher",
                       shortcuts.read_text())
+        self.assertIn('super + Return\n    kitty', shortcuts.read_text())
+        self.assertIn('super + e\n    thunar', shortcuts.read_text())
         self.assertFalse((self.config / 'i3').exists())
         self.assertEqual(list(self.root.glob('revenant-install.*.log')), [])
 

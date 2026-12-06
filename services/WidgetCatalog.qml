@@ -392,7 +392,7 @@ QtObject {
 
         { type: "clipboard", name: "Clipboard", icon: "clipboard", file: "Clipboard.qml", preview: "sample", options: [
             { key: "hideWhenOff", label: "Hide when the history is off", type: "bool", fallback: false, group: "main",
-              description: "Off: it says \"off\" while clipmenud isn't running." },
+              description: "Off: it says \"off\" while CopyQ isn't available." },
             root.action("left", "open", root.clipboardClicks),
             root.action("middle", "none", root.clipboardClicks),
             root.action("right", "clear", root.clipboardClicks),

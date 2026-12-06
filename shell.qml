@@ -12,8 +12,6 @@ import "services/power" as Power
 /// Entry point — spawns a TopBar on every connected screen,
 /// plus single-instance overlay panels (launcher, etc.).
 ShellRoot {
-    Component.onCompleted: Power.SleepPolicy.setPageShown(false)
-
     PersistentProperties {
         id: startup
         property bool monitorsRestored: false
@@ -52,10 +50,42 @@ ShellRoot {
             }
         }
     }
+    // Repaint after the startup layout and after hotplug, resolution or position changes.
+    readonly property string wallpaperLayout: Quickshell.screens
+        .map(screen => [screen.name, screen.x, screen.y, screen.width, screen.height].join(",")).join(";")
+    onWallpaperLayoutChanged: if (startup.monitorsRestored) repaintWallpaper.restart()
+
+    Connections {
+        target: startup
+        function onMonitorsRestoredChanged() {
+            if (startup.monitorsRestored) repaintWallpaper.restart();
+        }
+    }
+    Component.onCompleted: {
+        Power.SleepPolicy.setPageShown(false);
+        if (startup.monitorsRestored) repaintWallpaper.restart();
+    }
+
+    Timer {
+        id: repaintWallpaper
+        interval: 350
+        onTriggered: Services.Wallpaper.restore()
+    }
+
     Process {
-        command: ["bash", Services.Paths.script("theming/wallpaper.sh"), "--restore"]
-        running: true
-        onExited: code => { if (code !== 0) console.warn("Wallpaper: could not restore it"); }  // qmllint disable signal-handler-parameters
+        id: textHistory
+        command: Services.Paths.clipboardHistoryCommand.concat("start")
+        running: !Quickshell.env("I3SHELL_TEST")
+        onExited: code => {  // qmllint disable signal-handler-parameters
+            if (code === 3) console.warn("Clipboard: could not start CopyQ text history");
+            else if (!Quickshell.env("I3SHELL_TEST")) textHistoryRestart.start();
+        }
+    }
+
+    Timer {
+        id: textHistoryRestart
+        interval: 5000
+        onTriggered: textHistory.running = true
     }
 
     // The agents' guide, copied where agents look (<config>/AGENTS.md).

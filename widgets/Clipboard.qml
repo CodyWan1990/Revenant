@@ -1,10 +1,10 @@
 import QtQuick
-import Quickshell
 import Quickshell.Io
 import "../services" as Services
+import "../lib" as Lib
 import "../components/bar" as BarUi
 
-/// Clipboard history count (clipmenu 7), like polybar's clipboard module.
+/// Text clipboard history count from the shell's CopyQ session.
 /// Left click: open the clipboard picker. Right click: ask, then clear the
 /// history (a second right click within 3 s confirms — there is no dialog).
 BarUi.BarWidget {
@@ -22,17 +22,12 @@ BarUi.BarWidget {
     readonly property bool preview: bar?.preview === true
     Component.onCompleted: if (preview) count = 12
 
-    // clipdel's dry run prints one line per stored clip; it's a tiny C binary
-    // reading the mmap'd store, so polling it is cheap.
-    Process {
+    Lib.QueuedProcess {
         id: countProc
-        command: ["sh", "-c", "pgrep -x clipmenud >/dev/null || { echo off; exit; }; clipdel '.' | wc -l"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                let t = this.text.trim();
-                root.running = t !== "off";
-                root.count = parseInt(t) || 0;
-            }
+        stdout: StdioCollector { id: countOutput }
+        onFinished: code => {
+            root.running = code === 0;
+            root.count = root.running ? Number(countOutput.text.trim()) || 0 : 0;
         }
     }
     Timer {
@@ -40,7 +35,7 @@ BarUi.BarWidget {
         running: !root.preview
         repeat: true
         triggeredOnStart: true
-        onTriggered: countProc.running = true
+        onTriggered: countProc.run(Services.Paths.clipboardHistoryCommand.concat("count"))
     }
 
     Timer { id: disarm; interval: 3000; onTriggered: root.armed = false }
@@ -49,8 +44,12 @@ BarUi.BarWidget {
         if (!armed) { armed = true; disarm.restart(); return; }
         armed = false;
         disarm.stop();
-        Quickshell.execDetached(["clipdel", "-d", ".*"]);
-        count = 0;
+        clearProc.run(Services.Paths.clipboardHistoryCommand.concat("clear"));
+    }
+
+    Lib.QueuedProcess {
+        id: clearProc
+        onFinished: countProc.run(Services.Paths.clipboardHistoryCommand.concat("count"))
     }
 
     BarUi.WidgetActions {
