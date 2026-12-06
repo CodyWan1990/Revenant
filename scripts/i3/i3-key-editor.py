@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
 """Record and manage keyboard shortcuts in i3's shortcut modules."""
-import ctypes
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
-import select
+import runpy
 import subprocess
 import sys
 import tempfile
-import time
 
 from i3_config import (NotSetUp, active_config_lock, display_path, loaded_module, replace_files_and_reload,
                        setup_module, substitute_include, validate_config)
@@ -319,55 +317,16 @@ def apply_config(main, keys, modules, updates):
 
 
 def capture(mod):
-    from Xlib import X, XK, display
-
-    connection = display.Display()
-    x11 = ctypes.CDLL("libX11.so.6")
-    x11.XKeysymToString.argtypes = [ctypes.c_ulong]
-    x11.XKeysymToString.restype = ctypes.c_char_p
-    masks = [(X.ControlMask, "Ctrl"), (X.ShiftMask, "Shift")] + [
-        (1 << (index + 3), "$mod" if f"Mod{index + 1}" == mod else f"Mod{index + 1}")
-        for index in range(5)
-    ]
-    ignored = set()
-    modifier_keys = set()
-    for index, keycodes in enumerate(connection.get_modifier_mapping()):
-        modifier_keys.update(keycode for keycode in keycodes if keycode)
-        if any(connection.keycode_to_keysym(keycode, 0) == XK.XK_Num_Lock for keycode in keycodes if keycode):
-            ignored.add(1 << index)
-
-    try:
-        # Keep the grab on the focused Settings window. A grab on the root
-        # sends a focus-out event to the panel and can close the editor.
-        focused = connection.get_input_focus().focus
-        if not hasattr(focused, "grab_keyboard"):
-            raise ValueError("Focus the Settings window before recording a shortcut.")
-        status = focused.grab_keyboard(False, X.GrabModeAsync, X.GrabModeAsync, X.CurrentTime)
-        if status != X.GrabSuccess:
-            raise ValueError("Could not grab the keyboard. Close any open menu and try again.")
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline:
-            if not connection.pending_events():
-                select.select([connection.fileno()], [], [], max(0, deadline - time.monotonic()))
-                continue
-            event = connection.next_event()
-            if event.type != X.KeyPress or event.detail in modifier_keys:
-                continue
-            symbol = x11.XKeysymToString(connection.keycode_to_keysym(event.detail, 0))
-            if not symbol:
-                continue
-            key = symbol.decode("ascii")
-            modifiers = [label for mask, label in masks if mask not in ignored and event.state & mask]
-            if key == "Escape" and not modifiers:
-                return {"cancelled": True}
-            chord = "+".join([*modifiers, key])
-            if not CHORD.fullmatch(chord):
-                raise ValueError("That key does not have a supported i3 name.")
-            return {"chord": chord}
+    read_keys = runpy.run_path(str(Path(__file__).resolve().parents[1] / "shared/x11_keys.py"))["capture"]
+    captured = read_keys()
+    if captured is None:
         return {"cancelled": True}
-    finally:
-        connection.ungrab_keyboard(X.CurrentTime)
-        connection.close()
+    key, modifiers, _ = captured
+    names = ["$mod" if name == mod and name.startswith("Mod") else name for name in modifiers]
+    chord = "+".join([*names, key])
+    if not CHORD.fullmatch(chord):
+        raise ValueError("That key does not have a supported i3 name.")
+    return {"chord": chord}
 
 
 def main():

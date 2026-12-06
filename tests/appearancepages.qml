@@ -77,7 +77,7 @@ ShellRoot {
     }
     SettingsUi.ThemeHookRow {
         id: brokenHook
-        width: 600
+        width: 220
         hook: ({ id: "foo", label: "Foo", summary: "Foo's colours.", details: "Writes foo.conf.", builtin: false,
                  overrides: true, executable: false, path: "/tmp/hooks/foo" })
     }
@@ -261,7 +261,11 @@ ShellRoot {
             console.warn("— theme hook rows");
             check(brokenHook.runnable === false && find(brokenHook, i => i.kind === "warn" && i.text !== "") !== null,
                 "a hook that isn't executable says it can't run");
-            check(brokenHook.tag === "Yours · replaces the built-in", "a hook named like a built-in is tagged as replacing it");
+            check(find(brokenHook, i => i.text === "Uses the same ID as a bundled integration.") !== null,
+                "a hook with a bundled ID shows its override notice");
+            const hookToggle = find(brokenHook, i => i.label === "Foo");
+            check(hookToggle && hookToggle.x === 0 && hookToggle.width === hookToggle.parent.width,
+                "a narrow plugin card gives the switch and label the full header width");
         }
     ]
 }

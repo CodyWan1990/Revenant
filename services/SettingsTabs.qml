@@ -49,7 +49,7 @@ QtObject {
             { id: "weather", text: "Weather", nerd: "", material: "wb_cloudy",
               source: "settings/pages/WeatherPage.qml" },
             { id: "plugins", text: "Plugins", nerd: "󰐱", material: "apps",
-              keywords: ["KDE Theme", "Plasma", "Dolphin", "Kate", "Okular", "GTK Theme", "Qt Theme", "Kitty Theme", "BSPWM Theme"],
+              keywords: ["KDE Theme", "Plasma", "Dolphin", "Kate", "Okular", "GTK Theme", "Qt Theme", "Kitty Theme", "BSPWM Theme", "BSPWM Settings", "sxhkd Settings"],
               source: "settings/pages/PluginsPage.qml" }
         ] },
         { separator: true },
@@ -69,7 +69,7 @@ QtObject {
         ] },
         { separator: true },
         { id: "wm", text: "Window manager", nerd: "", material: "web_asset",
-          children: i3Editors ? [
+          children: (i3Editors ? [
               { id: "keybinds", text: "Keybinds", nerd: "", material: "keyboard_capslock",
                 source: Qt.resolvedUrl("../plugins/i3settings/KeybindEditorPage.qml") },
               { id: "i3_options", text: "Windows & gaps", nerd: "", material: "tune",
@@ -81,7 +81,11 @@ QtObject {
               { id: "bspwm_options", text: "Windows & gaps", nerd: "", material: "tune",
                 keywords: ["bspwm", "borders", "tiling", "split", "monocle", "focus"],
                 source: Qt.resolvedUrl("../plugins/bspwmsettings/BspwmOptionsPage.qml") }
-          ] : [] },
+          ] : []).concat(Services.Settings.sxhkdSettingsEnabled ? [
+              { id: "sxhkd_keybinds", text: "sxhkd Keybinds", nerd: "", material: "keyboard_capslock",
+                keywords: ["keybinds", "hotkeys", "shortcuts", "sxhkdrc"],
+                source: Qt.resolvedUrl("../plugins/sxhkdsettings/SxhkdKeybindsPage.qml") }
+          ] : []) },
         { separator: true },
         { id: "system", text: "System", nerd: "", material: "settings", children: [
             { id: "screen_power", text: "Screen & power", nerd: "", material: "bedtime",

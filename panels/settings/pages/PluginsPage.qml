@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 import Quickshell
 import "../../../components" as Components
 import "../../../components/settings" as SettingsUi
@@ -63,141 +64,197 @@ SettingsUi.SettingsPage {
         }
     }
 
-    Components.Card {
+    Column {
+        objectName: "bundledPlugins"
         x: root.horizontalPadding
         width: root.rowWidth
-        title: "App theme templates"
-        description: "Connect Qt or GTK once to use the current palette and follow future theme changes."
+        spacing: Services.Ui.spaceMd
 
-        Repeater {
-            model: [
-                { id: "kitty", name: "Kitty Theme", description: "Add the current palette to kitty.conf. Turn off to remove it.",
-                  setup: "include " + Services.Paths.configDir + "/integrations/kitty/revenant.conf" },
-                { id: "qt", name: "Qt Theme", description: "Use the Revenant palette with Fusion in qt5ct and qt6ct.",
-                  setup: Services.Paths.configDir + "/integrations/qt/palette.conf" },
-                { id: "gtk", name: "GTK Theme", description: "Connect live GTK3 colours and the libadwaita palette.",
-                  setup: Services.Paths.configDir + "/integrations/gtk/" },
-                { id: "kde", name: "KDE Theme", description: "Select a generated scheme through Plasma’s scheme tool.",
-                  setup: "" },
-                { id: "i3", name: "i3 Theme", description: "Include the generated colours after your window rules. Reload i3 to use them.",
-                  setup: "include " + (Services.Paths.configDir + "/integrations/i3/colors.config").replace(/ /g, "\\ ") },
-                { id: "bspwm", name: "BSPWM Theme", description: "Use the current palette for window borders and preselection feedback in BSPWM.",
-                  setup: "" }
-            ]
+        SettingsUi.SectionHeader {
+            text: "Bundled"
+            showDivider: false
+            size: Services.Ui.textHeading
+        }
 
-            delegate: Column {
-                id: template
-                required property var modelData
-                readonly property bool canSetUp: modelData.id === "qt" || modelData.id === "gtk"
-                readonly property var status: root.themeSetup[modelData.id]
+        Column {
+            objectName: "windowManagerPlugins"
+            width: parent.width
+            spacing: Services.Ui.spaceSm
+
+            SettingsUi.SectionHeader { text: "Window managers"; showDivider: false }
+
+            GridLayout {
                 width: parent.width
-                spacing: Services.Ui.spaceXs
+                columns: Math.max(1, Math.min(3, Math.floor((width + columnSpacing) / Services.Ui.px(315))))
+                columnSpacing: Services.Ui.spaceMd
+                rowSpacing: Services.Ui.spaceMd
+                uniformCellWidths: true
 
-                Components.SettingsToggle {
-                    id: templateToggle
-                    objectName: modelData.id + "ThemeToggle"
-                    width: parent.width
-                    label: modelData.name
-                    description: modelData.description
-                    enabled: Services.Settings.ready && Services.Theme.templateSetupId !== modelData.id
-                        && (modelData.id !== "kitty" || (!Services.Theme.templatesRunning && (checked || !Services.Theme.loading)))
-                    checked: Services.Settings.themeTemplates.includes(modelData.id)
-                    onToggled: value => {
-                        if (modelData.id === "kitty") {
-                            Services.Theme.setupTemplate(modelData.id, value);
-                            return;
-                        }
-                        const ids = Services.Settings.themeTemplates;
-                        Services.Settings.themeTemplates = value ? ids.concat(modelData.id)
-                            : ids.filter(id => id !== modelData.id);
+                Repeater {
+                    model: [
+                        { id: "i3", name: "i3 Settings", summary: "Edit keybinds, window options and gaps in i3 sessions.", icon: "window" },
+                        { id: "bspwm", name: "BSPWM Settings", summary: "Arrange workspaces and adjust windows and gaps in BSPWM sessions.", icon: "window" },
+                        { id: "sxhkd", name: "sxhkd Settings", summary: "Edit, record and reload sxhkd shortcuts.", icon: "keyboard" }
+                    ]
+
+                    delegate: SettingsUi.PluginCard {
+                        required property var modelData
+                        readonly property string preference: modelData.id + "SettingsEnabled"
+                        objectName: modelData.id + "SettingsCard"
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        icon: modelData.icon
+                        name: modelData.name
+                        summary: modelData.summary
+                        toggleName: modelData.id + "SettingsToggle"
+                        checked: Services.Settings[preference]
+                        toggleEnabled: Services.Settings.ready
+                        onToggled: value => Services.Settings[preference] = value
                     }
-                }
-
-                Components.LinkButton {
-                    objectName: modelData.id + "ThemeSetup"
-                    visible: template.canSetUp
-                    enabled: Services.Settings.ready && !setupStatus.running
-                        && !Services.Theme.templatesRunning && !Services.Theme.loading
-                    text: Services.Theme.templateSetupId === modelData.id ? "Setting up…"
-                        : template.status?.ready ? "Run setup again" : templateToggle.checked ? "Set up" : "Set up and enable"
-                    onClicked: Services.Theme.setupTemplate(modelData.id)
-                }
-
-                Components.StatusLine {
-                    width: parent.width
-                    kind: template.status?.error ? "error" : "info"
-                    text: template.status?.error ?? template.status?.message ?? ""
-                }
-
-                TextEdit {
-                    width: parent.width
-                    visible: templateToggle.checked && text !== ""
-                    text: modelData.setup
-                    textFormat: TextEdit.PlainText
-                    color: Services.Colors.foreground
-                    font.family: Services.Ui.monoFont
-                    font.pixelSize: Services.Ui.textSmall
-                    readOnly: true
-                    selectByMouse: true
-                    wrapMode: TextEdit.Wrap
-                }
-
-                Components.StatusLine {
-                    readonly property var result: Services.Theme.templateResults[modelData.id]
-                    width: parent.width
-                    kind: result?.error ? "error" : "info"
-                    text: templateToggle.checked ? result?.error ?? result?.message ?? "" : ""
                 }
             }
         }
 
-        Components.StatusLine {
-            kind: "error"
-            text: Services.Theme.templateError
-        }
+        Column {
+            objectName: "themeIntegrationPlugins"
+            width: parent.width
+            spacing: Services.Ui.spaceSm
 
-        Components.LinkButton {
-            objectName: "applyThemeTemplates"
-            text: Services.Theme.templatesRunning ? "Applying templates…" : "Apply current theme to templates"
-            enabled: !Services.Theme.templatesRunning && !Services.Theme.loading
-                && Services.Settings.themeTemplates.length > 0
-            onClicked: Services.Theme.reapplyTemplates()
+            SettingsUi.SectionHeader { text: "Theme integrations" }
+
+            GridLayout {
+                width: parent.width
+                columns: width >= Services.Ui.px(630) ? 2 : 1
+                columnSpacing: Services.Ui.spaceMd
+                rowSpacing: Services.Ui.spaceMd
+                uniformCellWidths: true
+                Repeater {
+                    model: [
+                        { id: "kitty", name: "Kitty Theme", description: "Use the current palette in Kitty.", icon: "keyboard",
+                          setup: "include " + Services.Paths.configDir + "/integrations/kitty/revenant.conf" },
+                        { id: "qt", name: "Qt Theme", description: "Use the Revenant palette with Fusion in qt5ct and qt6ct.", icon: "apps",
+                          setup: Services.Paths.configDir + "/integrations/qt/palette.conf" },
+                        { id: "gtk", name: "GTK Theme", description: "Connect live GTK3 colours and the libadwaita palette.", icon: "apps",
+                          setup: Services.Paths.configDir + "/integrations/gtk/" },
+                        { id: "kde", name: "KDE Theme", description: "Set the KDE application colour scheme.", icon: "theme", setup: "" },
+                        { id: "i3", name: "i3 Theme", description: "Colour i3 window borders and titles.", icon: "window",
+                          setup: "include " + (Services.Paths.configDir + "/integrations/i3/colors.config").replace(/ /g, "\\ ") },
+                        { id: "bspwm", name: "BSPWM Theme", description: "Colour BSPWM borders and split preselection.", icon: "window", setup: "" }
+                    ]
+
+                    delegate: SettingsUi.PluginCard {
+                        id: template
+                        required property var modelData
+                        readonly property bool canSetUp: modelData.id === "qt" || modelData.id === "gtk"
+                        readonly property var status: root.themeSetup[modelData.id]
+                        readonly property var result: Services.Theme.templateResults[modelData.id]
+                        objectName: modelData.id + "ThemeCard"
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        icon: modelData.icon
+                        name: modelData.name
+                        summary: modelData.description
+                        toggleName: modelData.id + "ThemeToggle"
+                        checked: Services.Settings.themeTemplates.includes(modelData.id)
+                        toggleEnabled: Services.Settings.ready && Services.Theme.templateSetupId !== modelData.id
+                            && (modelData.id !== "kitty" || (!Services.Theme.templatesRunning && (checked || !Services.Theme.loading)))
+                        onToggled: value => {
+                            if (modelData.id === "kitty") {
+                                Services.Theme.setupTemplate(modelData.id, value);
+                                return;
+                            }
+                            const ids = Services.Settings.themeTemplates;
+                            Services.Settings.themeTemplates = value ? ids.concat(modelData.id)
+                                : ids.filter(id => id !== modelData.id);
+                        }
+
+                        Components.LinkButton {
+                            objectName: modelData.id + "ThemeSetup"
+                            visible: template.canSetUp
+                            enabled: Services.Settings.ready && !setupStatus.running
+                                && !Services.Theme.templatesRunning && !Services.Theme.loading
+                            text: Services.Theme.templateSetupId === modelData.id ? "Setting up…"
+                                : template.status?.ready ? "Run setup again" : template.checked ? "Set up" : "Set up and enable"
+                            onClicked: Services.Theme.setupTemplate(modelData.id)
+                        }
+
+                        Components.StatusLine {
+                            kind: template.status?.error ? "error" : "info"
+                            text: template.status?.error ?? template.status?.message ?? ""
+                        }
+
+                        TextEdit {
+                            width: parent.width
+                            visible: template.checked && text !== ""
+                            text: modelData.setup
+                            textFormat: TextEdit.PlainText
+                            color: Services.Colors.surfaceVariantText
+                            font.family: Services.Ui.monoFont
+                            font.pixelSize: Services.Ui.textSmall
+                            readOnly: true
+                            selectByMouse: true
+                            wrapMode: TextEdit.Wrap
+                        }
+
+                        Components.StatusLine {
+                            kind: template.result?.error ? "error" : "info"
+                            text: template.checked ? template.result?.error ?? template.result?.message ?? "" : ""
+                        }
+                    }
+                }
+            }
+
+            Components.StatusLine {
+                kind: "error"
+                text: Services.Theme.templateError
+            }
+
+            SettingsUi.PrimaryButton {
+                objectName: "applyThemeTemplates"
+                text: Services.Theme.templatesRunning ? "Applying templates…" : "Apply current theme to templates"
+                enabled: !Services.Theme.templatesRunning && !Services.Theme.loading
+                    && Services.Settings.themeTemplates.length > 0
+                onClicked: Services.Theme.reapplyTemplates()
+            }
         }
     }
 
-    Components.Card {
-        x: root.horizontalPadding
-        width: root.rowWidth
-        title: "Window manager"
-
-        Components.SettingsToggle {
-            objectName: "i3SettingsToggle"
-            width: parent.width
-            label: "i3 Settings"
-            description: "Show Keybinds and Windows & gaps in i3 sessions."
-            checked: Services.Settings.i3SettingsEnabled
-            enabled: Services.Settings.ready
-            onToggled: value => Services.Settings.i3SettingsEnabled = value
-        }
-
-        Components.SettingsToggle {
-            objectName: "bspwmSettingsToggle"
-            width: parent.width
-            label: "BSPWM Settings"
-            description: "Show Workspaces and Windows & gaps in BSPWM sessions."
-            checked: Services.Settings.bspwmSettingsEnabled
-            enabled: Services.Settings.ready
-            onToggled: value => Services.Settings.bspwmSettingsEnabled = value
-        }
-    }
-
-    Components.Card {
+    Column {
         id: personal
         objectName: "personalPlugins"
         x: root.horizontalPadding
         width: root.rowWidth
-        title: "Personal"
-        description: "Your scripts run in order when the theme changes. Turning one off leaves the app’s current colours in place."
+        spacing: Services.Ui.spaceMd
+
+        SettingsUi.SectionHeader { text: "Personal"; size: Services.Ui.textHeading }
+
+        Components.Prose {
+            text: "Executable scripts from your hooks folder run when you apply a theme."
+        }
+
+        Flow {
+            width: parent.width
+            spacing: Services.Ui.spaceSm
+
+            Components.TextButton {
+                objectName: "reapplyPersonalHooks"
+                text: "Re-apply current theme"
+                fontFamily: Services.Ui.uiFont
+                onClicked: Services.Theme.reapplyExternals()
+            }
+
+            Components.TextButton {
+                text: "Refresh scripts"
+                fontFamily: Services.Ui.uiFont
+                enabled: !hookList.running
+                onClicked: hookList.run("list")
+            }
+
+            Components.LinkButton {
+                text: "Open hooks folder"
+                onClicked: Quickshell.execDetached(["sh", "-c", "mkdir -p \"$1\" && exec xdg-open \"$1\"", "sh", root.userDir])
+            }
+        }
 
         Components.StatusLine {
             kind: root.message ? "error" : Services.Theme.lastError ? "warn" : "loading"
@@ -221,48 +278,6 @@ SettingsUi.SettingsPage {
                 checked: !Services.Settings.themeHooksDisabled.includes(modelData.id)
                 onToggled: on => root.setEnabled(modelData.id, on)
             }
-        }
-
-        Row {
-            spacing: Services.Ui.spaceSm
-
-            Components.TextButton {
-                objectName: "reapplyPersonalHooks"
-                text: "Re-apply current theme"
-                fontFamily: Services.Ui.uiFont
-                fontBold: true
-                idleColor: Services.Colors.accent
-                idleTextColor: Services.Colors.background
-                idleBorderColor: Services.Colors.accent
-                onClicked: Services.Theme.reapplyExternals()
-            }
-
-            Components.TextButton {
-                text: "Look again"
-                fontFamily: Services.Ui.uiFont
-                enabled: !hookList.running
-                onClicked: hookList.run("list")
-            }
-        }
-
-        Components.Prose {
-            text: "Add an executable script to your hooks folder. A number at the start of the filename sets the order. "
-                + "Use ‘# theme-hook: Name’ followed by comment lines for the summary and details. "
-                + "Turn off any script that duplicates a theme template you use."
-        }
-
-        Components.StyledText {
-            width: Math.min(parent.width, Services.Ui.proseWidth)
-            text: root.userDir
-            color: Services.Colors.surfaceVariantText
-            font.pixelSize: Services.Ui.textSmall
-            wrapMode: Text.WrapAnywhere
-        }
-
-        Components.TextButton {
-            text: "Open hooks folder"
-            fontFamily: Services.Ui.uiFont
-            onClicked: Quickshell.execDetached(["sh", "-c", "mkdir -p \"$1\" && exec xdg-open \"$1\"", "sh", root.userDir])
         }
     }
 }

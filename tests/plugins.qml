@@ -102,7 +102,7 @@ ShellRoot {
                 return;
             }
             switch (root.step++) {
-            case 0:
+            case 0: {
                 root.check(settings.i3SettingsEnabled && settings.themeTemplates.length === 0,
                            "i3 editors default on and app templates opt in independently");
                 root.check(root.find(win.loadedPage, item => item.objectName === "gtkThemeToggle")?.checked === false,
@@ -112,12 +112,29 @@ ShellRoot {
                            "the same Plugins route is now under Shell");
                 root.check(root.find(win.loadedPage, item => item.label === "i3 Settings")?.checked,
                            "manager shows the enabled preference");
+                const named = (item, name) => item && root.find(item, child => child.objectName === name);
+                const bundled = named(win.loadedPage, "bundledPlugins");
+                const windowManagers = named(bundled, "windowManagerPlugins");
+                const bspwmCard = named(windowManagers, "bspwmSettingsCard");
+                const bspwmToggle = named(bspwmCard, "bspwmSettingsToggle");
+                root.check(bspwmToggle?.checked && !named(named(win.loadedPage, "personalPlugins"), "bspwmSettingsToggle"),
+                           "BSPWM Settings has a card under bundled Window managers");
+                root.check(named(windowManagers, "i3SettingsCard") && named(windowManagers, "sxhkdSettingsCard")
+                           && named(bundled, "gtkThemeCard") && named(bundled, "bspwmThemeCard"),
+                           "the bundled editors and theme integrations have their own cards");
+                root.check([bspwmToggle, named(bundled, "gtkThemeToggle")].every(toggle => toggle
+                           && toggle.x + toggle.width <= toggle.parent.width), "the switches fit inside their card headers");
+                bspwmToggle?.keyActivate();
+                root.check(!settings.bspwmSettingsEnabled && Services.Wm.backend === "i3",
+                           "the BSPWM card's switch changes only its settings preference");
+                bspwmToggle?.keyActivate();
                 win.openPage("i3_integration");
                 root.check(win.pageId === "plugins" && !tabs.pageById("i3_integration"),
                            "retired integration id routes to Plugins");
                 win.openPage("about");
                 search.text = "kde theme";
                 break;
+            }
             case 1:
                 root.check(win.visiblePages.map(p => p.id).join(",") === "plugins" && win.pageId === "plugins",
                            "KDE Theme search takes the user back to Plugins");

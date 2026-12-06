@@ -78,6 +78,27 @@ run_one() {
     cp -a "$root"/{assets,components,lib,panels,plugins,scripts,services,widgets} "$box/cfg/"
     cp "$root/tests/$name.qml" "$box/cfg/shell.qml"
     case "$name" in
+        sxhkdsettings)
+            mkdir -p "$box/home/.config/sxhkd" "$box/home/.local/share/applications"
+            printf '%s\n' '# Applications' 'super + ~@b' '    gtk-launch revenant-test-calculator' \
+                '' '## Windows' 'super + q' '    bspc node --close' \
+                '' 'super + shift + {h,j,k,l}' '    bspc node -s {west,south,north,east}' \
+                '' '## Audio' 'super + {F11,F12}' '    pactl set-sink-volume @DEFAULT_SINK@ {-5%,+5%}' \
+                > "$box/home/.config/sxhkd/sxhkdrc"
+            printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Fixture Calculator' 'Exec=true' \
+                > "$box/home/.local/share/applications/revenant-test-calculator.desktop"
+            mv "$box/cfg/scripts/sxhkd/key_editor.py" "$box/cfg/scripts/sxhkd/real_key_editor.py"
+            cat > "$box/cfg/scripts/sxhkd/key_editor.py" <<'PY'
+from pathlib import Path
+import runpy
+import sys
+
+if sys.argv[1:] == ['capture', 'cfg-settings']:
+    print('{"chord":"super + Return"}')
+else:
+    runpy.run_path(str(Path(__file__).with_name('real_key_editor.py')), run_name='__main__')
+PY
+            fixture_env=(DISPLAY= XDG_DATA_HOME="$box/home/.local/share") ;;
         bspwmbackend|bspwmoptions)
             mkdir -p "$box/home/bspwm-fake"
             cp "$root/tests/fixtures/bspwm-state.json" "$box/home/bspwm-fake/state.json"

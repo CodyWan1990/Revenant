@@ -10,13 +10,14 @@ import "../services" as Services
 ///   confirmText   the red button while armed (defaults to `text`)
 ///   keepText      the safe button while armed
 ///   timeoutMs     disarm after this long without a decision
+///   keepMouseConfirmation  keep a mouse-armed prompt through pointer and cursor changes
 ///   maxWidth      widest the armed row may get; a long question wraps
 ///   confirmed()   the only signal that should do the destructive thing
 ///
 /// Keyboard (KeyNavCursor leaf): Enter arms; while armed the highlight starts
 /// on Keep, Left/Right moves it between confirm and Keep, Enter takes it.
-/// Disarms on timeout, when the keyboard cursor leaves, or when the pointer
-/// leaves the control. arm() may also be called by the owner, e.g. when a
+/// Disarms on timeout. By default it also disarms when the keyboard cursor
+/// or pointer leaves the control. arm() may be called by the owner, e.g. when a
 /// switch asks before turning something off. Extracted from ServiceRow's
 /// "Are you sure?" box.
 Item {
@@ -27,6 +28,7 @@ Item {
     property string confirmText: text
     property string keepText: "Keep"
     property int timeoutMs: 4000
+    property bool keepMouseConfirmation: false
     property int buttonHeight: 28
     property string fontFamily: Services.Ui.uiFont
     property real maxWidth: parent ? parent.width : Services.Ui.proseWidth
@@ -40,9 +42,10 @@ Item {
 
     signal confirmed()
 
-    function arm() {
+    function arm(fromMouse = false) {
         if (!enabled)
             return;
+        priv.mouseArmed = fromMouse;
         priv.armed = true;
         priv.choice = 1;
         priv.pointerIn = false;
@@ -75,7 +78,7 @@ Item {
         resetTimer.restart();
     }
 
-    onCursorChanged: if (!cursor && armed) disarm()
+    onCursorChanged: if (!cursor && armed && !(keepMouseConfirmation && priv.mouseArmed)) disarm()
     onEnabledChanged: if (!enabled) disarm()
 
     implicitWidth: armed ? armedRow.implicitWidth : idleButton.implicitWidth
@@ -85,6 +88,7 @@ Item {
     QtObject {
         id: priv
         property bool armed: false
+        property bool mouseArmed: false
         property int choice: 1
         /// The pointer has been over the armed row since it armed.
         property bool pointerIn: false
@@ -104,7 +108,7 @@ Item {
         buttonHeight: root.buttonHeight
         hoverColor: Services.Colors.red
         cursor: root.cursor
-        onClicked: root.arm()
+        onClicked: root.arm(true)
     }
 
     Row {
@@ -117,6 +121,7 @@ Item {
         // it to the next line), the pointer starts outside and must not
         // disarm it on the spot.
         HoverHandler {
+            enabled: !(root.keepMouseConfirmation && priv.mouseArmed)
             onHoveredChanged: {
                 if (hovered)
                     priv.pointerIn = true;

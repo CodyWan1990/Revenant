@@ -310,6 +310,7 @@ QtObject {
     /// Preference for the bundled i3 editors, independent of WM selection.
     property bool i3SettingsEnabled: true
     property bool bspwmSettingsEnabled: true
+    property bool sxhkdSettingsEnabled: false
     /// Only the global BSPWM options the user has applied from Settings.
     property var bspwmOptions: ({})
     property var bspwmWorkspacePlacement: []
@@ -390,6 +391,7 @@ QtObject {
         wmBackend: "wm.backend",
         i3SettingsEnabled: "plugins.i3Settings.enabled",
         bspwmSettingsEnabled: "plugins.bspwmSettings.enabled",
+        sxhkdSettingsEnabled: "plugins.sxhkdSettings.enabled",
         bspwmOptions: "plugins.bspwmSettings.options",
         bspwmWorkspacePlacement: "plugins.bspwmSettings.workspacePlacement",
         bspwmRemovedWorkspaces: "plugins.bspwmSettings.removedWorkspaces"

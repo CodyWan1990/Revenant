@@ -17,6 +17,7 @@ Rectangle {
     id: root
     /// The keybind editor page: bindings, selection and actions.
     required property var page
+    property bool showKeyCaps: true
 
     readonly property int rowHeight: Services.Ui.px(42)
     readonly property int headingHeight: Services.Ui.px(34)
@@ -151,10 +152,10 @@ Rectangle {
 
                     // Set: one key cap per key ("Super", "Shift", "Q").
                     Row {
-                        visible: !!shortcutRow.binding && !shortcutRow.binding.disabled
+                        visible: root.showKeyCaps && !!shortcutRow.binding && !shortcutRow.binding.disabled
                         spacing: 4
                         Repeater {
-                            model: shortcutRow.binding && !shortcutRow.binding.disabled
+                            model: root.showKeyCaps && shortcutRow.binding && !shortcutRow.binding.disabled
                                 ? (shortcutRow.binding.keys ?? "").split(" + ") : []
                             Rectangle {
                                 required property string modelData
@@ -173,6 +174,16 @@ Rectangle {
                                 }
                             }
                         }
+                    }
+
+                    Components.StyledText {
+                        visible: !root.showKeyCaps && !!shortcutRow.binding
+                        Layout.maximumWidth: parent.width * 0.45
+                        text: shortcutRow.binding?.keys ?? ""
+                        elide: Text.ElideRight
+                        font.family: Services.Ui.monoFont
+                        font.pixelSize: Services.Ui.textSmall
+                        color: shortcutRow.selected ? Services.Ui.menuSelectionText : Services.Colors.surfaceVariantText
                     }
                 }
             }

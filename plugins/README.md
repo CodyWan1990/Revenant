@@ -105,6 +105,8 @@ Turn off any competing personal `bspwm` theme hook before enabling the template.
 
 ## Use BSPWM Settings
 
+The bundled **BSPWM Settings** card is under **Settings → Shell → Plugins → Window managers**.
+
 Open **Settings → Window manager → Workspaces** (`settingsPage bspwm_workspaces`)
 to choose a monitor for each existing workspace. **Apply placement** moves
 the workspaces with their windows and saves the displayed assignments.
@@ -133,6 +135,41 @@ globally, including to existing desktops and windows.
 The **BSPWM Settings** switch controls whether these pages are shown. Saved
 values live under `plugins.bspwmSettings.options` in `settings.json`. Remove
 an option there to let `bspwmrc` set it again on the next BSPWM restart.
+
+## Use sxhkd Settings
+
+Enable **sxhkd Settings** under **Settings → Shell → Plugins**, then open
+**Window manager → sxhkd Keybinds** (`settingsPage sxhkd_keybinds`). It edits
+the main config of your sxhkd daemon on this X display, including a custom
+file selected with `-c`. With no daemon running, it opens the default
+`${XDG_CONFIG_HOME:-$HOME/.config}/sxhkd/sxhkdrc`.
+
+Choose a shortcut to edit its hotkey, command or section. Enter a new section
+name to write a `## Heading` in the file. The editor also recognizes standalone
+`# Heading` comments at the start of a block. Unheaded shortcuts are listed
+under General. Existing entries stay in file order within their sections.
+
+**What it does** offers searchable BSPWM actions for windows, workspaces,
+monitors and sessions. Choose **Open an app** to search installed apps or
+**Custom command** to enter a command yourself. The list shows readable
+names for recognized commands and installed apps. A name you enter is saved
+above the binding as `# Action: Name`.
+
+Choose **Record keys** and press a key combination. Escape cancels. The
+recorder keeps release and replay flags when replacing a single chord. You
+can type chains, brace expansions, and other sxhkd syntax in **Hotkey**.
+
+Brace groups show individual shortcuts by default. Adding a group or editing
+or removing one of its shortcuts writes separate entries in the config.
+Four-way window focus, move, and swap have **Arrow keys** and **Vim keys**
+layouts. Use **Split into 4 shortcuts** to customize those directions
+individually. Cyclic hotkeys and advanced groups that require their original
+syntax stay grouped.
+
+**Reload sxhkd** asks the running daemon to read the saved file. Use
+**Refresh from disk** to pick up external edits. The editor checks for
+complete binding entries and duplicate hotkey expressions. sxhkd handles
+full hotkey syntax and expansion when it reloads.
 
 ## Use personal theme scripts
 
