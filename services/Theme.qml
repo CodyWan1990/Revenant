@@ -160,7 +160,6 @@ QtObject {
         internal.setupSlug = root.activeSlug;
         const args = [Services.Paths.configDir, JSON.stringify([id]),
             internal.capturePalette(root.pathFor(internal.setupSlug)), JSON.stringify(Services.Settings.themeHooksDisabled)];
-        if (Services.Wm.backend === "i3") args.push("i3");
         internal.templateWorker.run("setup", args);
     }
 

@@ -296,24 +296,33 @@ def main(args):
     valid = {'apply': (1,), 'place': (1,), 'add': (1,), 'edit': (1,), 'restore': (2, 3, 4)}
     if len(values) not in valid.get(operation, ()):
         raise ValueError('Expected a BSPWM configuration action.')
-    changes = json.loads(values[0])
     directory.mkdir(parents=True, exist_ok=True)
     fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
-        if operation == 'place':
-            return apply_placement(changes)
-        if operation == 'add':
-            return add_workspace(changes)
-        if operation == 'edit':
-            return edit_workspace(changes)
-        result = apply_options(changes) if changes or operation == 'apply' else {}
-        if operation == 'restore' and values[1] == 'theme':
+        if operation != 'restore':
+            changes = json.loads(values[0])
+            if operation == 'place':
+                return apply_placement(changes)
+            if operation == 'add':
+                return add_workspace(changes)
+            if operation == 'edit':
+                return edit_workspace(changes)
+            return apply_options(changes)
+
+        result = {}
+        try:
+            changes = json.loads(values[0])
+            if changes != {}:
+                result = apply_options(changes)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            result['warning'] = str(error)
+        if values[1] == 'theme':
             try:
                 restore_palette(directory)
             except (OSError, ValueError, subprocess.SubprocessError) as error:
                 result['warning'] = '\n'.join(filter(None, (result.get('warning'), str(error))))
-        if operation == 'restore' and len(values) >= 3:
+        if len(values) >= 3:
             try:
                 placement = json.loads(values[2])
                 removed = json.loads(values[3]) if len(values) == 4 else []

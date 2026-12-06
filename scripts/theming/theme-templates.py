@@ -622,7 +622,7 @@ def xsettings_config(config_path, current, slot, *, running=False):
     edit_app_config(config_path.parent, Path(config_path.name), update)
 
 
-def setup_xsettings(config, *, write, i3):
+def setup_xsettings(config, *, write):
     if not os.environ.get('DISPLAY'):
         raise ValueError('GTK3 live switching needs an X11 session.')
     if not all(shutil.which(tool) for tool in ('xsettingsd', 'dump_xsettings')):
@@ -631,7 +631,7 @@ def setup_xsettings(config, *, write, i3):
         try:
             config_path, pidfd, live_theme = xsettingsd_provider(stack)
         except NoXSettingsProvider as error:
-            if not write or not i3:
+            if not write:
                 raise
             screen = str(error.screen)
         else:
@@ -670,7 +670,7 @@ def setup_xsettings(config, *, write, i3):
     raise ValueError('xsettingsd did not report the new GTK3 theme.')
 
 
-def setup_gtk(logical, *, write, i3=False):
+def setup_gtk(logical, *, write):
     gtk = logical / 'integrations/gtk'
     gtk4 = edit_app_config(logical.parent, Path('gtk-4.0/gtk.css'),
                            lambda original: gtk4_settings(original, gtk / 'gtk4.css'), write=write)
@@ -680,7 +680,7 @@ def setup_gtk(logical, *, write, i3=False):
         for slot in GTK_SLOTS:
             if not theme_link(gtk_data_home(), Path('themes') / slot, gtk / slot, write=write):
                 return {'ready': False, 'message': 'GTK4 connected. Set up GTK3 for live switching.' if gtk4 else ''}
-        setup_xsettings(logical.parent, write=write, i3=i3)
+        setup_xsettings(logical.parent, write=write)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         return {'ready': False, 'message': f'GTK4 connected. {error}' if write or gtk4 else ''}
     return {'ready': bool(write or gtk4), 'message': 'Ready. Reopen libadwaita apps to load the palette.' if write or gtk4 else ''}
@@ -746,7 +746,7 @@ def setup_status(logical):
     return results
 
 
-def apply(logical, ids, raw_palette, disabled, *, setup=False, i3=False):
+def apply(logical, ids, raw_palette, disabled, *, setup=False):
     root = template_root(logical)
     if not isinstance(raw_palette, dict) or any(
             not isinstance(raw_palette.get(role), str) or not HEX.fullmatch(raw_palette[role]) for role in ROLES):
@@ -796,7 +796,7 @@ def apply(logical, ids, raw_palette, disabled, *, setup=False, i3=False):
                 elif app == 'gtk':
                     message = gtk_files(root, palette, put, live=not setup)
                     if setup:
-                        results[app] = setup_gtk(logical, write=True, i3=i3)
+                        results[app] = setup_gtk(logical, write=True)
                         continue
                 elif app == 'kde':
                     message = kde_scheme(root, logical, palette, put)
@@ -827,9 +827,9 @@ if __name__ == '__main__':
             template_root(Path(config))
             results = {'kitty': kitty_config(Path(config), False)}
         elif op in ('apply', 'setup'):
-            selected, colours, off, *options = args
+            selected, colours, off = args
             results = apply(Path(config), json.loads(selected), json.loads(colours), json.loads(off),
-                            setup=op == 'setup', i3=options == ['i3'])
+                            setup=op == 'setup')
         else:
             raise ValueError('Expected a theme template action.')
         print(json.dumps({'templates': results}))

@@ -111,7 +111,7 @@ class ThemeTemplatesTest(unittest.TestCase):
         self.assertEqual(config.stat().st_ino, previous)
         self.assertEqual(list(config.parent.glob('qt5ct.conf.before-revenant-*')), [backup])
 
-    def test_gtk_setup_connects_both_versions_and_starts_xsettingsd_once(self):
+    def test_gtk_setup_connects_both_versions_and_starts_xsettingsd_once_on_bspwm(self):
         base = self.home / 'share/themes/adw-gtk3-dark/gtk-3.0'
         base.mkdir(parents=True)
         for leaf in ('gtk.css', 'gtk-dark.css'):
@@ -126,7 +126,7 @@ class ThemeTemplatesTest(unittest.TestCase):
         gtk3.write_bytes(b'Gtk/CursorThemeSize 24\nNet/ThemeName "Adwaita"\n')
         gtk3.chmod(0o644)
         active = None
-        with patch.dict(os.environ, {**self.env, 'DISPLAY': ':fixture'}, clear=True):
+        with patch.dict(os.environ, {**self.env, 'DISPLAY': ':fixture', 'REVENANT_WM_BACKEND': 'bspwm'}, clear=True):
             worker = runpy.run_path(str(WORKER))
             apply = worker['apply']
 
@@ -143,10 +143,10 @@ class ThemeTemplatesTest(unittest.TestCase):
             with (patch.dict(apply.__globals__, xsettingsd_provider=provider),
                   patch.object(subprocess, 'Popen', side_effect=start) as launch,
                   patch.object(worker['shutil'], 'which', return_value='/bin/xsettingsd')):
-                result = apply(self.root, ['gtk'], PALETTE, [], setup=True, i3=True)['gtk']
+                result = apply(self.root, ['gtk'], PALETTE, [], setup=True)['gtk']
                 self.assertTrue(result.get('ready'), result)
                 self.assertTrue(worker['setup_status'](self.root)['gtk']['ready'])
-                self.assertTrue(apply(self.root, ['gtk'], PALETTE, [], setup=True, i3=True)['gtk']['ready'])
+                self.assertTrue(apply(self.root, ['gtk'], PALETTE, [], setup=True)['gtk']['ready'])
                 self.assertEqual(launch.call_count, 1)
         self.assertEqual(gtk3.read_bytes(), b'Gtk/CursorThemeSize 24\nNet/ThemeName "RevenantGtkA"\n')
         self.assertEqual(gtk4.read_bytes().splitlines()[0], original.splitlines()[0])

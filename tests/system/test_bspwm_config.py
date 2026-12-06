@@ -1,13 +1,26 @@
 from pathlib import Path
 import runpy
+from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 helper = runpy.run_path(str(Path(__file__).resolve().parents[2] / 'scripts/bspwm/bspwm_config.py'))
 
 
 class BspwmConfigTest(unittest.TestCase):
+    def test_stale_options_do_not_block_palette_or_workspace_restore(self):
+        restore = helper['main']
+        palette = Mock()
+        placement = Mock(return_value={'warning': ''})
+        with TemporaryDirectory() as directory, patch.dict(
+                restore.__globals__, restore_palette=palette, apply_placement=placement):
+            result = restore(['restore', directory, '{"unknown":42}', 'theme',
+                              '[{"workspace":"1","output":"main"}]'])
+        palette.assert_called_once_with(Path(directory))
+        placement.assert_called_once_with([{'workspace': '1', 'output': 'main'}], restoring=True, removed=[])
+        self.assertEqual(result['warning'], 'Unknown BSPWM option.')
+
     def test_workspace_add_rejects_duplicate_and_invalid_names(self):
         add = helper['add_workspace']
         state = ({'main': 100}, {'taken': None}, {})

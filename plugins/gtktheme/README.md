@@ -3,10 +3,11 @@
 ## Opt in
 
 In **Settings → Shell → Plugins → GTK Theme**, choose **Set up and enable**
-to import the libadwaita palette and link the GTK3 themes. On i3, setup starts
+to import the libadwaita palette and link the GTK3 themes. Setup starts
 `xsettingsd` if the current X11 screen has no XSETTINGS provider. If another
 provider is active, select a generated GTK3 theme in that desktop's settings.
-On the Revenant i3 starter, `xsettingsd` starts again at the next login.
+To start `xsettingsd` again at login, add it to your session startup. The
+Revenant i3 starter already does this.
 
 ## Manual setup
 
