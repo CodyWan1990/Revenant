@@ -59,7 +59,7 @@ RowLayout {
             Layout.fillWidth: root.fill
             Layout.preferredWidth: tabContent.implicitWidth + (root.fill ? 20 : 24)
             Layout.minimumWidth: tabContent.implicitWidth + 12
-            implicitHeight: 34
+            implicitHeight: Math.max(34, tabContent.implicitHeight + Services.Ui.spaceSm)
             radius: Services.Ui.radiusMd
             color: isCurrent ? Services.Colors.primaryContainer
                 : tabArea.containsMouse ? Services.Colors.surfaceContainerHighest : "transparent"
@@ -100,7 +100,7 @@ RowLayout {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: tab.count > 0
                     width: Math.max(18, countText.implicitWidth + 8)
-                    height: 18
+                    height: Math.max(18, countText.implicitHeight + Services.Ui.spaceXs)
                     radius: Services.Ui.radiusSm
                     color: tab.isCurrent ? Services.Colors.accent : Services.Colors.surfaceContainerHighest
                     Text {

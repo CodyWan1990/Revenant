@@ -7,6 +7,7 @@ RowLayout {
     id: root
 
     property var player: null
+    property string fontFamily: Services.Ui.monoFont
     property int artSize: 64
     property int titleSize: Services.Ui.textSubtitle
     property int artistSize: Services.Ui.textBody
@@ -48,6 +49,7 @@ RowLayout {
 
         StyledText {
             width: parent.width
+            font.family: root.fontFamily
             text: root.player?.trackTitle ?? ""
             color: Services.Colors.foreground
             font.pixelSize: root.titleSize
@@ -56,6 +58,7 @@ RowLayout {
         }
         StyledText {
             width: parent.width
+            font.family: root.fontFamily
             text: root.player?.trackArtist ?? ""
             color: Services.Colors.surfaceVariantText
             font.pixelSize: root.artistSize
@@ -64,6 +67,7 @@ RowLayout {
         }
         StyledText {
             width: parent.width
+            font.family: root.fontFamily
             text: root.player?.trackAlbum ?? ""
             color: Services.Colors.surfaceVariantText
             font.pixelSize: root.albumSize

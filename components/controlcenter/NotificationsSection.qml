@@ -15,7 +15,8 @@ Column {
 
     Components.StyledText {
         text: "No notifications"
-        color: Services.Colors.color8
+        color: Services.Colors.surfaceVariantText
+        font.family: Services.Ui.uiFont
         font.pixelSize: Services.Ui.textBody
         visible: Services.NotifManager.history.length === 0
     }

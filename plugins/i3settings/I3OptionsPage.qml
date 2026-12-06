@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 import "../../services" as Services
 import "../../components" as Components
 import "../../components/settings" as SettingsUi
@@ -10,9 +11,10 @@ import "../../lib" as Lib
 SettingsUi.SettingsPage {
     id: root
     anchors.fill: parent
-    horizontalPadding: 24
+    horizontalPadding: Services.Ui.spaceXl
     // Room for the floating apply bar, so it never covers the last setting.
-    trailingScrollPadding: 32 + (floatingBar.visible ? floatingBar.height + 16 : 0)
+    trailingScrollPadding: 2 * Services.Ui.spaceLg
+        + (floatingBar.visible ? floatingBar.height + Services.Ui.spaceLg : 0)
 
     property var saved: ({})
     property var draft: ({})
@@ -154,14 +156,11 @@ SettingsUi.SettingsPage {
             + "break your setup. Settings you haven't changed use i3's defaults."
 
         Row {
-            spacing: 8
+            spacing: Services.Ui.spaceSm
             visible: root.dirty
 
-            Components.TextButton {
+            SettingsUi.PrimaryButton {
                 text: root.changeCount === 1 ? "Apply 1 change" : "Apply " + root.changeCount + " changes"
-                fontBold: true
-                idleColor: Services.Colors.accent
-                idleTextColor: Services.Colors.background
                 enabled: root.ready && !i3Options.running
                 onClicked: root.run("apply")
             }
@@ -263,7 +262,7 @@ SettingsUi.SettingsPage {
 
                 Column {
                     width: parent.width
-                    spacing: 6
+                    spacing: Services.Ui.spaceSm
 
                     Components.SegmentedControl {
                         model: root.borderStyleChoices
@@ -468,30 +467,30 @@ SettingsUi.SettingsPage {
         visible: root.dirty && root.contentY > statusCard.y + statusCard.height
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 16
-        width: barRow.implicitWidth + 32
-        height: barRow.implicitHeight + 20
+        anchors.bottomMargin: Services.Ui.spaceLg
+        width: Math.min(root.rowWidth, barRow.implicitWidth + 2 * Services.Ui.spaceLg)
+        height: barRow.implicitHeight + 2 * Services.Ui.spaceSm
         radius: Services.Ui.radiusLg
         color: Services.Ui.panelColor
-        border.color: Services.Colors.accent
-        border.width: 1
+        border.color: Services.Ui.frameColor
+        border.width: Services.Ui.frameWidth
 
-        Row {
+        RowLayout {
             id: barRow
             anchors.centerIn: parent
-            spacing: 12
+            width: Math.max(0, parent.width - 2 * Services.Ui.spaceLg)
+            spacing: Services.Ui.spaceSm
 
             Components.StyledText {
-                anchors.verticalCenter: parent.verticalCenter
+                Layout.fillWidth: true
+                font.family: Services.Ui.uiFont
+                elide: Text.ElideRight
                 text: root.changeCount === 1 ? "1 unsaved change" : root.changeCount + " unsaved changes"
                 color: Services.Colors.foreground
                 font.pixelSize: Services.Ui.textBody
             }
-            Components.TextButton {
+            SettingsUi.PrimaryButton {
                 text: "Apply"
-                fontBold: true
-                idleColor: Services.Colors.accent
-                idleTextColor: Services.Colors.background
                 enabled: root.ready && !i3Options.running
                 onClicked: root.run("apply")
             }

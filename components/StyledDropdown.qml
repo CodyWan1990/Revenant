@@ -13,7 +13,8 @@ Item {
     implicitHeight: headerHeight + (expanded ? listBox.height + 8 : 0)
 
     property string label: ""
-    property int headerHeight: 48
+    property int headerHeight: Math.max(48, choiceHeight + Services.Ui.spaceMd)
+    readonly property int choiceHeight: Services.Ui.fieldHeight
     property var model: []
     property string currentValue: ""
     property var descriptions: ({})
@@ -31,6 +32,7 @@ Item {
     property bool paletteSwatches: false
     /// Width of the label column; widen it for long setting names.
     property int labelWidth: Services.Ui.labelWidth
+    readonly property int fittedLabelWidth: Services.Ui.fitLabel(width, labelWidth)
     /// Shown while nothing is chosen.
     property string placeholder: "(none)"
     /// Keyboard cursor within shownModel; -1 = nothing highlighted.
@@ -116,7 +118,7 @@ Item {
     onShownModelChanged: if (expanded && highlight >= (shownModel ?? []).length) highlight = 0
 
     Behavior on implicitHeight {
-        NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+        NumberAnimation { duration: Services.Ui.durOpen; easing.type: Easing.OutCubic }
     }
 
     // Holds focus while the list is open so arrows and Enter reach it. Sits
@@ -153,17 +155,18 @@ Item {
                     font.family: Services.Ui.uiFont
                     font.pixelSize: Services.Ui.textBodyLarge
                     font.bold: root.cursor
-                    Layout.preferredWidth: root.labelWidth
+                    Layout.preferredWidth: root.fittedLabelWidth
+                    elide: Text.ElideRight
                     visible: root.label !== ""
                 }
 
                 Rectangle {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 32
+                    Layout.preferredHeight: root.choiceHeight
                     radius: Services.Ui.radiusSm
-                    color: Services.Colors.color0
+                    color: Services.Ui.fieldColor
                     border.color: root.expanded || root.cursor ? Services.Colors.accent
-                                                               : Services.Colors.color8
+                                                               : Services.Ui.subtleBorder
                     border.width: root.cursor ? 2 : 1
 
                     RowLayout {
@@ -181,7 +184,7 @@ Item {
 
                         StyledText {
                             text: root.currentValue ? root.labelOf(root.currentValue) : root.placeholder
-                            color: root.currentValue ? Services.Colors.foreground : Services.Colors.color8
+                            color: root.currentValue ? Services.Colors.foreground : Services.Colors.surfaceVariantText
                             font.pixelSize: Services.Ui.textBodyLarge
                             Layout.fillWidth: !currentDescription.visible
                             elide: Text.ElideRight
@@ -206,7 +209,7 @@ Item {
                         Text {
                             textFormat: Text.PlainText
                             text: root.expanded ? "▲" : "▼"
-                            color: Services.Colors.color8
+                            color: Services.Colors.surfaceVariantText
                             font.pixelSize: Services.Ui.textMicro
                         }
                     }
@@ -222,10 +225,11 @@ Item {
         Rectangle {
             id: listBox
             width: parent.width
-            height: root.expanded ? (filterRow.height + Math.min(optionsList.count * 32, root.maxListHeight)) : 0
-            color: Services.Colors.color0
-            border.color: Services.Colors.color8
+            height: root.expanded ? (filterRow.height + Math.min(optionsList.count * root.choiceHeight, root.maxListHeight)) : 0
+            color: Services.Ui.fieldColor
+            border.color: Services.Ui.subtleBorder
             border.width: root.expanded ? 1 : 0
+            radius: Services.Ui.radiusSm
             clip: true
             visible: root.expanded
 
@@ -235,7 +239,7 @@ Item {
                 Item {
                     id: filterRow
                     width: parent.width
-                    height: root.filterable ? 30 : 0
+                    height: root.filterable ? root.choiceHeight : 0
                     visible: root.filterable
 
                     TextInput {
@@ -265,7 +269,7 @@ Item {
                         anchors.leftMargin: 12
                         anchors.verticalCenter: parent.verticalCenter
                         text: "Type to filter..."
-                        color: Services.Colors.color8
+                        color: Services.Colors.surfaceVariantText
                         font.pixelSize: Services.Ui.textBody
                         visible: filterInput.text.length === 0
                     }
@@ -274,7 +278,7 @@ Item {
                         anchors.bottom: parent.bottom
                         width: parent.width
                         height: 1
-                        color: Services.Colors.color8
+                        color: Services.Colors.surfaceVariantText
                     }
                 }
 
@@ -285,14 +289,13 @@ Item {
                     contentHeight: optionsCol.implicitHeight
                     clip: true
 
-                    /// Scroll the keyboard cursor into view. Rows are a fixed
-                    /// 32px, so this is arithmetic rather than item lookup.
+                    /// Scroll the keyboard cursor into view using the shared row height.
                     function ensureVisible(index) {
-                        const top = index * 32;
+                        const top = index * root.choiceHeight;
                         if (top < contentY)
                             contentY = top;
-                        else if (top + 32 > contentY + height)
-                            contentY = top + 32 - height;
+                        else if (top + root.choiceHeight > contentY + height)
+                            contentY = top + root.choiceHeight - height;
                     }
 
                     Column {
@@ -307,13 +310,15 @@ Item {
                                 id: optionRow
                                 required property string modelData
                                 required property int index
-                                readonly property bool active: optionHover.containsMouse
-                                    || index === root.highlight
+                                readonly property bool chosen: modelData === root.currentValue
+                                readonly property bool highlighted: index === root.highlight
                                 width: parent.width
-                                height: 32
-                                color: active
-                                    ? Services.Colors.accent
-                                    : (modelData === root.currentValue ? Services.Colors.accentAlpha(0.2) : "transparent")
+                                height: root.choiceHeight
+                                radius: Services.Ui.radiusSm
+                                color: chosen ? Services.Ui.menuSelectionColor
+                                    : highlighted || optionHover.containsMouse ? Services.Ui.menuHoverColor : "transparent"
+                                border.color: Services.Colors.accent
+                                border.width: highlighted ? 1 : 0
 
                                 Rectangle {
                                     visible: root.paletteSwatches && modelData !== "auto"
@@ -336,8 +341,7 @@ Item {
 
                                     StyledText {
                                         text: root.labelOf(optionRow.modelData)
-                                        color: optionRow.active ? Services.Colors.background
-                                            : (modelData === root.currentValue ? Services.Colors.accent : Services.Colors.foreground)
+                                        color: optionRow.chosen ? Services.Ui.menuSelectionText : Services.Colors.foreground
                                         font.pixelSize: Services.Ui.textBodyLarge
                                         font.bold: modelData === root.currentValue
                                         Layout.fillWidth: !optionDescription.visible
@@ -350,7 +354,7 @@ Item {
                                         visible: description !== ""
                                         text: "(" + description + ")"
                                         font.pixelSize: Services.Ui.textCaption
-                                        color: optionRow.active ? Services.Colors.background : Services.Colors.surfaceVariantText
+                                        color: optionRow.chosen ? Services.Ui.menuSelectionText : Services.Colors.surfaceVariantText
                                         Layout.fillWidth: true
                                         elide: Text.ElideRight
                                     }
@@ -358,6 +362,13 @@ Item {
                                     SwatchRow {
                                         visible: colors.length > 0
                                         colors: root.swatches[optionRow.modelData] ?? []
+                                    }
+
+                                    StyledText {
+                                        text: "✓"
+                                        opacity: optionRow.chosen ? 1 : 0
+                                        color: Services.Ui.menuSelectionText
+                                        font.pixelSize: Services.Ui.textBody
                                     }
                                 }
 

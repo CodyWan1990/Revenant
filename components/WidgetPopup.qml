@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import Quickshell
 import Quickshell.Io
 import "../services" as Services
@@ -28,9 +29,14 @@ PopupWindow {
     property int contentWidth: 320
     property color accentColor: Services.Colors.color1
     property int contentHeight: -1  // -1 = auto from children
-    property int contentMargins: 16
+    property int contentMargins: Services.Ui.spaceLg
+    property string title: ""
+    property string titleIcon: ""
+    property bool showCloseButton: false
+    // Shared panels can pick an appearance source without moving their anchor.
+    property Item appearanceWidget: parentWidget
 
-    readonly property var widgetInstance: instanceOf(parentWidget)
+    readonly property var widgetInstance: instanceOf(appearanceWidget)
     // `widget: var`: bar widget roots are duck-typed; `instance` is theirs.
     function instanceOf(widget: var): var { return widget?.instance ?? null; }
     readonly property string surfaceOverride: widgetInstance?.surface ?? "inherit"
@@ -39,6 +45,7 @@ PopupWindow {
     readonly property string surface: BarStyle.effectiveSurface(barProfile.widgetStyle, surfaceOverride)
     readonly property bool segmented: surface === "pill" && surfaceOverride === "inherit"
         && barProfile.widgetStyle === "segments"
+    readonly property string widgetIconSet: widgetInstance?.iconSet ?? "auto"
     readonly property color widgetAccent: Services.Colors.byKey(widgetInstance?.color, accentColor)
 
     property int fadeInDuration: Services.Ui.durOpen
@@ -57,10 +64,21 @@ PopupWindow {
     // The options editor's preview bar is no window to anchor to.
     anchor.window: bar?.preview === true ? null : bar
     anchor.rect.y: popup.bottomBar ? -popup.implicitHeight : (bar?.implicitHeight ?? 0)
-    implicitWidth: contentWidth
-    implicitHeight: popup.contentHeight >= 0
-        ? popup.contentHeight
-        : innerContent.childrenRect.height + popup.contentMargins * 2
+    readonly property bool bodyOverflows: contentHeight < 0 && viewport.contentHeight > viewport.height
+    readonly property int availableWidth: bar?.screen?.width ?? bar?.width ?? contentWidth
+    readonly property int availableHeight: (bar?.screen?.height ?? 1080) - (bar?.implicitHeight ?? 0)
+    readonly property real horizontalInset: Math.min(xClamp, Math.max(0, (availableWidth - 1) / 2))
+    readonly property real headerSpace: title !== "" ? heading.implicitHeight + Services.Ui.spaceMd : 0
+    readonly property real verticalMargins: Math.min(contentMargins, Math.max(0, (availableHeight - 1) / 2))
+    property real widgetX: 0
+
+    anchor.rect.x: Math.round(Math.max(horizontalInset, Math.min(
+        !parentWidget ? availableWidth - width - horizontalInset
+            : alignLeft ? widgetX + xOffset : widgetX + (parentWidget.width - width) / 2 + xOffset,
+        availableWidth - width - horizontalInset)))
+    implicitWidth: Math.max(1, Math.min(contentWidth, availableWidth - horizontalInset * 2))
+    implicitHeight: Math.max(1, Math.min(availableHeight, contentHeight >= 0
+        ? contentHeight : Math.ceil(headerSpace + innerContent.childrenRect.height + verticalMargins * 2)))
     color: Services.Ui.panelColor
     visible: false
 
@@ -125,17 +143,8 @@ PopupWindow {
             Services.Ui.openPopup.close();
         Services.Ui.openPopup = popup;
 
-        let x;
-        if (!parentWidget) {
-            x = (bar?.width ?? 0) - contentWidth - xClamp;
-        } else {
-            let pos = parentWidget.mapToItem(null, 0, 0);
-            x = alignLeft
-                ? pos.x + xOffset
-                : pos.x - contentWidth / 2 + parentWidget.width / 2 + xOffset;
-        }
-        let maxX = (bar?.width ?? 0) - contentWidth - xClamp;
-        anchor.rect.x = Math.round(Math.max(xClamp, Math.min(x, maxX)));  // qmllint disable unresolved-type
+        widgetX = parentWidget ? parentWidget.mapToItem(null, 0, 0).x : 0;
+        viewport.contentY = 0;
 
         contentRect.opacity = 0;
         visible = true;
@@ -162,32 +171,53 @@ PopupWindow {
     Rectangle {
         id: contentRect
         anchors.fill: parent
-        color: popup.parentWidget && popup.surface === "pill"
-            ? (popup.bar?.widgetSurfaceColor ?? Services.Colors.widgetSurface) : Services.Ui.panelColor
-        radius: !popup.parentWidget ? Services.Ui.radiusLg
-            : popup.surface === "pill" && !popup.segmented ? popup.barProfile.pillRadius : Services.Ui.radiusMd
-        border.color: !popup.parentWidget && !Services.Ui.accentFrame ? Services.Colors.outlineVariant
-            : !popup.parentWidget || popup.surface === "polybar" ? popup.widgetAccent : Services.Colors.outlineVariant
-        border.width: !popup.parentWidget ? Services.Ui.frameWidth
-            : popup.surface === "polybar" ? 2 : Services.Ui.surfaceStyle === "flat" ? 0 : 1
+        color: Services.Ui.panelColor
+        radius: Services.Ui.radiusLg
+        border.color: Services.Ui.frameColor
+        border.width: Services.Ui.frameWidth
         opacity: 0
 
-        // The accent edge on the bar side. Placed with `y`, not by switching
-        // anchors.top / anchors.bottom: moving the bar to the bottom and back
-        // briefly set both, stretching this 2px strip over the popup, and the
-        // constant `height: 2` never re-applied once the anchor was cleared.
-        Rectangle {
-            visible: popup.parentWidget !== null && popup.segmented
-            width: parent.width
-            height: 2
-            y: popup.bottomBar ? parent.height - height : 0
-            color: popup.widgetAccent
+        PopupHeader {
+            id: heading
+            x: viewport.x
+            y: popup.verticalMargins
+            width: viewport.width
+            visible: popup.title !== ""
+            text: popup.title
+            icon: popup.titleIcon
+            iconSet: popup.widgetIconSet
+            accentColor: popup.widgetAccent
+            showClose: popup.showCloseButton
+            onCloseClicked: popup.close()
         }
 
-        Item {
-            id: innerContent
+        Flickable {
+            id: viewport
             anchors.fill: parent
-            anchors.margins: popup.contentMargins
+            anchors.leftMargin: Math.min(popup.contentMargins, Math.max(0, (contentRect.width - 1) / 2))
+            anchors.rightMargin: anchors.leftMargin
+            anchors.topMargin: popup.verticalMargins + popup.headerSpace
+            anchors.bottomMargin: popup.verticalMargins
+            contentWidth: width
+            contentHeight: popup.contentHeight < 0 ? Math.max(height, innerContent.childrenRect.height) : height
+            interactive: popup.bodyOverflows
+            flickableDirection: Flickable.VerticalFlick
+            Controls.ScrollBar.vertical: SurfaceScrollBar {
+                parent: contentRect
+                x: viewport.x + viewport.width
+                y: viewport.y
+                height: viewport.height
+                visible: popup.bodyOverflows
+                z: 1
+            }
+            boundsBehavior: Flickable.StopAtBounds
+            clip: true
+
+            Item {
+                id: innerContent
+                width: viewport.width
+                height: viewport.height
+            }
         }
     }
 }

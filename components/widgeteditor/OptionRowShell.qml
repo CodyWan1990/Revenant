@@ -77,7 +77,7 @@ Item {
     Column {
         id: labelColumn
         width: root.labelWidth - (root.wide ? root.gap : 0)
-        spacing: 2
+        spacing: Services.Ui.spaceXs
         visible: root.keyed
 
         Row {
@@ -91,7 +91,7 @@ Item {
                 font.family: Services.Ui.uiFont
                 font.pixelSize: Services.Ui.textBodyLarge
                 font.bold: true
-                wrapMode: Text.WordWrap
+                wrapMode: Text.Wrap
             }
             // Changed from its default.
             Rectangle {

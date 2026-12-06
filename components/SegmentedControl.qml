@@ -7,11 +7,12 @@ import "../services" as Services
 Item {
     id: control
     width: parent?.width ?? 0
-    height: 40
+    height: Math.max(40, Services.Ui.textBody + Services.Ui.spaceLg)
     // Item.enabled already stops the delegates' MouseAreas, so setting it is
     // the whole disabled state; this just makes it visible.
     opacity: Services.Ui.enabledOpacity(control)
 
+    property color accentColor: Services.Colors.accent
     property string label: ""
     property var model: []
     property string currentValue: ""
@@ -21,6 +22,7 @@ Item {
     property string textRole: ""
     /// Width of the label column; widen it for long setting names.
     property int labelWidth: Services.Ui.labelWidth
+    readonly property int fittedLabelWidth: Services.Ui.fitLabel(width, labelWidth)
     /// Set by a host whose keyboard cursor is on this row.
     property bool cursor: false
 
@@ -79,7 +81,8 @@ Item {
             font.family: Services.Ui.uiFont
             font.pixelSize: Services.Ui.textBodyLarge
             font.bold: control.cursor
-            Layout.preferredWidth: control.labelWidth
+            Layout.preferredWidth: control.fittedLabelWidth
+            elide: Text.ElideRight
         }
 
         Rectangle {
@@ -89,10 +92,10 @@ Item {
             readonly property real segmentHeight: height - 2 * pad
 
             Layout.fillWidth: true
-            Layout.preferredHeight: 32
+            Layout.preferredHeight: control.height - Services.Ui.spaceSm
             radius: Services.Ui.radiusSm
             color: Services.Ui.fieldColor
-            border.color: Services.Colors.accent
+            border.color: control.accentColor
             border.width: control.cursor ? 2 : 0
 
             Rectangle {
@@ -103,7 +106,7 @@ Item {
                 height: track.segmentHeight
                 radius: Services.Ui.radiusSm
                 color: Services.Colors.primaryContainer
-                border.color: Services.Colors.accent
+                border.color: control.accentColor
                 border.width: 1
 
                 Behavior on x { NumberAnimation { duration: Services.Ui.durOpen; easing.type: Easing.OutCubic } }

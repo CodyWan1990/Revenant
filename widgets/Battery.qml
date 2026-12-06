@@ -75,16 +75,13 @@ Item {
         bar: root.bar
         parentWidget: root
         contentWidth: 300
+        title: "Battery"
+        titleIcon: "power"
         accentColor: Services.Colors.batteryUnderline
 
         Column {
             width: parent.width
-            spacing: 12
-
-            Components.PopupHeader {
-                text: "🔋 Battery"
-                separatorOpacity: 0.3
-            }
+            spacing: Services.Ui.spaceMd
 
             Components.StyledText {
                 anchors.horizontalCenter: parent.horizontalCenter

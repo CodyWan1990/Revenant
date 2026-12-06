@@ -42,11 +42,11 @@ BarUi.BarWidget {
         id: themePopup
         bar: root.bar
         parentWidget: root
-        contentWidth: Math.min(root.instance.popupWidth ?? 460, (bar?.screen?.width ?? 916) - 16)
+        title: "Themes & wallpapers"
+        titleIcon: "theme"
+        contentWidth: root.instance.popupWidth ?? 460
         contentHeight: Math.min(root.instance.maxPopupHeight ?? 560,
-            (bar?.screen?.height ?? 1300) - (bar?.implicitHeight ?? 0) - 8,
-            hubHeader.height + Math.ceil(library.count / library.columns) * library.cellHeight + contentMargins * 2)
-        contentMargins: Services.Ui.spaceMd
+            headerSpace + hubHeader.height + Math.ceil(library.count / library.columns) * library.cellHeight + contentMargins * 2)
         accentColor: Services.Colors.color5
 
         onOpening: { Services.Theme.refresh(); Services.Wallpaper.refresh(); }

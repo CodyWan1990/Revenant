@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import Quickshell
 import "../../../services" as Services
 import "../../../components" as Components
@@ -10,9 +11,12 @@ import "../../../components/widgeteditor" as WidgetEditorUi
 Flickable {
     id: root
     anchors.fill: parent
-    contentHeight: col.implicitHeight + 16
+    contentHeight: col.implicitHeight + Services.Ui.spaceLg
     clip: true
     boundsBehavior: Flickable.StopAtBounds
+    Controls.ScrollBar.vertical: Components.SurfaceScrollBar {
+        visible: !editor.active && root.contentHeight > root.height
+    }
     interactive: draggingId === "" && editingId === ""
 
     readonly property var activeNav: editor.item ?? nav
@@ -80,6 +84,7 @@ Flickable {
     readonly property string layoutTarget: Services.Settings.barEditOutput
     readonly property var profile: Services.Settings.barFor(layoutTarget)
     onLayoutTargetChanged: {
+        finishDrag(false);
         movingId = "";   // the strip belongs to the other monitor's bar
         if (editingId) closeDetail();
     }
@@ -107,6 +112,50 @@ Flickable {
     function updateWidget(id, patch) { apply(BarLayout.update(sections(), sectionOrder, id, patch)); }
     function updateSpacerOption(id, key, value, applyToAll) {
         apply(BarLayout.updateSpacer(sections(), sectionOrder, id, key, value, applyToAll));
+    }
+
+    readonly property var dropTarget: draggingId ? targetAt(
+        dragGhost.x + dragGhost.width / 2, dragGhost.y + dragGhost.height / 2, contentY) : null
+
+    function targetAt(x, y, scrollY) {
+        if (x < 0 || x >= width || y < 0 || y >= height)
+            return null;
+        for (let i = 0; i < sectionCards.count; i++) {
+            const card = sectionCards.itemAt(i);
+            if (!card) continue;
+            const point = card.mapFromItem(contentItem, x, y + scrollY);
+            if (point.x >= 0 && point.x < card.width && point.y >= 0 && point.y < card.height)
+                return card.insertionAt(point.y);
+        }
+        return null;
+    }
+
+    function finishDrag(dropped) {
+        const id = draggingId;
+        const target = dropped ? dropTarget : null;
+        const output = layoutTarget;
+        draggingId = "";
+        if (id && target) {
+            // Applying the move rebuilds the source row and its MouseArea.
+            Qt.callLater(() => {
+                if (layoutTarget !== output) return;
+                moveWidget(id, target.section, target.index);
+                activeSection = target.section;
+            });
+        }
+    }
+
+    Timer {
+        repeat: true
+        interval: 16
+        running: root.draggingId !== ""
+        onTriggered: {
+            const y = dragGhost.y + dragGhost.height / 2;
+            const edge = Math.min(Services.Ui.spaceXl * 2, root.height / 4);
+            const step = Math.max(-16, Math.min(16, (y < edge ? y - edge
+                : Math.max(0, y - (root.height - edge))) / 3));
+            root.contentY = Math.max(0, Math.min(root.contentHeight - root.height, root.contentY + step));
+        }
     }
 
     property string draggingId: ""
@@ -159,9 +208,9 @@ Flickable {
         id: col
         visible: !editor.active
         width: root.width
-        topPadding: 16
-        bottomPadding: 16
-        spacing: 14
+        topPadding: Services.Ui.spaceMd
+        bottomPadding: Services.Ui.spaceLg
+        spacing: Services.Ui.cardSpacing
 
         Column {
             x: 24
@@ -172,68 +221,105 @@ Flickable {
             SettingsUi.BarPreview {
                 width: parent.width
                 profile: root.profile
-                highlightSection: root.activeSection
+                highlightSection: root.dropTarget?.section ?? root.activeSection
             }
         }
 
-        Components.Card {
-            id: secCard
-            readonly property string section: root.activeSection
-            x: 24
-            width: col.width - 48
-            title: "What's on the bar"
-            description: "The bar has three parts: left, centre and right (framed in the picture above). "
-                + "Drag \u2630 to change the order, or use Move."
+        Column {
+            x: Services.Ui.spaceXl
+            width: col.width - 2 * Services.Ui.spaceXl
+            spacing: Services.Ui.spaceMd
 
-            readonly property var items: root.arrayFor(section)
+            SettingsUi.SectionHeader {
+                text: "What's on the bar"
+                showDivider: false
+            }
 
-            Components.SegmentedControl {
+            Components.Prose {
+                text: "Drag ☰ within or between sections, or use Move on a widget."
+            }
+
+            Grid {
+                id: board
                 width: parent.width
-                labelWidth: 0
-                model: root.sectionOrder.map(section => ({
-                    value: section, label: root.sectionLabel(section) + " (" + root.arrayFor(section).length + ")"
-                }))
-                valueRole: "value"
-                textRole: "label"
-                currentValue: root.activeSection
-                onSelected: section => {
-                    root.activeSection = section;
-                    Qt.callLater(root.nav.refresh);
-                }
-            }
+                columns: width >= Services.Ui.px(750) ? 3 : 1
+                columnSpacing: Services.Ui.spaceSm
+                rowSpacing: Services.Ui.spaceMd
 
-            Components.StyledText {
-                visible: secCard.items.length === 0
-                width: parent.width
-                text: "Nothing here yet — add a widget below."
-                color: Services.Colors.surfaceVariantText
-                font.pixelSize: Services.Ui.textBody
-                font.italic: true
-            }
+                readonly property real sectionWidth: (width - (columns - 1) * columnSpacing) / columns
+                readonly property real tallest: children.reduce((height, child) =>
+                    child instanceof Components.Card ? Math.max(height, child.implicitHeight) : height, 0)
 
-            Repeater {
-                model: secCard.items
+                Repeater {
+                    id: sectionCards
+                    model: root.sectionOrder
 
-                delegate: SettingsUi.BarWidgetRow {
-                    page: root
-                    card: secCard
-                    ghost: dragGhost
-                }
-            }
+                    delegate: Components.Card {
+                        id: secCard
+                        objectName: section + "WidgetColumn"
+                        required property string modelData
+                        readonly property string section: modelData
+                        readonly property var items: root.arrayFor(section)
+                        width: board.sectionWidth
+                        height: board.columns === 1 ? implicitHeight : board.tallest
+                        title: root.sectionLabel(section) + " (" + items.length + ")"
+                        border.color: root.dropTarget?.section === section ? Services.Colors.accent : Services.Ui.subtleBorder
 
-            SettingsUi.OptionRow {
-                title: "Add a widget to the " + root.sectionLabel(secCard.section).toLowerCase()
-                description: "Type to search. Its options open straight after, so you can set it up."
-                Components.StyledDropdown {
-                    width: parent.width
-                    labelWidth: 0
-                    model: root.widgetChoices.types
-                    labels: root.widgetChoices.labels
-                    descriptions: root.widgetChoices.descriptions
-                    filterable: true
-                    placeholder: "Choose a widget\u2026"
-                    currentValue: ""
-                    onSelected: value => root.add(secCard.section, value)
+                        function insertionAt(y) {
+                            const listY = mapToItem(widgetRows, 0, y).y;
+                            for (let i = 0; i < rows.count; i++) {
+                                const row = rows.itemAt(i);
+                                if (listY < row.y + row.height / 2)
+                                    return { section, index: i, line: widgetRows.mapToItem(secCard, 0, row.y).y };
+                            }
+                            return { section, index: items.length, line: widgetRows.mapToItem(secCard, 0, widgetRows.height).y };
+                        }
+
+                        Components.StyledDropdown {
+                            objectName: secCard.section + "WidgetPicker"
+                            labelWidth: 0
+                            model: root.widgetChoices.types
+                            labels: root.widgetChoices.labels
+                            descriptions: root.widgetChoices.descriptions
+                            filterable: true
+                            placeholder: "Add widget…"
+                            Accessible.name: "Add a widget to the " + root.sectionLabel(secCard.section).toLowerCase()
+                            onSelected: value => {
+                                root.activeSection = secCard.section;
+                                root.add(secCard.section, value);
+                            }
+                        }
+
+                        Column {
+                            id: widgetRows
+                            width: parent.width
+
+                            Components.Prose {
+                                visible: secCard.items.length === 0
+                                text: "Drop a widget here."
+                            }
+
+                            Repeater {
+                                id: rows
+                                model: secCard.items
+                                delegate: SettingsUi.BarWidgetRow {
+                                    page: root
+                                    card: secCard
+                                    ghost: dragGhost
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            parent: secCard
+                            x: Services.Ui.spaceSm
+                            y: Math.max(0, (root.dropTarget?.line ?? 0) - height / 2)
+                            width: secCard.width - 2 * x
+                            height: 2
+                            color: Services.Colors.accent
+                            visible: root.dropTarget?.section === secCard.section
+                        }
+                    }
                 }
             }
         }
@@ -438,14 +524,12 @@ Flickable {
     // Floating drag ghost (follows the cursor while a row is dragged).
     Item {
         id: dragGhost
-        width: Math.max(110, ghostText.implicitWidth + Services.Ui.spaceLg); height: 28
+        parent: root
+        width: Math.max(110, Math.min(Services.Ui.px(280), ghostText.implicitWidth + Services.Ui.spaceLg))
+        height: Math.max(28, ghostText.implicitHeight + Services.Ui.spaceSm)
         z: 1000
-        visible: Drag.active
+        visible: root.draggingId !== ""
         property string label: ""
-        Drag.active: false
-        Drag.keys: ["barwidget"]
-        Drag.hotSpot.x: width / 2
-        Drag.hotSpot.y: height / 2
 
         Rectangle {
             anchors.fill: parent
@@ -456,7 +540,8 @@ Flickable {
                 id: ghostText
                 anchors.centerIn: parent
                 text: dragGhost.label
-                color: Services.Colors.background
+                color: Services.Colors.textOn(Services.Colors.accent)
+                font.family: Services.Ui.uiFont
                 font.pixelSize: Services.Ui.textSmall
                 font.bold: true
                 elide: Text.ElideRight

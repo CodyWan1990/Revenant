@@ -9,6 +9,7 @@ Item {
 
     property string label: ""
     property string description: ""
+    property color accentColor: Services.Colors.accent
     property bool checked: false
     /// KeyNavCursor highlight.
     property bool cursor: false
@@ -55,7 +56,7 @@ Item {
             font.family: Services.Ui.uiFont
             font.pixelSize: root.labelSize
             font.bold: root.labelBold
-            elide: Text.ElideRight
+            wrapMode: Text.Wrap
         }
         StyledText {
             width: Math.min(parent.width, Services.Ui.proseWidth)
@@ -78,7 +79,7 @@ Item {
         width: 46
         height: 26
         radius: Services.Ui.pillRadius(height)
-        color: root.checked ? Services.Colors.accent : Services.Colors.surfaceContainerHighest
+        color: root.checked ? root.accentColor : Services.Colors.surfaceContainerHighest
         border.width: root.checked ? 0 : 2
         border.color: Services.Colors.outline
         Behavior on color { ColorAnimation { duration: Services.Ui.durOpen } }
@@ -90,7 +91,7 @@ Item {
             radius: Services.Ui.pillRadius(size)
             anchors.verticalCenter: parent.verticalCenter
             x: root.checked ? parent.width - width - 4 : 7
-            color: root.checked ? Services.Colors.background : Services.Colors.outline
+            color: root.checked ? Services.Colors.textOn(track.color) : Services.Colors.outline
             Behavior on x { NumberAnimation { duration: Services.Ui.durOpen; easing.type: Easing.OutCubic } }
             Behavior on size { NumberAnimation { duration: Services.Ui.durOpen } }
         }

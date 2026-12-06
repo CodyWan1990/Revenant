@@ -9,7 +9,7 @@ import "." as Services
 /// 0 means square everywhere, so no control may use a literal or
 /// `height / 2` radius: use radiusSm/Md/Lg or pillRadius(h).
 ///
-/// Font roles (Settings window first; other panels keep monoFont for now).
+/// Font roles for Settings and widget popups.
 /// The full table is docs/settings-ui.md.
 ///   uiFont   (sans)  words people read: page header (category, title), sidebar
 ///                    labels, Card title + description, OptionRow title +
@@ -71,9 +71,16 @@ QtObject {
     /// The one label column for label | control rows (LabeledSettingRow,
     /// StyledSlider / StyledDropdown `labelWidth`, compact sliders).
     readonly property int labelWidth: px(140)
+    readonly property int settingsPageMaxWidth: px(1160)
+    readonly property int fieldHeight: Math.max(32, textBodyLarge + spaceSm)
+    function fitLabel(availableWidth, preferredWidth) {
+        return Math.max(0, Math.min(preferredWidth, Math.floor(availableWidth * 0.38)));
+    }
     /// Widest a slider track gets; past it the row leaves space on the right.
     readonly property int sliderMaxWidth: px(360)
     /// Fixed value column after a slider, so tracks line up row to row.
+    readonly property int sliderTrackHeight: 10
+    readonly property int sliderThumbSize: 16
     readonly property int sliderValueWidth: px(64)
 
     // ─── States ───
@@ -100,6 +107,7 @@ QtObject {
         ? Services.Colors.surfaceContainerLow : Services.Colors.background
     readonly property bool accentFrame: surfaceStyle !== "tonal" && surfaceStyle !== "flat"
     readonly property int frameWidth: surfaceStyle === "flat" ? 0 : accentFrame ? 2 : 1
+    readonly property color frameColor: accentFrame ? Services.Colors.accent : Services.Colors.outlineVariant
     readonly property color cardColor: surfaceStyle === "flat" ? panelColor : Services.Colors.surfaceContainer
 
     readonly property color fieldColor: Services.Colors.surfaceContainerHigh

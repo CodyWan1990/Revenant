@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import "../services" as Services
 import "../components" as Components
@@ -222,7 +223,6 @@ Components.OverlayPanel {
         id: surface
         anchors.fill: parent
         opacity: win.contentOpacity
-        color: Services.Colors.background
 
         FocusScope {
             id: keys
@@ -274,12 +274,12 @@ Components.OverlayPanel {
 
             RowLayout {
                 anchors.fill: parent
-                anchors.margins: 2      // inside OverlaySurface's border
+                anchors.margins: Services.Ui.frameWidth
                 spacing: 0
 
                 // ─── Sidebar ───
                 Rectangle {
-                    Layout.preferredWidth: Math.min(250, Math.round(surface.width * 0.36))
+                    Layout.preferredWidth: Math.min(Services.Ui.px(250), Math.round(surface.width * 0.36))
                     Layout.fillHeight: true
                     clip: true
                     color: Services.Ui.cardColor
@@ -287,11 +287,12 @@ Components.OverlayPanel {
 
                     Column {
                         anchors.fill: parent
-                        anchors.margins: 12
-                        spacing: 10
+                        anchors.margins: Services.Ui.spaceMd
+                        spacing: Services.Ui.spaceMd
 
                         Components.StyledText {
                             text: "Settings"
+                            font.family: Services.Ui.uiFont
                             color: Services.Colors.foreground
                             font.pixelSize: Services.Ui.textHeading
                             font.bold: true
@@ -301,7 +302,7 @@ Components.OverlayPanel {
                         // Search
                         Rectangle {
                             width: parent.width
-                            height: 36
+                            height: Math.max(36, Services.Ui.textBody + Services.Ui.spaceMd)
                             radius: Services.Ui.radiusMd
                             color: Services.Ui.fieldColor
                             border.color: search.activeFocus ? Services.Colors.accent : Services.Ui.subtleBorder
@@ -312,7 +313,7 @@ Components.OverlayPanel {
                                 anchors.leftMargin: 14
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: ""
-                                color: Services.Colors.color8
+                                color: Services.Colors.surfaceVariantText
                                 font.pixelSize: Services.Ui.textBody
                             }
                             TextInput {
@@ -348,7 +349,8 @@ Components.OverlayPanel {
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: search.text === ""
                                 text: "Search settings"
-                                color: Services.Colors.color8
+                                font.family: Services.Ui.uiFont
+                                color: Services.Colors.surfaceVariantText
                                 font.pixelSize: Services.Ui.textBody
                             }
                         }
@@ -361,10 +363,13 @@ Components.OverlayPanel {
                             contentHeight: navColumn.implicitHeight
                             clip: true
                             boundsBehavior: Flickable.StopAtBounds
+                            Controls.ScrollBar.vertical: Components.SurfaceScrollBar {
+                                visible: sidebarList.contentHeight > sidebarList.height
+                            }
 
                             Column {
                                 id: navColumn
-                                width: parent.width
+                                width: sidebarList.width - (sidebarList.contentHeight > sidebarList.height ? Services.Ui.spaceSm : 0)
                                 spacing: 2
 
                                 Repeater {
@@ -379,7 +384,8 @@ Components.OverlayPanel {
 
                                         width: navColumn.width
                                         height: modelData.kind === "separator" ? 13
-                                            : modelData.kind === "category" ? 30 : 36
+                                            : modelData.kind === "category" ? Math.max(30, navLabel.implicitHeight + Services.Ui.spaceSm)
+                                            : Math.max(36, navLabel.implicitHeight + Services.Ui.spaceMd)
 
                                         Rectangle {
                                             visible: navRow.modelData.kind === "separator"
@@ -413,11 +419,13 @@ Components.OverlayPanel {
                                             visible: navRow.modelData.kind !== "separator"
                                             anchors.verticalCenter: parent.verticalCenter
                                             x: navRow.modelData.child ? 26 : 12
-                                            spacing: 10
+                                            width: navRow.width - x - Services.Ui.spaceXs
+                                            spacing: Services.Ui.spaceSm
 
                                             Text {
+                                                id: navIcon
                                                 anchors.verticalCenter: parent.verticalCenter
-                                                width: 20
+                                                width: Services.Ui.px(20)
                                                 horizontalAlignment: Text.AlignHCenter
                                                 text: navRow.material ? Services.Icons.materialGlyph(navRow.modelData.material)
                                                                       : (navRow.modelData.nerd ?? "")
@@ -429,7 +437,10 @@ Components.OverlayPanel {
                                             }
                                             Components.StyledText {
                                                 anchors.verticalCenter: parent.verticalCenter
+                                                id: navLabel
                                                 text: navRow.modelData.text ?? ""
+                                                width: Math.max(0, parent.width - navIcon.width - parent.spacing)
+                                                wrapMode: Text.Wrap
                                                 font.family: Services.Ui.uiFont
                                                 font.pixelSize: navRow.isPage ? Services.Ui.textBodyLarge : Services.Ui.textSmall
                                                 font.bold: navRow.selected || !navRow.isPage
@@ -468,7 +479,9 @@ Components.OverlayPanel {
                     Item {
                         id: pageHeader
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 72
+                        Layout.maximumWidth: Services.Ui.settingsPageMaxWidth
+                        Layout.alignment: Qt.AlignHCenter
+                        Layout.preferredHeight: Math.max(72, pageHeading.implicitHeight + Services.Ui.spaceXl)
 
                         Rectangle {
                             anchors.bottom: parent.bottom
@@ -529,6 +542,8 @@ Components.OverlayPanel {
                     Loader {
                         id: pageLoader
                         Layout.fillWidth: true
+                        Layout.maximumWidth: Services.Ui.settingsPageMaxWidth
+                        Layout.alignment: Qt.AlignHCenter
                         Layout.fillHeight: true
                         readonly property string pageSource: win.page?.source ?? ""
                         property bool completed: false

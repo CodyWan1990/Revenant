@@ -9,7 +9,8 @@ import ".." as Components
 Rectangle {
     id: tile
 
-    property string glyph: ""
+    property string icon: ""
+    property string iconSet: "auto"
     property string title: ""
     property string subtitle: ""
     property bool active: false
@@ -18,14 +19,14 @@ Rectangle {
     signal toggled()
     signal moreClicked()
 
-    implicitHeight: 58
+    implicitHeight: Math.max(58, labels.implicitHeight + Services.Ui.spaceMd)
     radius: Services.Ui.radiusMd
     color: active ? Services.Colors.primaryContainer
         : mainArea.containsMouse && enabled ? Services.Colors.surfaceContainerHighest
         : Services.Colors.surfaceContainerHigh
     border.color: active ? tile.accent : Services.Colors.outlineVariant
-    border.width: 1
-    opacity: enabled ? 1 : 0.5
+    border.width: Services.Ui.surfaceStyle === "flat" && !active ? 0 : 1
+    opacity: Services.Ui.enabledOpacity(tile)
 
     RowLayout {
         anchors.fill: parent
@@ -34,19 +35,24 @@ Rectangle {
         spacing: 10
 
         Text {
-            text: tile.glyph
+            text: Services.Icons.markup(tile.icon, tile.iconSet,
+                tile.active ? tile.accent : Services.Colors.surfaceVariantText)
+            textFormat: Text.RichText
+            visible: text !== ""
             color: tile.active ? tile.accent : Services.Colors.surfaceVariantText
             font.family: Services.Settings.fontFamily
             font.pixelSize: Services.Ui.textHeading
-            Layout.preferredWidth: 24
+            Layout.preferredWidth: Math.max(24, implicitWidth)
             horizontalAlignment: Text.AlignHCenter
         }
 
         Column {
+            id: labels
             Layout.fillWidth: true
             spacing: 1
             Components.StyledText {
                 width: parent.width
+                font.family: Services.Ui.uiFont
                 text: tile.title
                 color: tile.active ? Services.Colors.primaryContainerText : Services.Colors.foreground
                 font.pixelSize: Services.Ui.textBodyLarge
@@ -55,6 +61,7 @@ Rectangle {
             }
             Components.StyledText {
                 width: parent.width
+                font.family: Services.Ui.uiFont
                 text: tile.subtitle
                 color: tile.active ? Services.Colors.primaryContainerText : Services.Colors.surfaceVariantText
                 font.pixelSize: Services.Ui.textCaption

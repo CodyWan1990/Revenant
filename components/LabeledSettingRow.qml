@@ -8,8 +8,9 @@ Item {
     default property alias content: controlSlot.data
     property string label: ""
     property int labelWidth: Services.Ui.labelWidth
-    property int rowHeight: 40
-    property int gap: 12
+    readonly property int fittedLabelWidth: Services.Ui.fitLabel(width, labelWidth)
+    property int rowHeight: Math.max(40, Services.Ui.fieldHeight + Services.Ui.spaceSm)
+    property int gap: Services.Ui.spaceMd
 
     height: rowHeight
 
@@ -44,7 +45,7 @@ Item {
     StyledText {
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
-        width: root.labelWidth
+        width: root.fittedLabelWidth
         text: root.label
         color: root.cursor ? Services.Colors.accent : Services.Colors.foreground
         font.family: Services.Ui.uiFont
@@ -56,7 +57,7 @@ Item {
     Item {
         id: controlSlot
         anchors.left: parent.left
-        anchors.leftMargin: root.labelWidth + root.gap
+        anchors.leftMargin: root.fittedLabelWidth + root.gap
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.bottom: parent.bottom

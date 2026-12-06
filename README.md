@@ -592,15 +592,17 @@ See [how to stop and restart only the targeted instance](docs/installer.md#stop-
 ```
 shell.qml            entry point: bars, panels, IPC
 services/            singletons: state and system access (Settings, Wm, Theme, …)
-  wm/                window-manager backends (i3, none)
+  wm/                window-manager backends (i3, bspwm, none)
 lib/                 non-visual helpers (JsonScript, PolledProcess, QueuedProcess) and JS libraries
 components/          shared building blocks (text, buttons, cards, popups, …)
-  bar/  controlcenter/  clipboard/  settings/  screenshot/   pieces used by one area
+  bar/  controlcenter/  clipboard/  settings/  screenshot/  appearance/
+  widgeteditor/      manifest-driven widget options forms
 panels/              windows and dropdowns (TopBar, ControlCenter, ClipboardPanel, …)
   settings/pages/    core Settings pages
-plugins/             app theme setup guides and i3 Settings editors
+plugins/             i3, BSPWM and sxhkd editor pages, plus app theme setup guides
 widgets/             bar widgets; file = catalog type (services/WidgetCatalog.qml)
-scripts/             clipboard/  screenshot/  theming/  i3/  system/  install/  dev/
+scripts/             clipboard/  screenshot/  theming/  i3/  bspwm/  sxhkd/
+                     shared/  system/  install/  dev/
 i3/                  revenant.config (rules) and revenant-keys.config (default binds)
 themes/  assets/  tests/
 ```

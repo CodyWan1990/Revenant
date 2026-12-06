@@ -16,8 +16,8 @@ import "../../lib" as Lib
 SettingsUi.SettingsPage {
     id: root
     anchors.fill: parent
-    horizontalPadding: 24
-    readonly property bool stackEditor: rowWidth < 690
+    horizontalPadding: Services.Ui.spaceXl
+    readonly property bool stackEditor: rowWidth < Services.Ui.px(690)
 
     property var bindings: []
     property var templates: []

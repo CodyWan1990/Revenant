@@ -23,7 +23,6 @@ SettingsUi.SettingsPage {
     horizontalPadding: 24
     // The pinned header carries the top padding, so it keeps it while pinned.
     verticalPadding: 0
-    contentSpacing: 14
 
     /// BarLayout.locate() of the edited widget: { sec, index, widget }.
     property var loc: null

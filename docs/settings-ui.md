@@ -16,9 +16,8 @@ swept.
 `StyledText` defaults to mono. A sans spot sets
 `font.family: Services.Ui.uiFont`. For a description or hint, use
 `components/Prose.qml` (sans, `textSmall`, muted, wrapped, capped at
-`proseWidth`); Card and OptionRow use it. `TextButton.fontFamily` defaults to
-mono; ConfirmButton, TryButton and ServiceRow's buttons set `Ui.uiFont`, the
-other Settings buttons follow in the font sweep.
+`proseWidth`); Card and OptionRow use it. `TextButton.fontFamily` defaults to the interface font. Set it to the mono
+font when the button displays a shortcut or a Nerd Font glyph.
 
 ## Spacing and widths
 
@@ -31,6 +30,11 @@ other Settings buttons follow in the font sweep.
 | `labelWidth` | `px(140)` | the one label column in label \| control rows; the default `labelWidth` of `LabeledSettingRow`, `StyledSlider`, `StyledDropdown`, `SegmentedControl` |
 | `sliderMaxWidth` | `px(360)` | longest slider track |
 | `sliderValueWidth` | `px(64)` | fixed value column after a slider, value left-aligned so it sits just after the track end (a longer `valueText` elides) |
+
+Page headers and content share the same maximum width and stay centred in
+the space beside the Settings sidebar. Long pages and the widget editor use
+the shared scrollbar. Label columns give way to the controls as the window
+narrows, and fields and tabs grow with the panel text size.
 
 Card pads its content by `spaceLg` on every side; PrimarySwitch uses the same
 padding, so its switch lines up with the switches in the Cards below.

@@ -2,9 +2,17 @@
 
 Open **Settings → Bar → Widgets → Options** on the widget you want to change. Edits apply to that instance as you make them; there is no Apply button. When bars are configured separately, select the output first: its layout lives under `bar.monitorProfiles` in `settings.json`.
 
+The Widgets page shows Left, Centre, and Right together. Drag a widget by
+its handle to reorder it or move it into another section. The insertion line
+shows where it will land. On narrow windows, the sections stack vertically.
+Each section has its own Add widget picker, and the Move buttons offer the
+same operations from the keyboard.
+
 ## Editing and resetting
 
 The header and preview stay in place while the cards scroll. **Main** controls what's shown; **Appearance** contains widget-specific styling and any applicable Background, Decoration, Colour and Icon overrides; **Click & scroll** configures supported gestures or describes fixed behaviour; **Advanced** starts collapsed and remembers its state per widget type. An empty spacer has no Appearance controls.
+
+Widget popup frames follow **Appearance → Shell style**. The widget's **Colour** and **Icon** choices also apply to its popup highlights and icons.
 
 The shared **Icon** row is hidden for Workspaces, System tray, Audio visualiser, Running apps, Spacer / Separator and Custom because those renderers do not use that selector. Hiding it preserves any saved `iconSet`, including during appearance and widget resets. Custom still has its own **Icon** text field in Appearance for a symbol or emoji.
 

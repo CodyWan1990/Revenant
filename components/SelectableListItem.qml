@@ -2,49 +2,62 @@ import QtQuick
 import QtQuick.Layouts
 import "../services" as Services
 
-/// Radio-button style list entry — used in audio device lists and layout picker.
-Rectangle {
+/// A full-width choice with a radio mark, used for popup device and profile lists.
+InteractiveListRow {
     id: root
     width: parent ? parent.width : 0
-    height: 30
+    height: Math.max(32, row.implicitHeight + Services.Ui.spaceSm)
     radius: Services.Ui.radiusMd
 
-    property bool selected: false
-    property color accentColor: Services.Colors.color1
     property string label: ""
-    property int fontSize: Services.Ui.textSmall
-
-    signal clicked()
-
-    color: selected
-        ? Qt.rgba(accentColor.r, accentColor.g, accentColor.b, 0.15)
-        : (itemMa.containsMouse ? Services.Ui.menuHoverColor : "transparent")
+    property string description: ""
+    property string icon: ""
+    property string iconSet: "auto"
+    property int fontSize: Services.Ui.textBody
+    accentColor: Services.Colors.color1
 
     RowLayout {
+        id: row
         anchors.fill: parent
-        anchors.leftMargin: 8; anchors.rightMargin: 8
-        spacing: 6
+        anchors.leftMargin: Services.Ui.spaceMd
+        anchors.rightMargin: Services.Ui.spaceSm
+        spacing: Services.Ui.spaceSm
 
-        Text {
-            textFormat: Text.PlainText
-            text: root.selected ? "\u25C9" : "\u25CB"
-            color: root.selected ? root.accentColor : Services.Colors.color8
+        StyledText {
+            text: Services.Icons.markup(root.icon, root.iconSet, root.accentColor)
+            textFormat: Text.RichText
+            font.pixelSize: root.fontSize
+            visible: text !== ""
+        }
+
+        Column {
+            Layout.fillWidth: true
+            spacing: Services.Ui.spaceXs
+
+            StyledText {
+                width: parent.width
+                text: root.label
+                color: root.selected ? Services.Ui.menuSelectionText : Services.Colors.foreground
+                font.family: Services.Ui.uiFont
+                font.pixelSize: root.fontSize
+                elide: Text.ElideRight
+            }
+
+            StyledText {
+                width: parent.width
+                visible: text !== ""
+                text: root.description
+                color: root.selected ? Services.Ui.menuSelectionText : Services.Colors.surfaceVariantText
+                font.family: Services.Ui.uiFont
+                font.pixelSize: Services.Ui.textCaption
+                wrapMode: Text.Wrap
+            }
+        }
+
+        StyledText {
+            text: root.selected ? "◉" : "○"
+            color: root.selected ? root.accentColor : Services.Colors.surfaceVariantText
             font.pixelSize: Services.Ui.textBody
         }
-        StyledText {
-            text: root.label
-            color: Services.Colors.foreground
-            font.pixelSize: root.fontSize
-            Layout.fillWidth: true
-            elide: Text.ElideRight
-        }
-    }
-
-    MouseArea {
-        id: itemMa
-        anchors.fill: parent
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        onClicked: root.clicked()
     }
 }

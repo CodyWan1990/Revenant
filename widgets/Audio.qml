@@ -50,11 +50,6 @@ Item {
         return Math.max(0, current - step);
     }
 
-    function micIcon() {
-        let set = root.instance.iconSet ?? "emoji";
-        return Services.Icons.prefix(micMuted ? "mic-muted" : "mic", set, root.accent);
-    }
-
     BarUi.BarText {
         id: audioItem
         bar: root.bar
@@ -87,125 +82,94 @@ Item {
         parentWidget: root
         contentWidth: 320
         accentColor: Services.Colors.pulseaudioUnderline
-        xClamp: 0
+        title: "Audio"
+        titleIcon: "vol-high"
 
         Column {
             width: parent.width
-            spacing: 12
+            spacing: Services.Ui.spaceMd
+
+            Components.PopupHeader {
+                text: "Output"
+                showSeparator: false
+                titleSize: Services.Ui.textSubtitle
+            }
+
+            Components.SettingsToggle {
+                label: "Mute output"
+                checked: root.muted
+                enabled: !!root.sink?.audio
+                accentColor: volPopup.widgetAccent
+                onToggled: checked => root.sink.audio.muted = checked
+            }
 
             RowLayout {
                 width: parent.width
-                Components.StyledText {
-                    // RichText because Icons.prefix() emits a <font color> span in
-                    // nerd mode. Safe here: the glyph markup is ours and "Output"
-                    // is a literal, so there is no untrusted input to escape.
-                    text: root.volumeIcon() + "Output"
-                    textFormat: Text.RichText
-                    color: Services.Colors.foreground
-                    font.pixelSize: Services.Ui.textSubtitle
-                    font.bold: true
+                Components.PopupSlider {
                     Layout.fillWidth: true
+                    enabled: !!root.sink?.audio
+                    value: root.volume
+                    accentColor: volPopup.widgetAccent
+                    muted: root.muted
+                    onMoved: value => { Services.Osd.suppressFor(600); if (root.sink?.audio) root.sink.audio.volume = value; }
                 }
                 Components.StyledText {
-                    text: root.muted ? "MUTE" : root.volumePercent + "%"
-                    color: root.muted ? Services.Colors.color8 : Services.Colors.pulseaudioUnderline
-                    font.pixelSize: Services.Ui.textSubtitle
-                    font.bold: true
+                    text: root.volumePercent + "%"
+                    font.pixelSize: Services.Ui.textBody
                 }
             }
 
-            Components.PopupSlider {
-                value: root.volume
-                accentColor: Services.Colors.pulseaudioUnderline
-                muted: root.muted
-                onMoved: val => { Services.Osd.suppressFor(600); if (root.sink?.audio) root.sink.audio.volume = val; }
-            }
-
-            Column {
-                width: parent.width
-                spacing: 2
-                visible: Services.Audio.sinks.length > 1
-
-                Repeater {
-                    model: Services.Audio.sinks
-                    delegate: Components.SelectableListItem {
-                        required property var modelData
-                        selected: modelData.name === Services.Audio.defaultSink
-                        accentColor: Services.Colors.pulseaudioUnderline
-                        label: modelData.description || modelData.name || "Unknown"
-                        onClicked: Services.Audio.setDefaultSink(modelData.name)
-                    }
+            Repeater {
+                model: Services.Audio.sinks.length > 1 ? Services.Audio.sinks : []
+                delegate: Components.SelectableListItem {
+                    required property var modelData
+                    selected: modelData.name === Services.Audio.defaultSink
+                    accentColor: volPopup.widgetAccent
+                    label: modelData.description || modelData.name || "Unknown"
+                    onClicked: Services.Audio.setDefaultSink(modelData.name)
                 }
             }
 
-            Components.Divider { }
+            Components.Divider {}
+
+            Components.PopupHeader {
+                text: "Input"
+                showSeparator: false
+                titleSize: Services.Ui.textSubtitle
+            }
+
+            Components.SettingsToggle {
+                label: "Mute microphone"
+                checked: root.micMuted
+                enabled: !!root.source?.audio
+                accentColor: volPopup.widgetAccent
+                onToggled: checked => root.source.audio.muted = checked
+            }
 
             RowLayout {
                 width: parent.width
-                Components.StyledText {
-                    text: root.micIcon() + "Input"
-                    textFormat: Text.RichText
-                    color: Services.Colors.foreground
-                    font.pixelSize: Services.Ui.textSubtitle
-                    font.bold: true
+                Components.PopupSlider {
                     Layout.fillWidth: true
+                    enabled: !!root.source?.audio
+                    value: root.micVolume
+                    accentColor: volPopup.widgetAccent
+                    muted: root.micMuted
+                    onMoved: value => { Services.Osd.suppressFor(600); if (root.source?.audio) root.source.audio.volume = value; }
                 }
                 Components.StyledText {
-                    text: root.micMuted ? "MUTE" : root.micPercent + "%"
-                    color: root.micMuted ? Services.Colors.color8 : Services.Colors.pulseaudioUnderline
-                    font.pixelSize: Services.Ui.textSubtitle
-                    font.bold: true
+                    text: root.micPercent + "%"
+                    font.pixelSize: Services.Ui.textBody
                 }
             }
 
-            Components.PopupSlider {
-                value: root.micVolume
-                accentColor: Services.Colors.pulseaudioUnderline
-                muted: root.micMuted
-                onMoved: val => { Services.Osd.suppressFor(600); if (root.source?.audio) root.source.audio.volume = val; }
-            }
-
-            Rectangle {
-                width: parent.width
-                height: 28
-                radius: Services.Ui.radiusSm
-                color: root.micMuted
-                    ? Services.Colors.withAlpha(Services.Colors.color1, 0.2)
-                    : (micMuteMa.containsMouse ? Services.Colors.color0 : "transparent")
-
-                Components.StyledText {
-                    anchors.centerIn: parent
-                    text: root.micMuted ? "Unmute Microphone" : "Mute Microphone"
-                    color: root.micMuted ? Services.Colors.color1 : Services.Colors.color8
-                    font.pixelSize: Services.Ui.textSmall
-                }
-
-                MouseArea {
-                    id: micMuteMa
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        if (root.source?.audio)
-                            root.source.audio.muted = !root.source.audio.muted;
-                    }
-                }
-            }
-
-            Column {
-                width: parent.width
-                spacing: 2
-                visible: Services.Audio.sources.length > 1
-
-                Repeater {
-                    model: Services.Audio.sources
-                    delegate: Components.SelectableListItem {
-                        required property var modelData
-                        selected: modelData.name === Services.Audio.defaultSource
-                        accentColor: Services.Colors.pulseaudioUnderline
-                        label: modelData.description || modelData.name || "Unknown"
-                        onClicked: Services.Audio.setDefaultSource(modelData.name)
-                    }
+            Repeater {
+                model: Services.Audio.sources.length > 1 ? Services.Audio.sources : []
+                delegate: Components.SelectableListItem {
+                    required property var modelData
+                    selected: modelData.name === Services.Audio.defaultSource
+                    accentColor: volPopup.widgetAccent
+                    label: modelData.description || modelData.name || "Unknown"
+                    onClicked: Services.Audio.setDefaultSource(modelData.name)
                 }
             }
         }

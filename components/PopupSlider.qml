@@ -5,26 +5,28 @@ import "../services" as Services
 Item {
     id: root
     width: parent ? parent.width : 0
-    height: 24
+    height: Math.max(32, Services.Ui.textBody + Services.Ui.spaceSm)
 
     property real value: 0
     property color accentColor: Services.Colors.color1
     property bool muted: false
-    property int trackHeight: 6
-    property color trackColor: Services.Colors.color0
+    property int trackHeight: Services.Ui.sliderTrackHeight
+    property color trackColor: Services.Ui.fieldColor
     property bool showThumbOnHoverOnly: false
 
     signal moved(real value)
 
+    opacity: Services.Ui.enabledOpacity(root)
+
     property color _fillColor: muted ? Services.Colors.color8 : accentColor
-    property color _thumbColor: muted ? Services.Colors.color8 : Services.Colors.foreground
+    property color _thumbColor: _fillColor
 
     Rectangle {
         id: track
         anchors.verticalCenter: parent.verticalCenter
         width: parent.width
         height: root.trackHeight
-        radius: height / 2
+        radius: Services.Ui.radiusSm
         color: root.trackColor
 
         Rectangle {
@@ -38,8 +40,10 @@ Item {
     Rectangle {
         x: (parent.width - width) * root.value
         anchors.verticalCenter: parent.verticalCenter
-        width: 16; height: 16; radius: 8
-        color: root._thumbColor
+        width: Services.Ui.sliderThumbSize
+        height: width
+        radius: Services.Ui.pillRadius(height)
+        color: sliderArea.containsMouse || sliderArea.pressed ? Services.Colors.foreground : root._thumbColor
         visible: !root.showThumbOnHoverOnly
             || sliderArea.containsMouse
             || sliderArea.pressed
@@ -48,11 +52,12 @@ Item {
     MouseArea {
         id: sliderArea
         anchors.fill: parent
-        anchors.topMargin: -8
-        anchors.bottomMargin: -8
-        hoverEnabled: root.showThumbOnHoverOnly
+        preventStealing: true
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
 
         function update(mouseX) {
+            if (track.width <= 0) return;
             root.moved(Math.max(0, Math.min(1.0, mouseX / track.width)));
         }
 

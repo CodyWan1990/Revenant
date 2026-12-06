@@ -85,11 +85,17 @@ ShellRoot {
                            === "Lower volume,Raise volume", "non-directional groups show individual rows by default");
                 root.check(page.describe("if command -v calculator >/dev/null; then calculator; else flatpak run revenant-test-calculator; fi")
                            === "Open Fixture Calculator", "an app launch with a Flatpak fallback still shows the app name");
+                const list = root.find(page, "sxhkdShortcutList");
+                root.check(list.width === page.rowWidth && !root.find(page, "sxhkdHotkey").visible,
+                           "the browse view gives the shortcut list the full width before editing");
+                root.check(page.sectionState.openSections.join(",") === "Applications",
+                           "the first section starts open so shortcuts are visible immediately");
                 page.query = "close window";
                 root.check(page.rows.length === 2 && page.rows[1].binding.action === "Close window",
                            "search matches action names");
                 page.query = "";
                 page.selectBinding(page.bindings[0]);
+                root.check(root.find(page, "sxhkdHotkey").visible, "selecting a shortcut reveals the edit form");
                 root.find(page, "recordSxhkdKeys").keyActivate();
                 root.check(page.busy, "Record keys starts capture from the editor");
                 root.stage++;

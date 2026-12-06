@@ -74,8 +74,8 @@ Item {
         instance: root.instance
         rows: Services.WidgetCatalog.actionsFor("controlCenter")
         builtins: ({
-            open: () => root.bar?.controlCenter?.toggleSection(root.instance.openOn ?? "last"),
-            notifications: () => root.bar?.controlCenter?.toggleSection("notifications"),
+            open: () => root.bar?.controlCenter?.toggleSection(root.instance.openOn ?? "last", root),
+            notifications: () => root.bar?.controlCenter?.toggleSection("notifications", root),
             dnd: () => Services.NotifManager.dndEnabled = !Services.NotifManager.dndEnabled
         })
     }

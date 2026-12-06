@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Layouts
 import "../services" as Services
 import "../components" as Components
 import "../components/bar" as BarUi
@@ -57,13 +56,13 @@ BarUi.BarWidget {
         bar: root.bar
         parentWidget: root
         contentWidth: 280
+        title: "Power profile"
         accentColor: root.accent
 
         Column {
             width: parent.width
-            spacing: 6
+            spacing: Services.Ui.spaceMd
 
-            Components.PopupHeader { width: parent.width; text: "Power profile"; separatorOpacity: 0.3 }
             Components.StatusLine {
                 kind: "info"
                 text: root.preview ? "" : Services.PowerProfile.pendingText
@@ -75,50 +74,15 @@ BarUi.BarWidget {
 
             Repeater {
                 model: root.profiles
-                delegate: Rectangle {
-                    id: option
+                delegate: Components.SelectableListItem {
                     required property var modelData
-                    readonly property bool selected: modelData.id === root.profile
-                    width: parent.width
-                    height: 46
-                    radius: Services.Ui.radiusMd
-                    color: selected ? Services.Colors.primaryContainer
-                        : hover.containsMouse ? Services.Colors.surfaceContainer : "transparent"
-
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 12
-                        anchors.rightMargin: 12
-                        spacing: 12
-                        Components.StyledText {
-                            textFormat: Text.RichText
-                            text: Services.Icons.markup("profile-" + option.modelData.id,
-                                root.instance.iconSet ?? "auto",
-                                option.selected ? Services.Colors.primaryContainerText : root.accent)
-                            font.pixelSize: Services.Ui.px(18)
-                        }
-                        Column {
-                            Layout.fillWidth: true
-                            Components.StyledText {
-                                text: option.modelData.name
-                                color: option.selected ? Services.Colors.primaryContainerText : Services.Colors.foreground
-                                font.pixelSize: Services.Ui.textBodyLarge
-                                font.bold: option.selected
-                            }
-                            Components.StyledText {
-                                text: option.modelData.hint
-                                color: Services.Colors.surfaceVariantText
-                                font.pixelSize: Services.Ui.textCaption
-                            }
-                        }
-                    }
-                    MouseArea {
-                        id: hover
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.set(option.modelData.id)
-                    }
+                    selected: modelData.id === root.profile
+                    accentColor: popup.widgetAccent
+                    icon: "profile-" + modelData.id
+                    iconSet: popup.widgetIconSet
+                    label: modelData.name
+                    description: modelData.hint
+                    onClicked: root.set(modelData.id)
                 }
             }
         }

@@ -104,20 +104,17 @@ Item {
         bar: root.bar
         parentWidget: root
         contentWidth: 330
-        contentMargins: 16
+        title: "Calendar"
+        titleIcon: "calendar"
         accentColor: Services.Colors.clockUnderline
-        fadeInDuration: 500
-        fadeOutDuration: 300
-        useOpenDelay: true
-        xClamp: 0
         onOpening: root.viewDate = new Date(root.now)
 
         readonly property color accent: widgetAccent
-        readonly property int cellWidth: Math.floor(width > 0 ? (contentWidth - contentMargins * 2) / 7 : 42)
+        readonly property int cellWidth: Math.floor(width > 0 ? (width - contentMargins * 2) / 7 : 42)
 
         Column {
             width: parent.width
-            spacing: 12
+            spacing: Services.Ui.spaceMd
 
             // ── Today, at a glance (click: back to this month) ──
             Rectangle {
@@ -126,7 +123,7 @@ Item {
                 radius: Services.Ui.radiusMd
                 color: heroMA.containsMouse ? Services.Colors.surfaceContainerHighest
                                             : Services.Colors.surfaceContainerHigh
-                Behavior on color { ColorAnimation { duration: 150 } }
+                Behavior on color { ColorAnimation { duration: Services.Ui.durFast } }
 
                 Row {
                     id: hero
@@ -139,7 +136,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         text: root.now.getDate()
                         color: calendarPopup.accent
-                        font.family: root.fontFamily
+                        font.family: Services.Ui.uiFont
                         font.pixelSize: Services.Ui.px(44)
                         font.bold: true
                     }
@@ -150,7 +147,7 @@ Item {
                             textFormat: Text.PlainText
                             text: root.now.toLocaleDateString(Qt.locale(), "dddd")
                             color: Services.Colors.foreground
-                            font.family: root.fontFamily
+                            font.family: Services.Ui.uiFont
                             font.pixelSize: Services.Ui.textSubtitle
                             font.bold: true
                         }
@@ -158,7 +155,7 @@ Item {
                             textFormat: Text.PlainText
                             text: root.now.toLocaleDateString(Qt.locale(), "MMMM yyyy")
                             color: Services.Colors.surfaceVariantText
-                            font.family: root.fontFamily
+                            font.family: Services.Ui.uiFont
                             font.pixelSize: Services.Ui.textBody
                         }
                     }
@@ -190,7 +187,7 @@ Item {
                         anchors.centerIn: parent
                         text: "\u2039"
                         color: prevMA.containsMouse ? calendarPopup.accent : Services.Colors.foreground
-                        font.family: root.fontFamily
+                        font.family: Services.Ui.uiFont
                         font.pixelSize: Services.Ui.textTitle
                         font.bold: true
                     }
@@ -211,7 +208,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         text: root.viewDate.toLocaleDateString(Qt.locale(), "MMMM yyyy")
                         color: Services.Colors.foreground
-                        font.family: root.fontFamily
+                        font.family: Services.Ui.uiFont
                         font.pixelSize: Services.Ui.textBodyLarge
                         font.bold: true
                     }
@@ -221,7 +218,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         width: todayLabel.implicitWidth + 14
                         height: todayLabel.implicitHeight + 6
-                        radius: height / 2
+                        radius: Services.Ui.pillRadius(height)
                         color: todayMA.containsMouse ? calendarPopup.accent : "transparent"
                         border.width: 1
                         border.color: calendarPopup.accent
@@ -230,8 +227,8 @@ Item {
                             textFormat: Text.PlainText
                             anchors.centerIn: parent
                             text: "Today"
-                            color: todayMA.containsMouse ? Services.Colors.background : calendarPopup.accent
-                            font.family: root.fontFamily
+                            color: todayMA.containsMouse ? Services.Colors.textOn(calendarPopup.accent) : calendarPopup.accent
+                            font.family: Services.Ui.uiFont
                             font.pixelSize: Services.Ui.textCaption
                             font.bold: true
                         }
@@ -256,7 +253,7 @@ Item {
                         anchors.centerIn: parent
                         text: "\u203A"
                         color: nextMA.containsMouse ? calendarPopup.accent : Services.Colors.foreground
-                        font.family: root.fontFamily
+                        font.family: Services.Ui.uiFont
                         font.pixelSize: Services.Ui.textTitle
                         font.bold: true
                     }
@@ -285,7 +282,7 @@ Item {
                             width: calendarPopup.cellWidth
                             text: modelData.name
                             color: modelData.weekend ? calendarPopup.accent : Services.Colors.surfaceVariantText
-                            font.family: root.fontFamily
+                            font.family: Services.Ui.uiFont
                             font.pixelSize: Services.Ui.textSmall
                             font.bold: true
                             horizontalAlignment: Text.AlignHCenter
@@ -308,7 +305,7 @@ Item {
                             Rectangle {
                                 anchors.centerIn: parent
                                 width: 32; height: 32
-                                radius: cell.modelData.isToday ? 16 : Services.Ui.radiusSm
+                                radius: cell.modelData.isToday ? Services.Ui.pillRadius(height) : Services.Ui.radiusSm
                                 visible: cell.modelData.day > 0 && (cell.modelData.isToday || dayMA.containsMouse)
                                 color: cell.modelData.isToday ? calendarPopup.accent : Services.Colors.surfaceContainerHighest
                             }
@@ -317,10 +314,10 @@ Item {
                                 anchors.centerIn: parent
                                 visible: cell.modelData.day > 0
                                 text: cell.modelData.day
-                                color: cell.modelData.isToday ? Services.Colors.background
+                                color: cell.modelData.isToday ? Services.Colors.textOn(calendarPopup.accent)
                                      : cell.modelData.weekend ? Services.Colors.surfaceVariantText
                                      : Services.Colors.foreground
-                                font.family: root.fontFamily
+                                font.family: Services.Ui.uiFont
                                 font.pixelSize: Services.Ui.textBody
                                 font.bold: cell.modelData.isToday
                             }
@@ -334,7 +331,7 @@ Item {
                 }
 
                 Lib.WheelSteps {
-                    enabled: calendarPopup.isOpen
+                    enabled: calendarPopup.isOpen && !calendarPopup.bodyOverflows
                     onStepped: direction => direction === "up" ? root.prevMonth() : root.nextMonth()
                 }
             }

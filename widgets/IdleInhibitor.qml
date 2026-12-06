@@ -31,20 +31,22 @@ BarUi.BarWidget {
         bar: root.bar
         parentWidget: root
         contentWidth: 300
+        title: "Idle inhibitor"
+        titleIcon: "coffee"
         accentColor: root.accent
         Column {
             width: parent.width
-            spacing: 10
+            spacing: Services.Ui.spaceMd
 
             Components.SettingsToggle {
                 label: "Keep the screen awake"
                 checked: root.awake
+                accentColor: hint.widgetAccent
                 onToggled: value => Services.Session.keepAwake = value
             }
-            Components.StyledText {
+            Components.Prose {
                 width: parent.width
                 wrapMode: Text.WordWrap
-                color: Services.Colors.foreground
                 font.pixelSize: Services.Ui.textBody
                 text: root.awake ? "Keeping the screen awake (blanking and DPMS off)."
                     : Services.Session.neverBlanks ? "The screen never blanks or sleeps on its own (Settings → Screen & power), so there is nothing to keep it awake from."

@@ -60,18 +60,18 @@ Rectangle {
     }
 
     Layout.fillWidth: true
-    height: 32
+    implicitHeight: Services.Ui.fieldHeight
     radius: Services.Ui.radiusSm
-    color: Services.Colors.color0
+    color: Services.Ui.fieldColor
     border.color: input.activeFocus || field.cursor ? Services.Colors.accent
-                                                    : Services.Colors.color8
+                                                    : Services.Ui.subtleBorder
     border.width: input.activeFocus || field.cursor ? 2 : 1
 
     TextInput {
         id: input
         anchors.fill: parent
-        anchors.leftMargin: 10
-        anchors.rightMargin: 10
+        anchors.leftMargin: Services.Ui.spaceSm
+        anchors.rightMargin: Services.Ui.spaceSm
         verticalAlignment: TextInput.AlignVCenter
         color: Services.Colors.foreground
         selectionColor: Services.Colors.accent
@@ -108,11 +108,14 @@ Rectangle {
 
     StyledText {
         anchors.left: parent.left
-        anchors.leftMargin: 10
+        anchors.leftMargin: Services.Ui.spaceSm
         anchors.verticalCenter: parent.verticalCenter
         visible: input.text === "" && field.placeholder !== ""
         text: field.placeholder
-        color: Services.Colors.color8
+        width: Math.max(0, parent.width - 2 * Services.Ui.spaceSm)
+        elide: Text.ElideRight
+        color: Services.Colors.surfaceVariantText
+        font.family: Services.Ui.uiFont
         font.pixelSize: Services.Ui.textBodyLarge
     }
 }

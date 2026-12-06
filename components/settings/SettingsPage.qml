@@ -1,5 +1,7 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import "../../services" as Services
+import ".." as Components
 
 /// Standard scrollable body used by settings tabs, with the keyboard row
 /// cursor the launcher drives. The walking lives in KeyNavCursor, which BarWidgetsPage
@@ -24,6 +26,9 @@ Flickable {
     contentHeight: contentColumn.implicitHeight + trailingScrollPadding
     clip: true
     boundsBehavior: Flickable.StopAtBounds
+    Controls.ScrollBar.vertical: Components.SurfaceScrollBar {
+        visible: root.contentHeight > root.height
+    }
 
     // ─── keyboard row cursor (see KeyNavCursor) ───
     // Bindings rather than aliases: an alias cannot target a member of an

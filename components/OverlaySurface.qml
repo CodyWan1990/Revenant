@@ -12,7 +12,7 @@ Rectangle {
 
     radius: Services.Ui.radiusLg
     color: Services.Ui.panelColor
-    border.color: Services.Ui.accentFrame ? accentColor : Services.Colors.outlineVariant
+    border.color: Services.Ui.accentFrame ? accentColor : Services.Ui.frameColor
     border.width: Services.Ui.frameWidth
     clip: true
 

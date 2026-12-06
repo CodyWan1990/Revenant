@@ -116,20 +116,19 @@ Item {
         bar: root.bar
         parentWidget: root
         contentWidth: 320
+        title: root.device?.product || "Headset"
+        titleIcon: "headset"
+        showCloseButton: true
         accentColor: root.accent
         onOpening: if (!lighting.running) poll.running = true
 
         Column {
             width: parent.width
-            spacing: 10
-
-            Components.PopupHeader {
-                text: root.device?.product || "Headset"
-                showClose: true
-                onCloseClicked: popup.close()
-            }
+            spacing: Services.Ui.spaceMd
 
             Components.StyledText {
+                font.family: Services.Ui.uiFont
+                font.pixelSize: Services.Ui.textBody
                 width: parent.width
                 wrapMode: Text.WordWrap
                 text: root.charging
@@ -138,17 +137,20 @@ Item {
                     : root.device?.errors?.battery || "Battery unavailable"
             }
 
-            Row {
+            Flow {
+                width: parent.width
                 spacing: 8
                 visible: root.canToggle
 
                 Components.TextButton {
+                    fontFamily: Services.Ui.uiFont
                     text: "LEDs on"
                     enabled: !lighting.running
                     onClicked: root.setLighting("-l", "1")
                 }
 
                 Components.TextButton {
+                    fontFamily: Services.Ui.uiFont
                     text: "LEDs off"
                     enabled: !lighting.running
                     onClicked: root.setLighting("-l", "0")
@@ -170,6 +172,7 @@ Item {
                     ] : []
 
                     Components.TextButton {
+                        fontFamily: Services.Ui.uiFont
                         required property var modelData
                         text: modelData.name
                         enabled: !lighting.running
@@ -179,6 +182,8 @@ Item {
             }
 
             Components.StyledText {
+                font.family: Services.Ui.uiFont
+                font.pixelSize: Services.Ui.textBody
                 width: parent.width
                 wrapMode: Text.WordWrap
                 visible: text.length > 0

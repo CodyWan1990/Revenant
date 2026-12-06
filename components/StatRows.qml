@@ -36,6 +36,7 @@ GridLayout {
             // Secondary text, not the theme's comment colour: that one is
             // close to the card colour in some themes (Nord) and vanished.
             color: isLabel ? Services.Colors.surfaceVariantText : Services.Colors.foreground
+            font.family: isLabel ? Services.Ui.uiFont : Services.Ui.monoFont
             font.pixelSize: grid.fontSize
             font.bold: !isLabel
             Layout.fillWidth: !isLabel

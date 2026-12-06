@@ -95,7 +95,7 @@ ShellRoot {
         readonly property var profile: Services.Settings.sharedBar
         readonly property QtObject controlCenter: QtObject {
             property var sections: []
-            function toggleSection(section) { sections = sections.concat([section]); }
+            function toggleSection(section, widget) { sections = sections.concat([section]); }
         }
 
         Row {

@@ -20,9 +20,8 @@ Rectangle {
     property color idleBorderColor: Services.Ui.subtleBorder
     property color hoverBorderColor: hoverColor
     property int borderWidth: 1
-    /// Caption font. Settings buttons use Services.Ui.uiFont; elsewhere the
-    /// shell's mono font for now.
-    property string fontFamily: Services.Ui.monoFont
+    /// Set monoFont for buttons that display shortcuts or Nerd Font glyphs.
+    property string fontFamily: Services.Ui.uiFont
     /// Set by a host whose keyboard cursor is on this button.
     property bool cursor: false
     readonly property bool hovered: mouse.containsMouse
@@ -33,7 +32,7 @@ Rectangle {
     function keyActivate() { if (enabled) clicked(); }
 
     implicitWidth: label.implicitWidth + horizontalPadding * 2
-    implicitHeight: buttonHeight
+    implicitHeight: Math.max(buttonHeight, label.implicitHeight + Services.Ui.spaceSm)
     radius: Services.Ui.radiusMd
     color: hovered ? hoverColor : idleColor
     Behavior on color { ColorAnimation { duration: Services.Ui.durFast } }

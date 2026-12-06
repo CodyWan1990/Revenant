@@ -92,13 +92,13 @@ Item {
         bar: root.bar
         parentWidget: root
         contentWidth: 380
+        title: "Disks"
+        titleIcon: "disk"
         accentColor: root.accent
 
         Column {
             width: parent.width
-            spacing: 14
-
-            Components.PopupHeader { width: parent.width; text: "Disks"; separatorOpacity: 0.3 }
+            spacing: Services.Ui.spaceMd
 
             Repeater {
                 model: Services.Disks.mounts
@@ -112,6 +112,7 @@ Item {
                     RowLayout {
                         width: parent.width
                         Components.StyledText {
+                            font.family: Services.Ui.uiFont
                             Layout.fillWidth: true
                             text: drive.modelData.name + "  " + drive.modelData.target
                             color: Services.Colors.foreground
@@ -131,6 +132,7 @@ Item {
                         fillColor: root.percentColor(drive.modelData.percent)
                     }
                     Components.StyledText {
+                        font.family: Services.Ui.uiFont
                         width: parent.width
                         text: Services.Disks.human(drive.modelData.used) + " used of "
                             + Services.Disks.human(drive.modelData.size) + "  ·  "

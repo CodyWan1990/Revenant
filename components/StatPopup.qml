@@ -48,10 +48,11 @@ Column {
     default property alias extra: extraHolder.data
 
     width: parent.width
-    spacing: 12
+    spacing: Services.Ui.spaceMd
 
     PopupHeader {
         text: sp.headerText
+        visible: text !== ""
         separatorOpacity: 0.3
     }
 
@@ -88,10 +89,11 @@ Column {
             Rectangle {
                 required property var modelData
                 Layout.fillWidth: true
-                Layout.preferredHeight: 52
+                Layout.preferredHeight: Math.max(52, tileContent.implicitHeight + Services.Ui.spaceMd)
                 radius: Services.Ui.radiusSm
                 color: Services.Ui.fieldColor
                 Column {
+                    id: tileContent
                     anchors.left: parent.left
                     anchors.leftMargin: 12
                     anchors.verticalCenter: parent.verticalCenter
@@ -104,6 +106,7 @@ Column {
                         text: modelData.value
                     }
                     StyledText {
+                        font.family: Services.Ui.uiFont
                         text: modelData.label
                         color: Services.Colors.surfaceVariantText
                         font.pixelSize: Services.Ui.textCaption

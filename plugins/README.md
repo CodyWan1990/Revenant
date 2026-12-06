@@ -1,4 +1,6 @@
-# App theme templates
+# Plugins
+
+## App theme templates
 
 Open **Settings → Shell → Plugins** and turn on the templates you want. They
 run when you apply a theme. Choose **Apply current theme to templates** to
@@ -177,4 +179,43 @@ Personal lists executable scripts under `hooks/theme.d/`. You can turn a
 script off, rescan the directory, or choose **Re-apply current theme** to
 run the enabled scripts by themselves. Turn off a competing personal hook
 with the same ID before using its built-in template. Use the
-[hook-writing guide](../AGENTS.md) to add a script.
+[hook-writing guide](../AGENTS.md#personal-theme-hooks-hooksthemed) to add a script.
+
+## Author a bundled Settings plugin
+
+Start with the [BSPWM options page](bspwmsettings/BspwmOptionsPage.qml) for
+a settings form or the [sxhkd editor](sxhkdsettings/SxhkdKeybindsPage.qml)
+for a shortcut editor.
+
+- Put the page in `plugins/<id>/` and base it on `SettingsUi.SettingsPage`.
+  Register it in [SettingsTabs.qml](../services/SettingsTabs.qml) with its
+  enabled preference and any backend capability it needs. Add the preference
+  and schema path in [Settings.qml](../services/Settings.qml).
+- Use [PluginsPage.qml](../panels/settings/pages/PluginsPage.qml) and
+  [PluginCard.qml](../components/settings/PluginCard.qml) for discovery,
+  the enable switch and status. Within the page, reuse the
+  [shared Settings controls and tokens](../docs/settings-ui.md). Keep labels
+  in the interface font and commands, paths and shortcuts in mono.
+- Use [Wm](../services/Wm.qml) for window-manager state and
+  [JsonScript](../lib/JsonScript.qml) for JSON helpers under `scripts/`.
+  Keep drafts and apply behavior in the editor and validation and writes in
+  the existing helpers. Ongoing scans follow `pageShown`.
+- Run `scripts/dev/run-qs-tests.sh` with `plugins` and the relevant editor
+  suite (`keyeditor`, `bspwmoptions` or `sxhkdsettings`). Verify larger panel
+  text and a narrow Settings window.
+
+## Author a bundled theme template
+
+Use a [personal hook](#use-personal-theme-scripts) for app colouring that
+belongs to a single setup. To ship a template with Revenant, use the
+[theme template publisher](../scripts/theming/theme-templates.py) and
+the opt-in card in [PluginsPage.qml](../panels/settings/pages/PluginsPage.qml).
+`Theme.qml` hands the publisher the committed palette and the selected
+`theme.templates` IDs.
+
+Map named palette roles to the app's colour slots. Publish generated files
+under `integrations/<id>/` using the existing managed publisher, and reuse
+its setup and status paths for app configuration. Preserve its conflict
+check for personal hooks with the same ID. Validate light and dark palettes,
+repeated applies, and edited or foreign output in
+[`test_theme_templates.py`](../tests/system/test_theme_templates.py).

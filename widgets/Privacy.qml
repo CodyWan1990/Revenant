@@ -72,12 +72,12 @@ Item {
         bar: root.bar
         parentWidget: root
         contentWidth: 280
+        title: "In use"
         accentColor: root.accent
 
         Column {
             width: parent.width
-            spacing: 6
-            Components.PopupHeader { width: parent.width; text: "In use"; separatorOpacity: 0.3 }
+            spacing: Services.Ui.spaceMd
             Repeater {
                 model: root.micUsers.map(n => ["Microphone", root.appName(n)])
                     .concat(root.camUsers.map(n => ["Camera", root.appName(n)]))
@@ -85,6 +85,7 @@ Item {
                     required property var modelData
                     width: parent.width
                     Components.StyledText {
+                        font.family: Services.Ui.uiFont
                         text: parent.modelData[1]
                         color: Services.Colors.foreground
                         font.pixelSize: Services.Ui.textBody
@@ -92,6 +93,7 @@ Item {
                         elide: Text.ElideRight
                     }
                     Components.StyledText {
+                        font.family: Services.Ui.uiFont
                         text: parent.modelData[0]
                         color: parent.modelData[0] === "Camera" ? Services.Colors.green : root.accent
                         font.pixelSize: Services.Ui.textSmall

@@ -38,17 +38,13 @@ BarUi.BarWidget {
         bar: root.bar
         parentWidget: root
         contentWidth: 320
+        title: "Temperatures"
+        titleIcon: "temp"
         accentColor: root.accent
 
         Column {
             width: parent.width
-            spacing: 6
-
-            Components.PopupHeader {
-                width: parent.width
-                text: "Temperatures"
-                separatorOpacity: 0.3
-            }
+            spacing: Services.Ui.spaceMd
 
             Repeater {
                 // Group headers + rows, in sensor order.
@@ -66,13 +62,15 @@ BarUi.BarWidget {
                     id: entry
                     required property var modelData
                     width: parent.width
-                    height: modelData.header ? 26 : 22
+                    height: modelData.header ? Services.Ui.textSubtitle + Services.Ui.spaceMd
+                        : Services.Ui.textBody + Services.Ui.spaceSm
 
                     Components.StyledText {
                         visible: !!entry.modelData.header
                         anchors.bottom: parent.bottom
                         text: entry.modelData.header ?? ""
-                        color: Services.Colors.accent
+                        color: popup.widgetAccent
+                        font.family: Services.Ui.uiFont
                         font.pixelSize: Services.Ui.textSmall
                         font.bold: true
                     }
@@ -82,6 +80,7 @@ BarUi.BarWidget {
                         anchors.fill: parent
                         anchors.leftMargin: 10
                         Components.StyledText {
+                            font.family: Services.Ui.uiFont
                             text: entry.modelData.sensor?.label ?? ""
                             color: Services.Colors.foreground
                             font.pixelSize: Services.Ui.textBody

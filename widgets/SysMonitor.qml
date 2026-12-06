@@ -147,12 +147,12 @@ Item {
         bar: root.bar
         parentWidget: root
         contentWidth: 400
+        title: "System monitor"
+        titleIcon: "cpu"
         accentColor: root.accent
         alignLeft: true
-        xClamp: 0
 
         Components.StatPopup {
-            headerText: "System monitor"
             graphHeight: 80
             // CPU and GPU temperatures ride along as lines on their usage
             // graph: °C reads fine on a 0–100 scale.

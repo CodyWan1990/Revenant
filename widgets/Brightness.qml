@@ -97,26 +97,24 @@ Item {
         bar: root.bar
         parentWidget: root
         contentWidth: 260
-        contentHeight: 80
-        contentMargins: 12
+        title: "Brightness"
+        titleIcon: "bright-high"
         accentColor: Services.Colors.brightnessUnderline
-        xClamp: 0
 
-        Column {
+        RowLayout {
             width: parent.width
-            spacing: 8
-
-            Components.StyledText {
-                text: "Brightness: " + root.brightnessPercent + "%"
-                color: Services.Colors.foreground
-                font.pixelSize: Services.Ui.textBodyLarge
-                font.bold: true
-            }
+            spacing: Services.Ui.spaceSm
 
             Components.PopupSlider {
+                Layout.fillWidth: true
                 value: root.brightnessPercent / 100
-                accentColor: Services.Colors.brightnessUnderline
+                accentColor: brightPopup.widgetAccent
                 onMoved: val => root.setPercent(val * 100)
+            }
+
+            Components.StyledText {
+                text: root.brightnessPercent + "%"
+                font.pixelSize: Services.Ui.textBody
             }
         }
     }

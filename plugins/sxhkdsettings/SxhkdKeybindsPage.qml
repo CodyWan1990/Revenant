@@ -8,7 +8,7 @@ import "../../services/wm/BspwmActions.js" as BspwmActions
 SettingsUi.SettingsPage {
     id: root
     anchors.fill: parent
-    horizontalPadding: 24
+    horizontalPadding: Services.Ui.spaceXl
 
     property var config: null
     property alias query: searchField.text
@@ -56,7 +56,7 @@ SettingsUi.SettingsPage {
         for (const name of config?.sections ?? []) {
             const entries = bindings.filter(binding => binding.section === name && words.every(word =>
                 (name + " " + binding.keys + " " + binding.action + " " + binding.command).toLowerCase().includes(word)));
-            if (entries.length === 0 && query.trim() !== "") continue;
+            if (entries.length === 0) continue;
             result.push({ heading: name, count: entries.length });
             for (const binding of entries)
                 result.push({ binding: binding, section: name });
@@ -66,6 +66,7 @@ SettingsUi.SettingsPage {
     readonly property SettingsUi.KeybindSections sectionState: SettingsUi.KeybindSections {
         pageId: "sxhkd_keybinds"
         sections: root.rows.filter(row => row.heading).map(row => row.heading)
+        expanded: Services.SettingsTabs.recall(pageId, "expanded", sections.slice(0, 1))
         query: root.query
         onToggled: Qt.callLater(root.refreshStops)
     }
@@ -192,25 +193,35 @@ SettingsUi.SettingsPage {
     Components.Card {
         x: root.horizontalPadding
         width: root.rowWidth
-        title: "sxhkd shortcuts"
-        description: root.config?.path ?? ""
 
-        Components.SettingField {
-            id: searchField
+        Flow {
             width: parent.width
-            placeholder: "Search by action, key or command"
-            Accessible.name: placeholder
+            spacing: Services.Ui.spaceSm
+
+            Components.SettingField {
+                id: searchField
+                width: parent.width >= Services.Ui.px(360)
+                    ? parent.width - addShortcut.width - parent.spacing : parent.width
+                placeholder: "Search shortcuts"
+                Accessible.name: "Search by action, key or command"
+            }
+            SettingsUi.PrimaryButton {
+                id: addShortcut
+                objectName: "newSxhkdShortcut"
+                text: "+ New shortcut"
+                enabled: !root.busy && !!root.config
+                onClicked: root.openEditor(null)
+            }
         }
 
         Flow {
             width: parent.width
             spacing: Services.Ui.spaceSm
 
-            SettingsUi.PrimaryButton {
-                objectName: "newSxhkdShortcut"
-                text: "+ New shortcut"
-                enabled: !root.busy && !!root.config
-                onClicked: root.openEditor(null)
+            Components.TextButton {
+                text: root.sectionState.allOpen ? "Collapse all" : "Expand all"
+                enabled: root.sectionState.sections.length > 0
+                onClicked: root.sectionState.setAll(!root.sectionState.allOpen)
             }
             Components.TextButton {
                 objectName: "reloadSxhkd"
@@ -218,22 +229,16 @@ SettingsUi.SettingsPage {
                 enabled: !root.busy && root.config?.running === true
                 onClicked: worker.run("reload", [root.config.path])
             }
-            Components.LinkButton {
+            Components.TextButton {
                 text: "Refresh from disk"
                 enabled: !root.busy
                 onClicked: worker.run("list")
             }
-            Components.TextButton {
-                text: root.sectionState.allOpen ? "Collapse all" : "Expand all"
-                enabled: root.sectionState.sections.length > 0
-                onClicked: root.sectionState.setAll(!root.sectionState.allOpen)
-            }
         }
 
         Components.StatusLine {
-            kind: root.busy ? "loading" : root.message ? root.messageKind : "info"
-            text: (root.capturing ? "" : root.busy ? "Working…" : root.message)
-                || (root.config?.running === false ? "No sxhkd daemon on this display. You can still edit the file." : "")
+            kind: root.busy ? "loading" : root.messageKind
+            text: root.capturing ? "" : root.busy ? "Working…" : root.message
         }
     }
 
@@ -243,111 +248,119 @@ SettingsUi.SettingsPage {
         width: root.rowWidth
         visible: !!root.config
         readonly property int gap: Services.Ui.spaceLg
-        readonly property bool stacked: width < 690
+        readonly property bool stacked: width < Services.Ui.px(690)
         readonly property int editorWidth: stacked ? width : Math.round(width * 0.48)
-        readonly property int listWidth: stacked ? width : width - editorWidth - gap
-        implicitHeight: stacked ? editor.height + gap + list.height : Math.max(editor.height, list.height)
+        readonly property int listWidth: !root.editing || stacked ? width : width - editorWidth - gap
+        implicitHeight: list.y + (stacked || !root.editing ? list.height : Math.max(editor.height, list.height))
 
         Components.Card {
             id: editor
+            visible: root.editing
             x: area.stacked ? 0 : area.listWidth + area.gap
             y: area.stacked ? 0 : Math.max(0, Math.min(root.contentY - area.y, list.height - height))
             width: area.editorWidth
             title: root.adding ? "New shortcut" : root.selected?.action ?? "Edit shortcut"
-            description: root.editing ? "" : "Select a shortcut or add a new one."
 
             Column {
                 width: parent.width
-                spacing: Services.Ui.spaceSm
-                visible: root.editing
+                spacing: Services.Ui.rowSpacing
                 enabled: !root.busy
 
-                Components.StyledText { text: "What it does"; font.pixelSize: Services.Ui.textSmall }
-                Components.StyledDropdown {
-                    id: actionPicker
-                    objectName: "sxhkdActionPicker"
-                    width: parent.width
-                    labelWidth: 0
-                    filterable: true
-                    placeholder: "Choose an action…"
-                    model: root.actionChoices
-                    currentValue: root.actionChoice
-                    Accessible.name: "What it does"
-                    onSelected: value => root.chooseAction(value)
+                SettingsUi.OptionRow {
+                    title: "What it does"
+                    Components.StyledDropdown {
+                        id: actionPicker
+                        objectName: "sxhkdActionPicker"
+                        labelWidth: 0
+                        filterable: true
+                        placeholder: "Choose an action…"
+                        model: root.actionChoices
+                        currentValue: root.actionChoice
+                        Accessible.name: "What it does"
+                        onSelected: value => root.chooseAction(value)
+                    }
                 }
-                SettingsUi.AppPicker {
-                    id: appPicker
-                    objectName: "sxhkdAppPicker"
+
+                SettingsUi.OptionRow {
+                    title: "App"
                     visible: root.actionChoice === root.appAction
-                    width: parent.width
-                    label: ""
-                    labelWidth: 0
-                    placeholder: "Choose an app…"
-                    currentValue: root.draftApp?.title ?? ""
-                    Accessible.name: "Installed app"
-                    onPicked: app => {
-                        command.text = "gtk-launch " + app.id;
-                        actionName.text = "";
+                    SettingsUi.AppPicker {
+                        id: appPicker
+                        objectName: "sxhkdAppPicker"
+                        width: parent.width
+                        label: ""
+                        labelWidth: 0
+                        placeholder: "Choose an app…"
+                        currentValue: root.draftApp?.title ?? ""
+                        Accessible.name: "Installed app"
+                        onPicked: app => {
+                            command.text = "gtk-launch " + app.id;
+                            actionName.text = "";
+                        }
                     }
                 }
-                Components.StyledText {
+
+                SettingsUi.OptionRow {
+                    title: "Name (optional)"
                     visible: root.actionChoice !== ""
-                    text: "Name (optional)"
-                    font.pixelSize: Services.Ui.textSmall
-                }
-                Components.SettingField {
-                    id: actionName
-                    objectName: "sxhkdActionName"
-                    visible: root.actionChoice !== ""
-                    width: parent.width
-                    placeholder: command.text.trim() ? root.describe(command.text.trim()) : "Name shown in the shortcut list"
-                    Accessible.name: "Shortcut name"
-                }
-                Components.StyledText { text: "Section"; font.pixelSize: Services.Ui.textSmall }
-                Components.SettingField {
-                    id: sectionName
-                    objectName: "sxhkdSection"
-                    width: parent.width
-                    placeholder: "Existing or new section name"
-                    Accessible.name: "Section"
-                }
-                Components.StyledText {
-                    visible: root.directional
-                    text: "Directional keys"
-                    font.pixelSize: Services.Ui.textSmall
-                }
-                Components.StyledDropdown {
-                    objectName: "sxhkdDirectionLayout"
-                    width: parent.width
-                    visible: root.directional
-                    labelWidth: 0
-                    placeholder: "Custom keys"
-                    model: ["Arrow keys", "Vim keys"]
-                    currentValue: root.keyLayout
-                    Accessible.name: "Directional keys"
-                    onSelected: value => worker.run("direction", [hotkey.text, command.text, value])
-                }
-                Components.StyledText { text: "Hotkey"; font.pixelSize: Services.Ui.textSmall }
-                Row {
-                    width: parent.width
-                    spacing: Services.Ui.spaceSm
                     Components.SettingField {
-                        id: hotkey
-                        objectName: "sxhkdHotkey"
-                        width: recordKeys.visible ? parent.width - recordKeys.width - parent.spacing : parent.width
-                        placeholder: "super + Return"
-                        Accessible.name: "Hotkey"
-                        onLiveEdited: root.keyLayout = ""
-                    }
-                    Components.TextButton {
-                        id: recordKeys
-                        objectName: "recordSxhkdKeys"
-                        anchors.verticalCenter: hotkey.verticalCenter
-                        visible: !root.directional
-                        text: "Record keys"
-                        onClicked: worker.run("capture", [Services.Paths.shellName + "-settings"])
+                        id: actionName
+                        objectName: "sxhkdActionName"
+                        width: parent.width
+                        placeholder: command.text.trim() ? root.describe(command.text.trim()) : "Name shown in the shortcut list"
+                        Accessible.name: "Shortcut name"
                     }
                 }
+
+                SettingsUi.OptionRow {
+                    title: "Section"
+                    Components.SettingField {
+                        id: sectionName
+                        objectName: "sxhkdSection"
+                        width: parent.width
+                        placeholder: "Existing or new section name"
+                        Accessible.name: "Section"
+                    }
+                }
+
+                SettingsUi.OptionRow {
+                    title: "Directional keys"
+                    visible: root.directional
+                    Components.StyledDropdown {
+                        objectName: "sxhkdDirectionLayout"
+                        labelWidth: 0
+                        placeholder: "Custom keys"
+                        model: ["Arrow keys", "Vim keys"]
+                        currentValue: root.keyLayout
+                        Accessible.name: "Directional keys"
+                        onSelected: value => worker.run("direction", [hotkey.text, command.text, value])
+                    }
+                }
+
+                SettingsUi.OptionRow {
+                    title: "Hotkey"
+                    Row {
+                        width: parent.width
+                        spacing: Services.Ui.spaceSm
+                        Components.SettingField {
+                            id: hotkey
+                            objectName: "sxhkdHotkey"
+                            width: recordKeys.visible ? parent.width - recordKeys.width - parent.spacing : parent.width
+                            placeholder: "super + Return"
+                            Accessible.name: "Hotkey"
+                            onLiveEdited: root.keyLayout = ""
+                        }
+                        Components.TextButton {
+                            id: recordKeys
+                            objectName: "recordSxhkdKeys"
+                            anchors.verticalCenter: hotkey.verticalCenter
+                            visible: !root.directional
+                            text: "Record keys"
+                            onClicked: worker.run("capture", [Services.Paths.shellName + "-settings"])
+                        }
+                    }
+                }
+
                 Components.StatusLine {
                     kind: root.busy ? "loading" : root.messageKind
                     text: !root.capturing ? "" : root.busy ? "Press the keys together. Esc cancels." : root.message
@@ -360,19 +373,18 @@ SettingsUi.SettingsPage {
                         : "Split into " + (root.selected?.splitCount ?? 0) + " shortcuts"
                     onClicked: worker.run("split", [root.config.path, root.config.revision, root.selectedLine])
                 }
-                Components.StyledText {
-                    visible: command.visible
-                    text: root.actionChoice === root.appAction ? "App command" : "Command"
-                    font.pixelSize: Services.Ui.textSmall
-                }
-                Components.SettingField {
-                    id: command
-                    objectName: "sxhkdCommand"
+                SettingsUi.OptionRow {
+                    title: root.actionChoice === root.appAction ? "App command" : "Command"
                     visible: root.actionChoice !== "" && !root.chosenPreset
-                    width: parent.width
-                    placeholder: "Command to run"
-                    Accessible.name: "Command"
+                    Components.SettingField {
+                        id: command
+                        objectName: "sxhkdCommand"
+                        width: parent.width
+                        placeholder: "Command to run"
+                        Accessible.name: "Command"
+                    }
                 }
+
                 Flow {
                     width: parent.width
                     spacing: Services.Ui.spaceSm
@@ -400,10 +412,30 @@ SettingsUi.SettingsPage {
 
         SettingsUi.KeybindList {
             id: list
+            objectName: "sxhkdShortcutList"
             page: root
             showKeyCaps: false
-            y: area.stacked ? editor.height + area.gap : 0
+            y: root.editing && area.stacked ? editor.height + area.gap : 0
             width: area.listWidth
+        }
+    }
+
+    Components.Card {
+        x: root.horizontalPadding
+        width: root.rowWidth
+        visible: !!root.config
+        title: "Configuration file"
+
+        Components.StyledText {
+            width: parent.width
+            text: root.config?.path ?? ""
+            font.pixelSize: Services.Ui.textSmall
+            color: Services.Colors.surfaceVariantText
+            wrapMode: Text.Wrap
+        }
+
+        Components.StatusLine {
+            text: root.config?.running === false ? "No sxhkd daemon on this display. You can still edit the file." : ""
         }
     }
 }

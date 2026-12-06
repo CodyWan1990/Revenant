@@ -63,6 +63,8 @@ Item {
         bar: root.bar
         parentWidget: root
         contentWidth: 412
+        title: Services.Weather.cityName || "Weather"
+        showCloseButton: true
         accentColor: root.accent
 
         property string activeTab: "current"
@@ -70,14 +72,7 @@ Item {
 
         Column {
             width: parent.width
-            spacing: 10
-
-            Components.PopupHeader {
-                text: Services.Weather.loaded ? Services.Weather.cityName : "Weather"
-                showClose: true
-                showSeparator: false
-                onCloseClicked: forecastPopup.close()
-            }
+            spacing: Services.Ui.spaceMd
 
             Components.SegmentedControl {
                 width: parent.width
@@ -85,6 +80,7 @@ Item {
                     { value: "current", label: "Now" },
                     { value: "forecast", label: "5-day forecast" }
                 ]
+                accentColor: forecastPopup.widgetAccent
                 valueRole: "value"
                 textRole: "label"
                 currentValue: forecastPopup.activeTab
@@ -92,10 +88,12 @@ Item {
             }
 
             Components.StyledText {
+                font.family: Services.Ui.uiFont
                 width: parent.width
                 visible: !Services.Weather.loaded || Services.Weather.error
                 wrapMode: Text.WordWrap
                 color: Services.Colors.surfaceVariantText
+                font.pixelSize: Services.Ui.textBody
                 text: Services.Weather.errorMessage || "Loading weather…"
             }
 
@@ -139,6 +137,7 @@ Item {
                             }
 
                             Components.StyledText {
+                                font.family: Services.Ui.uiFont
                                 text: Services.Weather.description
                                 font.pixelSize: Services.Ui.textBodyLarge
                             }
@@ -156,83 +155,78 @@ Item {
                 }
             }
 
-            Flickable {
-                id: daysView
+            Column {
+                id: daysColumn
                 width: parent.width
-                height: Math.min(390, daysColumn.implicitHeight)
-                contentHeight: daysColumn.implicitHeight
+                spacing: Services.Ui.spaceSm
                 visible: Services.Weather.loaded && forecastPopup.activeTab === "forecast"
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
 
-                Column {
-                    id: daysColumn
-                    width: parent.width
-                    spacing: 5
+                Repeater {
+                    model: Services.Weather.forecast
 
-                    Repeater {
-                        model: Services.Weather.forecast
+                    delegate: Rectangle {
+                        id: day
+                        required property var modelData
+                        function degrees(value) { return value === null ? "—" : value + "°"; }
+                        width: daysColumn.width
+                        height: dayRow.implicitHeight + 18
+                        radius: Services.Ui.radiusMd
+                        color: modelData.isToday ? Services.Colors.primaryContainer : Services.Ui.cardColor
 
-                        delegate: Rectangle {
-                            id: day
-                            required property var modelData
-                            function degrees(value) { return value === null ? "—" : value + "°"; }
-                            width: daysColumn.width
-                            height: dayRow.implicitHeight + 18
-                            radius: Services.Ui.radiusMd
-                            color: modelData.isToday ? Services.Colors.primaryContainer : Services.Ui.cardColor
+                        RowLayout {
+                            id: dayRow
+                            anchors.fill: parent
+                            anchors.margins: 9
+                            spacing: 10
 
-                            RowLayout {
-                                id: dayRow
-                                anchors.fill: parent
-                                anchors.margins: 9
-                                spacing: 10
+                            Components.StyledText {
+                                text: Services.Icons.markupWeather(day.modelData.weatherId,
+                                    root.instance.iconSet ?? "auto", root.accent)
+                                textFormat: Text.RichText
+                                visible: text !== ""
+                                font.pixelSize: Services.Ui.px(25)
+                            }
+
+                            Column {
+                                Layout.fillWidth: true
+                                spacing: 3
 
                                 Components.StyledText {
-                                    text: Services.Icons.markupWeather(day.modelData.weatherId,
-                                        root.instance.iconSet ?? "auto", root.accent)
-                                    textFormat: Text.RichText
-                                    visible: text !== ""
-                                    font.pixelSize: Services.Ui.px(25)
+                                    font.family: Services.Ui.uiFont
+                                    text: day.modelData.isToday ? "Today" : day.modelData.dayName
+                                    font.pixelSize: Services.Ui.textBodyLarge
+                                    font.bold: true
                                 }
 
-                                Column {
-                                    Layout.fillWidth: true
-                                    spacing: 3
+                                Components.StyledText {
+                                    font.family: Services.Ui.uiFont
+                                    width: parent.width
+                                    text: day.modelData.description + (day.modelData.pop === null
+                                        ? "" : " · " + day.modelData.pop + "% precip.")
+                                    elide: Text.ElideRight
+                                    color: Services.Colors.surfaceVariantText
+                                    font.pixelSize: Services.Ui.textSmall
+                                }
+                            }
 
-                                    Components.StyledText {
-                                        text: day.modelData.isToday ? "Today" : day.modelData.dayName
-                                        font.pixelSize: Services.Ui.textBodyLarge
-                                        font.bold: true
-                                    }
+                            Column {
+                                spacing: 3
 
-                                    Components.StyledText {
-                                        width: parent.width
-                                        text: day.modelData.description + (day.modelData.pop === null
-                                            ? "" : " · " + day.modelData.pop + "% precip.")
-                                        elide: Text.ElideRight
-                                        color: Services.Colors.surfaceVariantText
-                                        font.pixelSize: Services.Ui.textSmall
-                                    }
+                                Components.StyledText {
+                                    font.family: Services.Ui.uiFont
+                                    anchors.right: parent.right
+                                    text: day.degrees(day.modelData.tempMax) + " / " + day.degrees(day.modelData.tempMin)
+                                    font.pixelSize: Services.Ui.textSubtitle
+                                    font.bold: true
                                 }
 
-                                Column {
-                                    spacing: 3
-
-                                    Components.StyledText {
-                                        anchors.right: parent.right
-                                        text: day.degrees(day.modelData.tempMax) + " / " + day.degrees(day.modelData.tempMin)
-                                        font.pixelSize: Services.Ui.textSubtitle
-                                        font.bold: true
-                                    }
-
-                                    Components.StyledText {
-                                        anchors.right: parent.right
-                                        visible: day.modelData.windSpeed !== null
-                                        text: day.modelData.windSpeed + " " + Services.Weather.windUnit
-                                        color: Services.Colors.surfaceVariantText
-                                        font.pixelSize: Services.Ui.textSmall
-                                    }
+                                Components.StyledText {
+                                    font.family: Services.Ui.uiFont
+                                    anchors.right: parent.right
+                                    visible: day.modelData.windSpeed !== null
+                                    text: day.modelData.windSpeed + " " + Services.Weather.windUnit
+                                    color: Services.Colors.surfaceVariantText
+                                    font.pixelSize: Services.Ui.textSmall
                                 }
                             }
                         }
@@ -241,6 +235,7 @@ Item {
             }
 
             Components.StyledText {
+                font.family: Services.Ui.uiFont
                 width: parent.width
                 text: 'Forecast by <a href="https://open-meteo.com/">Open-Meteo</a>'
                 textFormat: Text.RichText

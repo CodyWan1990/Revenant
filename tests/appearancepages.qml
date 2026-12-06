@@ -171,6 +171,9 @@ ShellRoot {
             widgets.movingId = root.movedId;
         },
         function () {
+            check(["left", "center", "right"].every(section =>
+                  find(widgets, i => i.objectName === section + "WidgetColumn")?.visible),
+                  "all three bar sections are visible at once");
             const i = stopOf(root.movedId, "down");
             check(i >= 0, "the open strip's buttons are keyboard stops");
             check(stopOf(root.movedId, "up") === -1, "the top row's disabled Up is no stop");
@@ -251,7 +254,7 @@ ShellRoot {
                 { type: "user:second", name: "Same", about: "Second widget" }
             ];
             widgets.activeSection = "left";
-            const add = find(widgets, i => i.placeholder === "Choose a widget\u2026");
+            const add = find(widgets, i => i.objectName === "leftWidgetPicker");
             check(add.model.includes("user:first") && add.model.includes("user:second")
                 && add.labelOf("user:first") === "Same · yours" && add.descriptions["user:second"] === "Second widget",
                 "the Add dropdown keeps both IDs, their shared name and distinct descriptions");

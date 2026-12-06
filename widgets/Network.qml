@@ -24,10 +24,11 @@ BarUi.BarWidget {
         bar: root.bar
         parentWidget: root
         contentWidth: 360
+        title: "Network"
+        titleIcon: "net"
         accentColor: root.accent
 
         Components.StatPopup {
-            headerText: "Network"
             leftValue: root.bits ? Services.SystemStats.formatRate(Services.SystemStats.netRxBps, true) : Services.SystemStats.netRx
             leftLabel: "download"
             rightValue: root.bits ? Services.SystemStats.formatRate(Services.SystemStats.netTxBps, true) : Services.SystemStats.netTx

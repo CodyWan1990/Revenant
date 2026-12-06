@@ -176,14 +176,26 @@ Rectangle {
                         }
                     }
 
-                    Components.StyledText {
-                        visible: !root.showKeyCaps && !!shortcutRow.binding
-                        Layout.maximumWidth: parent.width * 0.45
-                        text: shortcutRow.binding?.keys ?? ""
-                        elide: Text.ElideRight
-                        font.family: Services.Ui.monoFont
-                        font.pixelSize: Services.Ui.textSmall
-                        color: shortcutRow.selected ? Services.Ui.menuSelectionText : Services.Colors.surfaceVariantText
+                    Rectangle {
+                        visible: !root.showKeyCaps && !!shortcutRow.binding && !shortcutRow.binding.disabled
+                        Layout.preferredWidth: Math.min(parent.width * 0.48, chord.implicitWidth + 2 * Services.Ui.spaceSm)
+                        Layout.preferredHeight: chord.implicitHeight + Services.Ui.spaceXs
+                        radius: Services.Ui.radiusSm
+                        color: Services.Ui.fieldColor
+                        border.color: Services.Colors.outlineVariant
+                        border.width: 1
+
+                        Components.StyledText {
+                            id: chord
+                            anchors.fill: parent
+                            anchors.leftMargin: Services.Ui.spaceSm
+                            anchors.rightMargin: Services.Ui.spaceSm
+                            verticalAlignment: Text.AlignVCenter
+                            text: shortcutRow.binding?.keys ?? ""
+                            elide: Text.ElideRight
+                            font.family: Services.Ui.monoFont
+                            font.pixelSize: Services.Ui.textSmall
+                        }
                     }
                 }
             }

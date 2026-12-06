@@ -14,9 +14,9 @@ import ".." as Components
 Column {
     id: row
     width: parent?.width ?? 0
-    spacing: 6
-    topPadding: 6
-    bottomPadding: 6
+    spacing: Services.Ui.spaceSm
+    topPadding: Services.Ui.spaceXs
+    bottomPadding: Services.Ui.spaceXs
     opacity: Services.Ui.enabledOpacity(row)
 
     property string title: ""
@@ -30,7 +30,7 @@ Column {
 
     Column {
         width: parent.width
-        spacing: 2
+        spacing: Services.Ui.spaceXs
         visible: row.showHeading
 
         Components.StyledText {

@@ -8,7 +8,7 @@ import "../services" as Services
 Item {
     id: root
     width: parent ? parent.width : 300
-    height: 48
+    height: Math.max(48, labelText.implicitHeight + Services.Ui.spaceMd)
 
     property string label: ""
     property string suffix: ""
@@ -19,6 +19,7 @@ Item {
     property int decimals: 0
     /// Width of the label column; widen it for long setting names.
     property int labelWidth: Services.Ui.labelWidth
+    readonly property int fittedLabelWidth: Services.Ui.fitLabel(width, labelWidth)
     /// Set by a host whose keyboard cursor is on this row.
     property bool cursor: false
     /// The setting's default, marked with a tick on the track; NaN = no tick.
@@ -66,7 +67,7 @@ Item {
             font.pixelSize: Services.Ui.textBodyLarge
             font.bold: root.cursor
             elide: Text.ElideRight
-            Layout.preferredWidth: root.labelWidth
+            Layout.preferredWidth: root.fittedLabelWidth
             visible: root.label !== ""
         }
 
@@ -76,16 +77,16 @@ Item {
             id: trackBox
             Layout.preferredWidth: Math.max(0, Math.min(root.maxTrackWidth,
                 layout.width - root.valueWidth - layout.spacing
-                - (labelText.visible ? root.labelWidth + layout.spacing : 0)))
+                - (labelText.visible ? root.fittedLabelWidth + layout.spacing : 0)))
             Layout.fillHeight: true
 
             Rectangle {
                 id: track
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width
-                height: 10
+                height: Services.Ui.sliderTrackHeight
                 radius: Services.Ui.radiusSm
-                color: Services.Colors.color8
+                color: Services.Ui.fieldColor
 
                 // The default value, under the fill: shows above and below it.
                 Rectangle {
@@ -109,8 +110,8 @@ Item {
                 Rectangle {
                     x: parent.width * root.normalizedValue - width / 2
                     y: (parent.height - height) / 2
-                    width: 16
-                    height: 16
+                    width: Services.Ui.sliderThumbSize
+                    height: width
                     radius: Services.Ui.pillRadius(height)
                     color: sliderArea.containsMouse || sliderArea.pressed
                         ? Services.Colors.foreground
@@ -133,6 +134,7 @@ Item {
                 preventStealing: true
 
                 function setFromMouse(mouseX) {
+                    if (track.width <= 0) return;
                     let norm = Math.max(0, Math.min(1, mouseX / track.width));
                     let raw = root.from + norm * (root.to - root.from);
                     if (root.stepSize > 0) {

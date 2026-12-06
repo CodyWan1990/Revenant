@@ -1,7 +1,7 @@
 # Revenant
 
-If `AGENTS.local.md` is next to this file (in `~/.config/revenant/`), read it
-too. It holds the person's own notes on their setup: what they changed and
+If `AGENTS.local.md` exists in the personal Revenant settings directory,
+read it too. It holds the person's own notes on their setup: what they changed and
 how they like it. Revenant never writes or replaces it, so put lasting notes
 about this machine there.
 
@@ -125,6 +125,29 @@ The shell's `i3/revenant-keys.config` has a default set. Keybinds can also be
 changed from Settings → Keybinds, which edits i3's `modules/keys/*.config`
 safely (see *Changing the shell*).
 
+## Authoring widgets and plugins
+
+| What you're building | Framework and starting point |
+|---|---|
+| A personal bar widget | Start with [hello](examples/widgets/hello/). Declare options in `widget.json` and use the [widget options guide](docs/widget-options.md#declaring-options-for-your-own-widget). |
+| A bundled bar widget | Use the same bar components in `widgets/` and declare its options in [WidgetCatalog.qml](services/WidgetCatalog.qml). |
+| A Settings editor plugin | Follow [Author a bundled Settings plugin](plugins/README.md#author-a-bundled-settings-plugin) and the [shared Settings controls](docs/settings-ui.md). |
+| A theme integration | Start with a [personal theme hook](#personal-theme-hooks-hooksthemed). Bundled app integrations use the [theme template publisher](plugins/README.md#author-a-bundled-theme-template). |
+
+Use `Services.Colors` for semantic colours, `Services.Ui` for spacing, sizes,
+radii and motion, and `Services.Icons` for glyphs. Use `Ui.uiFont` for labels
+and prose and `Ui.monoFont` for data and Nerd Font glyphs. The bar itself
+follows the bar font settings.
+
+For a widget dropdown, use [WidgetPopup](components/WidgetPopup.qml) with
+`bar`, `parentWidget` and `title`. It supplies the Shell Style frame,
+monitor bounds, scrolling and outside-click dismissal. Use its
+`widgetAccent` and `widgetIconSet` for the widget's highlights and glyphs.
+Build the contents from shared controls such as `SettingsToggle`,
+`PopupSlider` and `SelectableListItem`. Bind controls to the same services
+that Settings uses so both views show the current value. See the
+[Audio widget](widgets/Audio.qml) for an example.
+
 ## Bar widgets
 
 Every widget on the bar is an entry in `settings.json` with an `id`, a
@@ -149,7 +172,9 @@ It shows up in Settings → Bar → Widgets → Add, marked "yours", as type
 - A folder that can't be used shows its error on that page and in the log.
 
 Start with the [hello example](examples/widgets/hello/), checked by the
-[development gate](README.md#develop). Use its two files as a template.
+[development gate](README.md#develop). Use its two files as a template. Personal widgets import `qs.services`,
+`qs.components.bar` and `qs.lib` as needed. Import `qs.components` for shared
+popup and form controls.
 
 - `icon` is an `Icons` key, or `""` for none.
 - See the shell's [widget options guide](docs/widget-options.md#declaring-options-for-your-own-widget) for supported rows, including `format`, `parts`, `threshold` and `action`, plus grouping, defaults and conditional visibility. Older shells may reject the rich types.
@@ -213,12 +238,15 @@ A widget that should ship with Revenant goes in the shell instead:
 - A sentence in its `blurbs`.
 
 `scripts/dev/check-architecture.sh` fails if a catalog entry's file is missing
-or a widget file has no entry. Built-in widget files are not live-reloaded:
-restart the shell.
+or a widget file has no entry. Built-in widgets load through the shell
+configuration. Check the log after changing them and use the
+[targeted restart procedure](docs/installer.md#stop-or-restart-one-instance)
+if the running shell still has the old code.
 
-## Personal theme plugins: `hooks/theme.d/`
+## Personal theme hooks (`hooks/theme.d/`)
 
-A theme switch runs hooks: small programs that each recolour one thing.
+Applying a theme runs the enabled personal hooks and publishes the selected
+bundled templates. Each personal hook recolours one app.
 - **Built-in integrations:** use [Settings → Shell → Plugins](plugins/README.md).
   For i3 window colours, enable [i3 Theme](plugins/README.md#use-i3-theme), include the generated palette and reload i3.
   KDE Theme opts in to applying a KDE scheme on committed theme changes.
@@ -326,14 +354,26 @@ Adding a backend: the shell's `services/wm/README.md`.
 ## Changing the shell itself
 
 When the change is for everyone (a new built-in widget, a Settings page, a
-panel), edit the shell. Its `README.md` has the full layout. The rules:
+panel), edit the shell. See the [project layout](README.md#layout).
+
+- `widgets/` owns the bar widgets. `components/bar/` renders them, and
+  `components/widgeteditor/` builds their Settings forms from option specs.
+- `components/` holds shared UI, including popup frames and controls.
+  `components/settings/` holds cards, forms and keyboard navigation.
+  `panels/settings/pages/` holds the core Settings pages.
+- `plugins/` holds bundled editor pages and integration guides.
+  `scripts/i3/`, `scripts/bspwm/` and `scripts/sxhkd/` contain their command
+  and config helpers. `scripts/theming/` owns palette publication and hooks.
+- `services/wm/` is the i3, BSPWM and fallback backend layer behind `Wm`.
+
+Development rules:
 
 - **Paths:** every path comes from `services/Paths.qml`. No user names or machine paths in the code: the shell is meant to be shared.
 - **Text sizes:** from `Services.Ui`, never a literal `pixelSize` (`check-architecture.sh` rejects one).
-- **Settings pages:** one file per page in `panels/settings/pages/`.
+- **Settings pages:** core pages go in `panels/settings/pages/`. Bundled editor pages go in `plugins/<id>/`.
   - Each page is a `SettingsUi.SettingsPage` (that gives it the keyboard cursor).
   - Register it in `services/SettingsTabs.qml` (optional `keywords: [...]` on the page, or on an alias for one part, are extra search words).
-  - Scans and polls on a page follow its `pageShown`.
+  - Ongoing scans and polls follow the page’s `pageShown`. Keep one-shot reads and explicit writes in the page’s existing helpers.
   - Build it from the shared controls (`Card`, `OptionRow`, `StyledSlider`, `StatusLine`, `ConfirmButton` for anything destructive, `LinkButton` to another page, `PresetChoice`, `TryButton`, `PrimarySwitch`) and the `Ui` tokens (`uiFont` for words, `monoFont` for data, `space*`, `proseWidth`, `labelWidth`, `pillRadius()`, `enabledOpacity()`); they already work with the keyboard cursor. Which goes where: [docs/settings-ui.md](docs/settings-ui.md).
   - Scripts that answer with one JSON object run through `lib/JsonScript.qml`.
   - The sidebar shows a page's `material` icon when the person picked Material icons, and its `nerd` glyph otherwise. The bundled Material font only has the names in `lib/MaterialCodepoints.js`, so choose one of those (`check-architecture.sh` checks).
@@ -354,6 +394,7 @@ panel), edit the shell. Its `README.md` has the full layout. The rules:
 |---|---|
 | your widget | Follow the [widget check in Develop](README.md#develop), substituting the widget's actual folder for the example. `shows "…"` is a settle-time snapshot, not proof of a successful poll. Check any external command's prerequisites and side effects before running it, then inspect the widget on the real bar. |
 | a theme hook | `theme-hooks.py list` (is it there, in order, enabled?), then switch theme (or Re-apply) and check the app and the log |
+| a bundled plugin | Run the relevant QML and script tests listed in the [plugin guide](plugins/README.md#author-a-bundled-settings-plugin), then check the page or generated palette with a light and a dark theme |
 | a theme | pick it in Settings → Themes & wallpapers → Colours |
 | a look (theme preset: theme + wallpapers) | `theme.presets` in `settings.json`, or Settings → Themes & wallpapers → Looks; apply with `ipc call shell themePreset <name>` |
 | `settings.json` | the log shows no parse error; the change is visible |

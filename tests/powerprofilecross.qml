@@ -29,7 +29,7 @@ ShellRoot {
         const popup = widget.resources.find(item => item instanceof Components.WidgetPopup);
         const column = popup.contentData.find(item => item instanceof Column);
         const row = column.children.find(item => item.modelData?.id === "balanced");
-        row.children.find(item => item instanceof MouseArea).clicked(null);
+        row.clicked();
     }
 
     BarUi.PreviewBar { id: sampleBar }

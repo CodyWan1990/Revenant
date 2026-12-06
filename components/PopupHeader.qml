@@ -7,9 +7,13 @@ Column {
     id: root
     width: parent ? parent.width : 0
     // Match the host Column's spacing; 12 anywhere else.
-    spacing: (parent as Column)?.spacing ?? 12
+    spacing: (parent as Column)?.spacing ?? Services.Ui.spaceMd
 
+    property int titleSize: Services.Ui.textTitle
     property string text: ""
+    property string icon: ""
+    property string iconSet: "auto"
+    property color accentColor: Services.Colors.accent
     property bool showClose: false
     property bool showSeparator: true
     property real separatorOpacity: 1.0
@@ -20,9 +24,17 @@ Column {
         width: parent.width
 
         StyledText {
+            text: Services.Icons.markup(root.icon, root.iconSet, root.accentColor)
+            textFormat: Text.RichText
+            font.pixelSize: root.titleSize
+            visible: text !== ""
+        }
+
+        StyledText {
             text: root.text
+            font.family: Services.Ui.uiFont
             color: Services.Colors.foreground
-            font.pixelSize: Services.Ui.textTitle
+            font.pixelSize: root.titleSize
             font.bold: true
             Layout.fillWidth: true
             elide: Text.ElideRight
@@ -30,7 +42,8 @@ Column {
 
         TextButton {
             text: "\u2715"
-            buttonHeight: 26
+            Accessible.name: "Close"
+            buttonHeight: Math.max(26, Services.Ui.textBody + Services.Ui.spaceSm)
             horizontalPadding: 8
             idleColor: "transparent"
             idleTextColor: Services.Colors.surfaceVariantText

@@ -6,8 +6,8 @@ import ".." as Components
 /// One widget row on Settings → Bar → Widgets: drag handle, icon, name, then
 /// Move, Options and remove (which asks first). Move opens a strip under the
 /// row with Up / Down / the other two parts (the page's `movingId`), so the
-/// row itself stays short and every move is still a keyboard stop. The drop
-/// zones reorder it on drag (panels/settings/pages/BarWidgetsPage.qml).
+/// row itself stays short and every move is still a keyboard stop. The page
+/// resolves the destination after a pointer drag.
 Column {
     id: rowWrap
     required property var modelData
@@ -21,6 +21,7 @@ Column {
     spacing: 0
 
     readonly property string widgetName: page.displayName(modelData)
+    readonly property bool compact: width < Services.Ui.px(355)
     readonly property bool moving: page.movingId === modelData.id
 
     Rectangle {
@@ -28,45 +29,18 @@ Column {
         readonly property var modelData: rowWrap.modelData
         readonly property int index: rowWrap.index
         width: parent.width
-        height: 44
+        height: Math.max(44, Services.Ui.textBodyLarge + Services.Ui.spaceLg)
         radius: Services.Ui.radiusMd
         opacity: page.draggingId === rowWrap.modelData.id ? 0.4 : 1.0
         color: rowHover.hovered || rowWrap.moving ? Services.Ui.menuHoverColor : "transparent"
 
         HoverHandler { id: rowHover }
 
-        // Each half of the row selects its nearest insertion edge.
-        DropArea {
-            id: rowDrop
-            anchors.fill: parent
-            keys: ["barwidget"]
-            readonly property bool insertAfter: drag.y >= height / 2
-            /* Deferred: reordering reassigns the section array,
-             * which rebuilds every row delegate — including the
-             * MouseArea whose onReleased is running us right now.
-             * Let it finish before pulling the rug. */
-            onDropped: drop => {
-                const widgetId = page.draggingId;
-                const section = card.section;
-                const index = rowItem.index + (drop.y >= height / 2 ? 1 : 0);
-                Qt.callLater(() => page.moveWidget(widgetId, section, index));
-            }
-
-            Rectangle {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                y: rowDrop.insertAfter ? parent.height - height : 0
-                height: 2
-                color: Services.Colors.accent
-                visible: parent.containsDrag
-            }
-        }
-
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: Services.Ui.spaceMd
-            anchors.rightMargin: Services.Ui.spaceMd
-            spacing: Services.Ui.spaceSm
+            anchors.leftMargin: rowWrap.compact ? Services.Ui.spaceXs : Services.Ui.spaceMd
+            anchors.rightMargin: anchors.leftMargin
+            spacing: rowWrap.compact ? Services.Ui.spaceXs : Services.Ui.spaceSm
 
             Components.StyledText {
                 text: "☰"
@@ -80,34 +54,33 @@ Column {
                     anchors.margins: -6
                     cursorShape: page.draggingId === rowItem.modelData.id
                         ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                    preventStealing: true
                     drag.target: ghost
+                    drag.smoothed: false
+                    drag.onActiveChanged: if (drag.active) page.draggingId = rowItem.modelData.id
+
+                    function positionGhost(mouse) {
+                        const point = mapToItem(page, mouse.x, mouse.y);
+                        ghost.x = point.x - ghost.width / 2;
+                        ghost.y = point.y - ghost.height / 2;
+                    }
+
                     onPressed: mouse => {
                         ghost.label = rowWrap.widgetName;
-                        let gp = mapToItem(page.contentItem, mouse.x, mouse.y);
-                        ghost.x = gp.x - ghost.width / 2;
-                        ghost.y = gp.y - ghost.height / 2;
-                        page.draggingId = rowItem.modelData.id;
-                        ghost.Drag.active = true;
+                        positionGhost(mouse);
                     }
-                    onReleased: {
-                        ghost.Drag.drop();
-                        ghost.Drag.active = false;
-                        page.draggingId = "";
+                    onPositionChanged: mouse => { if (pressed) positionGhost(mouse); }
+                    onReleased: mouse => {
+                        positionGhost(mouse);
+                        page.finishDrag(true);
                     }
-                    /* No released delivery when the panel closes
-                     * mid-drag, and draggingId gates interactive
-                     * and the ghost — strand it and the tab is
-                     * dead until the Loader recreates it. */
-                    onCanceled: {
-                        ghost.Drag.cancel();
-                        ghost.Drag.active = false;
-                        page.draggingId = "";
-                    }
+                    onCanceled: page.finishDrag(false)
                 }
             }
 
             // Widget icon (follows the icon set) + friendly name.
             Components.StyledText {
+                visible: rowWrap.width >= Services.Ui.px(245)
                 Layout.preferredWidth: Services.Ui.px(22)
                 Layout.alignment: Qt.AlignVCenter
                 horizontalAlignment: Text.AlignHCenter
@@ -134,21 +107,27 @@ Column {
             Components.TextButton {
                 readonly property string moveAction: "toggle"
                 readonly property string widgetId: rowItem.modelData.id
-                text: rowWrap.moving ? "Move \u25b4" : "Move \u25be"
+                text: rowWrap.compact ? "↕" : rowWrap.moving ? "Move \u25b4" : "Move \u25be"
                 fontFamily: Services.Ui.uiFont
                 horizontalPadding: 9
                 buttonHeight: 26
                 Accessible.name: "Move " + rowWrap.widgetName
-                onClicked: page.movingId = rowWrap.moving ? "" : rowItem.modelData.id
+                onClicked: {
+                    page.activeSection = card.section;
+                    page.movingId = rowWrap.moving ? "" : rowItem.modelData.id;
+                }
             }
 
             Components.TextButton {
-                text: "Options"
+                text: rowWrap.width < Services.Ui.px(230) ? "⚙" : "Options"
                 fontFamily: Services.Ui.uiFont
                 horizontalPadding: 9
                 buttonHeight: 26
                 Accessible.name: "Options for " + rowWrap.widgetName
-                onClicked: page.editingId = rowItem.modelData.id
+                onClicked: {
+                    page.activeSection = card.section;
+                    page.editingId = rowItem.modelData.id;
+                }
             }
 
             Components.ConfirmButton {
@@ -176,7 +155,7 @@ Column {
     Flow {
         visible: rowWrap.moving
         width: parent.width
-        leftPadding: Services.Ui.px(58)
+        leftPadding: rowWrap.compact ? Services.Ui.spaceXs : Services.Ui.px(58)
         topPadding: Services.Ui.spaceXs
         bottomPadding: Services.Ui.spaceSm
         spacing: Services.Ui.spaceSm
