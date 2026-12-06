@@ -19,7 +19,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / 'shared'))
 sys.path.insert(0, str(HERE.parent / 'bspwm'))
+sys.path.insert(0, str(HERE.parent / 'i3'))
 import bspwm_config
+import i3_config
 from xsettings import NoXSettingsProvider, reload_xsettings, xsettings_config_path, xsettingsd_provider
 from integration_io import DIR, HEX, file_stamp, identity, mount, opened, owned_dir, owned_file, rename
 
@@ -666,6 +668,13 @@ def setup_status(logical):
             results[app] = status(logical, write=False)
         except (OSError, ValueError) as error:
             results[app] = {'ready': False, 'message': str(error)}
+    if os.environ.get('REVENANT_WM_BACKEND') == 'i3':
+        try:
+            with i3_config.active_config_lock(False) as (_, included):
+                ready = i3_config.palette_include(included, logical / 'integrations/i3/colors.config') is not None
+            results['i3'] = {'ready': ready, 'message': 'Connected to i3.' if ready else ''}
+        except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError) as error:
+            results['i3'] = {'ready': False, 'message': str(error)}
     return results
 
 
@@ -677,8 +686,8 @@ def apply(logical, ids, raw_palette, disabled, *, setup=False, seed_qt=False):
     if not all(isinstance(values, list) and all(isinstance(item, str) for item in values)
                for values in (ids, disabled)):
         raise ValueError('Theme templates and disabled hooks must be lists of names.')
-    if setup and (len(ids) != 1 or ids[0] not in ('kitty', 'qt', 'gtk')):
-        raise ValueError('Choose Kitty, Qt or GTK for app theme setup.')
+    if setup and (len(ids) != 1 or ids[0] not in ('kitty', 'qt', 'gtk', 'i3')):
+        raise ValueError('Choose Kitty, Qt, GTK or i3 for theme setup.')
     palette = {role: raw_palette[role].lower() for role in ROLES}
     logical.mkdir(parents=True, exist_ok=True)
     with opened(root.parent, DIR) as parent, ExitStack() as stack:
@@ -742,11 +751,21 @@ def apply(logical, ids, raw_palette, disabled, *, setup=False, seed_qt=False):
                     else:
                         message = 'BSPWM palette ready for your next BSPWM session.'
                 else:
-                    put('i3/colors.config', ''.join(f'client.{name} ' + ' '.join(palette[role] for role in roles.split())
-                                                    + '\n' for name, roles in I3_COLOURS.items()).encode())
-                    message = 'i3 palette ready. Reload i3 to use the new colours.'
+                    active = os.environ.get('REVENANT_WM_BACKEND') == 'i3'
+                    if setup and not active:
+                        raise ValueError('Connect the i3 theme from an active i3 session.')
+                    relative = 'i3/colors.config'
+                    put(relative, ''.join(f'client.{name} ' + ' '.join(palette[role] for role in roles.split())
+                                          + '\n' for name, roles in I3_COLOURS.items()).encode())
+                    ready = active and i3_config.apply_palette(logical / 'integrations' / relative, connect=setup)
+                    if ready:
+                        message = 'i3 colours applied.'
+                    else:
+                        message = 'i3 palette ready. Use setup in an i3 session to apply it.'
+                    results[app] = {'ready': ready, 'message': message}
+                    continue
                 results[app] = {'message': message}
-            except (OSError, ValueError, subprocess.SubprocessError) as error:
+            except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError) as error:
                 results[app] = {'error': str(error)}
         return results
 

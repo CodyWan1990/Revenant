@@ -36,6 +36,7 @@ SettingsUi.SettingsPage {
     Lib.JsonScript {
         id: setupStatus
         script: "theming/theme-templates.py"
+        environment: ({ REVENANT_WM_BACKEND: Services.Wm.backend })
         onSucceeded: result => root.themeSetup = result.templates
     }
 
@@ -146,6 +147,7 @@ SettingsUi.SettingsPage {
                         id: template
                         required property var modelData
                         readonly property bool canSetUp: modelData.id === "qt" || modelData.id === "gtk"
+                            || (modelData.id === "i3" && Services.Wm.backend === "i3")
                         readonly property var status: root.themeSetup[modelData.id]
                         readonly property var result: Services.Theme.templateResults[modelData.id]
                         objectName: modelData.id + "ThemeCard"

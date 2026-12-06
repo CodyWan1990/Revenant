@@ -150,7 +150,8 @@ QtObject {
 
     function setupTemplate(id, enabled = true) {
         if (root.templatesRunning || !Services.Settings.ready || (enabled && root.loading)
-                || (id !== "kitty" && (!enabled || (id !== "qt" && id !== "gtk"))))
+                || !["kitty", "qt", "gtk", "i3"].includes(id) || (!enabled && id !== "kitty")
+                || (id === "i3" && Services.Wm.backend !== "i3"))
             return;
         internal.setupId = id;
         if (!enabled) {

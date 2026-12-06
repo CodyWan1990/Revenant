@@ -21,8 +21,8 @@ apps that still use it. To return to the app’s previous colours, restore its
 previous include or scheme in the app’s own settings.
 
 The selection lives in `theme.templates` in `settings.json`. Existing valid
-opt-ins carry over, and the next Settings save writes the new list. i3 uses
-its normal reload controls. GTK3 can reload through `xsettingsd`.
+opt-ins carry over, and the next Settings save writes the new list. Connected
+i3 sessions reload on palette changes. GTK3 can reload through `xsettingsd`.
 
 ## Use Kitty theme
 
@@ -81,9 +81,10 @@ To restore an earlier scheme, select it in KDE’s settings.
 
 ## Use i3 theme
 
-Enable **i3 Theme** and apply a theme. Add the include shown in Plugins to
-your i3 config after window colour rules, then validate and reload it. An
-existing Revenant include hub already points to the same generated file.
+In an i3 session, choose **Set up and enable** on **i3 Theme**. Revenant
+adds the palette include after your existing rules, validates the config and
+reloads i3. A config that already loads the managed palette needs no new
+include. Future palette changes validate and reload the active config.
 See [i3 configuration](../docs/installer.md#opt-in-i3-include-hub).
 
 ## Use i3 Settings

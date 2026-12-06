@@ -1,4 +1,5 @@
 """Run the editor's shared write path in a private config tree."""
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import runpy
@@ -81,3 +82,53 @@ class ConfigTest(unittest.TestCase):
         self.assertNotIn("reload", calls)
         self.assertEqual(list(self.main.parent.glob(".keys-*")), [])
         self.assertEqual(self.sibling.read_text(), "untouched")
+
+    def test_palette_setup_and_reload_use_the_active_config(self):
+        apply = CONFIG["apply_palette"]
+        palette = self.home / "theme with spaces/colors.config"
+        palette.parent.mkdir()
+        palette.write_text("client.background #123456\n")
+        self.main.write_text("include unrelated\n")
+        included = [
+            {"path": str(self.main), "raw_contents": self.main.read_text()},
+            {"path": str(self.sibling), "raw_contents": self.sibling.read_text()},
+        ]
+        calls = []
+
+        @contextmanager
+        def lock(editing):
+            self.assertTrue(editing)
+            yield self.main, included
+
+        def validate(path, cwd):
+            self.assertEqual(path.parent, self.main.parent)
+            self.assertEqual(cwd, self.main.parent)
+            self.assertIn("include unrelated\n", path.read_text())
+            calls.append("validate")
+
+        with patch.dict(apply.__globals__, active_config_lock=lock, validate_config=validate, command=calls.append):
+            self.assertFalse(apply(palette))
+            self.assertEqual(calls, [])
+            unsafe = palette.with_name("invalid$path")
+            unsafe.write_text(palette.read_text())
+            with self.assertRaisesRegex(ValueError, "safely"):
+                apply(unsafe, connect=True)
+            self.assertEqual(self.main.read_text(), "include unrelated\n")
+            self.assertTrue(apply(palette, connect=True))
+            installed = self.main.read_text()
+            self.assertIn(r"theme\ with\ spaces/colors.config", installed)
+            self.assertEqual(calls, ["validate", "reload"])
+            included[0]["raw_contents"] = installed
+            included.append({"path": str(palette), "raw_contents": palette.read_text()})
+            self.assertTrue(apply(palette, connect=True))
+            self.assertEqual(calls, ["validate", "reload"])
+
+            palette.write_text("client.background #abcdef\n")
+            self.sibling.write_text("external edit")
+            with self.assertRaisesRegex(ValueError, "other config changes"):
+                apply(palette)
+            self.assertEqual(calls, ["validate", "reload"])
+            self.sibling.write_text("untouched")
+            self.assertTrue(apply(palette))
+            self.assertEqual(calls, ["validate", "reload", "validate", "reload"])
+            self.assertEqual(self.main.read_text(), installed)

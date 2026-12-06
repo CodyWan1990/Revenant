@@ -273,7 +273,7 @@ if the running shell still has the old code.
 Applying a theme runs the enabled personal hooks and publishes the selected
 bundled templates. Each personal hook recolours one app.
 - **Built-in integrations:** use [Settings → Shell → Plugins](plugins/README.md).
-  For i3 window colours, enable [i3 Theme](plugins/README.md#use-i3-theme), include the generated palette and reload i3.
+  For i3 window colours, choose **Set up and enable** in [i3 Theme](plugins/README.md#use-i3-theme) from an i3 session.
   KDE Theme opts in to applying a KDE scheme on committed theme changes.
   For Qt Theme, select Fusion and the managed palette in qt5ct or qt6ct.
 - **Yours:** put user-created theme integrations in `~/.config/revenant/hooks/theme.d/` as executable scripts. They appear under **Settings → Shell → Plugins → Personal**, not Bundled.

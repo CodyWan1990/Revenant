@@ -172,6 +172,48 @@ def validate_config(staged_main, directory):
         raise ValueError("i3 rejected the change. " + detail)
 
 
+def palette_include(included, path):
+    path = path.resolve()
+    return next((entry for entry in included[1:] if Path(entry["path"]).resolve() == path), None)
+
+
+def apply_palette(path, *, connect=False):
+    with active_config_lock(True) as (main, included):
+        entry = palette_include(included, path)
+        if entry is None and not connect:
+            return False
+        palette = path.read_text()
+        original = main.read_text()
+        if entry is None:
+            value = str(path)
+            if not re.fullmatch(r"[a-zA-Z0-9/_.+@%:=, -]+", value):
+                raise ValueError("Revenant's palette path cannot be used safely in an i3 include.")
+            include = value.replace(" ", r"\ ")
+            updated = original + ("" if original.endswith("\n") else "\n") \
+                + f"\n# Window colours managed by Revenant\ninclude {include}\n"
+            # Stage beside the main config so existing relative includes resolve.
+            with tempfile.NamedTemporaryFile(mode="w", dir=main.parent, prefix=".revenant-i3-") as staged:
+                staged.write(updated)
+                staged.flush()
+                validate_config(Path(staged.name), main.parent)
+            if path.read_text() != palette:
+                raise ValueError("The i3 palette changed during validation. Try again.")
+            replace_and_reload(main, original, updated)
+        elif entry.get("raw_contents") != palette:
+            other_configs = [(Path(row["path"]), row["raw_contents"]) for row in included if row is not entry]
+
+            def unchanged():
+                return all(file.read_bytes().decode() == loaded for file, loaded in other_configs)
+
+            if not connect and not unchanged():
+                raise ValueError("Reload i3 to apply the palette along with your other config changes.")
+            validate_config(main, main.parent)
+            if path.read_text() != palette or (connect and main.read_text() != original) or (not connect and not unchanged()):
+                raise ValueError("The i3 configuration changed during validation. Try again.")
+            command("reload")
+        return True
+
+
 def command(command_text):
     replies = ipc(command_text)
     if not replies or not all(reply.get("success") for reply in replies):

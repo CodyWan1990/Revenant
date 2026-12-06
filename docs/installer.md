@@ -143,7 +143,7 @@ An update of a verified managed copy backs up the previous shell tree and
 removes obsolete bundled theme workers or hooks from the active copy. It
 leaves your app settings, generated palettes, includes and personal scripts
 in place. Revenant reads valid older theme opt-ins into the template list.
-See [app theme setup](../plugins/README.md). i3 reload is manual. GTK3 uses
+See [app theme setup](../plugins/README.md). A connected i3 session reloads on palette changes. GTK3 uses
 `xsettingsd` for live theme selection when both theme links are set up.
 The old [Kitty helper](../scripts/theming/kitty-theme.sh) prints
 setup guidance, and personal hook IDs and run order carry over.
@@ -208,14 +208,12 @@ The IPC bindings need the instance started from that file to be running. To undo
 
 ### Opt-in i3 include hub
 
-Enable **i3 Theme** in **Settings → Shell → Plugins** and apply a theme to
-generate `integrations/i3/colors.config`. Back up the i3 config or module
-you edit, then add the include line shown in Plugins after any other
-window colour assignments. An existing Revenant hub already includes
-that same file.
-
-Validate the resulting i3 config with `i3 -C`. Reload i3 from your usual
-binding or with `i3-msg reload` in the i3 session to use the new colours.
+In an i3 session, choose **Set up and enable** under **Settings → Shell →
+Plugins → i3 Theme**. Revenant generates `integrations/i3/colors.config`,
+adds its include after existing rules, validates with `i3 -C` and reloads
+i3. When the active config already includes the palette, Revenant uses
+that connection. To manage the include yourself, add the line shown on
+the plugin card and validate and reload from i3 once.
 To undo the setup, turn the template off, restore the previous include
 layout and validate and reload it again. Older generated files and
 recovery copies remain available for manual inspection.
