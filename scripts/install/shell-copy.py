@@ -1152,7 +1152,7 @@ def i3_plan(src, shell, home, config, explicit, preview, skip=None, *, source_st
 
 def bspwm_plan(src, shell, home, config, name):
     folders = {'bspwmrc': 'bspwm', 'sxhkdrc': 'sxhkd'}
-    target = config / folders[name] / name
+    target = config / folders[name] / 'bspwmrc'
     for other in (src, shell, config / 'revenant', state_path(home)):
         if overlaps(target.parent, resolved_data_path(other)):
             raise Blocked(f'configuration path overlaps Revenant files: {display(target)}')
@@ -1163,17 +1163,8 @@ def bspwm_plan(src, shell, home, config, name):
     parent_chain(target.parent)
     starter = src / 'scripts/install' / (name + '.in')
     _, _, data = read_entry(starter, 'f')
-    paths = {b'@SHELL@': shell / 'shell.qml'}
-    if name == 'sxhkdrc':
-        paths[b'@SCREENSHOT@'] = shell / 'scripts/screenshot/screenshot-capture.sh'
-        paths[b'@BSPWMRC@'] = config / 'bspwm/bspwmrc'
-    for marker, path in paths.items():
-        if marker not in data:
-            raise Blocked(f'missing or incomplete starter: {display(starter)}')
-        if re.search(r'[\x00-\x1f\x7f{}]', str(path)):
-            raise Blocked('path cannot be safely rendered in BSPWM starter configuration')
-    data = re.sub(rb'@(?:SHELL|SCREENSHOT|BSPWMRC)@',
-                  lambda match: shlex.quote(str(paths[match[0]])).encode(), data)
+    if not data.strip():
+        raise Blocked(f'missing or incomplete starter: {display(starter)}')
     return 'change', [f'add: {display(target)}'], (digest(data), target, None, data, None)
 
 

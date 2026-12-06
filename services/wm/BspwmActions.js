@@ -4,6 +4,14 @@ const windows = "Windows";
 const workspaces = "Workspaces";
 const monitors = "Monitors";
 const directions = [["west", "left"], ["south", "down"], ["north", "up"], ["east", "right"]];
+const shellActions = {
+    launcher: "Open app launcher", settings: "Open Settings", themes: "Choose theme", clipboard: "Open clipboard history",
+    clipimages: "Open copied images", wallpaper: "Choose wallpaper", processes: "Open process manager",
+    powermenu: "Open power menu", windowswitcher: "Switch windows", emoji: "Open emoji picker",
+    notepad: "Open notepad", weather: "Show weather", screenshot: "Take a screenshot"
+};
+
+function shellCommand(action) { return "qs -c revenant ipc call shell " + action; }
 
 const presets = makePresets();
 
@@ -45,6 +53,8 @@ function makePresets() {
                   [workspaces, "Move window to workspace " + number, "bspc node -d '^" + number + "'"]);
     }
     rows.push(["Session", "Restart BSPWM", "bspc wm -r"], ["Session", "Log out of BSPWM", "bspc quit"]);
+    for (const [action, title] of Object.entries(shellActions))
+        rows.push(["Revenant panels", title, shellCommand(action)]);
     return rows.map(([section, title, command, keys]) => ({ section, title, command, keys }));
 }
 
@@ -61,7 +71,8 @@ function bspwmCommand(command) {
 }
 
 function presetFor(command) {
-    return presetsByCommand.get(bspwmCommand(command));
+    const shell = /^qs\s+ipc\s+--path\s+.+?\s+call\s+shell\s+(\w+)$/.exec(command.trim());
+    return presetsByCommand.get(shell ? shellCommand(shell[1]) : bspwmCommand(command));
 }
 
 // A compound or parameterized command stays intact in the editor.
@@ -92,13 +103,6 @@ const knownCommands = [
     [/^pactl set-sink-volume /, "Adjust volume"],
     [/screenshot-capture\.sh["']?\s+(\w+|\{[^}]+\})/, match => match[1].startsWith("{") ? "Capture screenshots" : "Capture screenshot · " + match[1]]
 ];
-
-const shellActions = {
-    launcher: "Open app launcher", settings: "Open Settings", themes: "Choose theme", clipboard: "Open clipboard history",
-    clipimages: "Open copied images", wallpaper: "Choose wallpaper", processes: "Open process manager",
-    powermenu: "Open power menu", windowswitcher: "Switch windows", emoji: "Open emoji picker",
-    notepad: "Open notepad", weather: "Show weather", screenshot: "Take a screenshot"
-};
 
 function desktopId(command) {
     const fallback = /^if command -v ([\w.-]+)\s+[^;]+;\s*then\s+\1\b[^;]*;\s*else\s+(flatpak run [^;]+);\s*fi$/.exec(command);

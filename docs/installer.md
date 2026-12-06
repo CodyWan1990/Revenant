@@ -82,7 +82,7 @@ The i3 starter uses `i3-sensible-terminal` for Super+Return. Fresh setup install
 
 ### BSPWM integration
 
-For BSPWM, the wizard offers two missing files independently. The executable `bspwm/bspwmrc` sets up workspaces 1–9, shared window rules, and startup for sxhkd and Revenant. On two displays, workspaces 1–3 and 6–7 go on the primary display, and 4–5 and 8–9 go on the other display. The `sxhkd/sxhkdrc` starter covers window, scratchpad, workspace and monitor controls, Revenant panels, audio, screenshots and session controls. Super+Return opens Kitty, Super+B Firefox and Super+E Thunar. Both files live under your XDG config root.
+For BSPWM, the wizard offers two missing files independently. The executable `bspwm/bspwmrc` sets up workspaces 1–9, window rules, and startup for sxhkd and Revenant. On two displays, workspaces 1–3 and 6–7 go on the primary display, and 4–5 and 8–9 go on the other display. The BSPWM-specific `sxhkd/bspwmrc` starter covers window, scratchpad, workspace and monitor controls, Revenant panels, audio, screenshots and session controls. Super+Return opens Kitty, Super+B Firefox and Super+E Thunar. Both files live under your XDG config root.
 
 For an existing BSPWM setup, add the startup line to your effective `bspwmrc` and add shortcuts to your effective sxhkd configuration. If these files already start Revenant or sxhkd, keep one startup entry for each. For a default config root:
 
@@ -93,15 +93,17 @@ bspc rule -a '*:*:revenant-shot' state=floating layer=above border=off focus=on
 bspc rule -a '*:*:revenant-settings' state=tiled
 
 # In bspwmrc, inside the startup branch for a new WM session
-qs --path "$HOME/.config/quickshell/revenant/shell.qml" &
+sxhkd -c "${XDG_CONFIG_HOME:-$HOME/.config}/sxhkd/bspwmrc" &
+qs -c revenant &
 ```
 
 The title rules float the launcher and other transient panels and tile Settings. Add the Settings rule after any broader floating rules, then close and reopen Settings to apply it to the new window.
 
 ```text
-# In sxhkdrc
+# In sxhkd/bspwmrc
+# Action: Open app launcher
 super + d
-    qs ipc --path "$HOME/.config/quickshell/revenant/shell.qml" call shell launcher
+    qs -c revenant ipc call shell launcher
 ```
 
 Use the same shell path for startup and IPC. An existing BSPWM session can use a custom config path. Check the config your session actually uses. If you start X11 from a TTY, add `exec bspwm` or `exec i3` to your own `~/.xinitrc` and use `startx`. For a graphical login, choose the relevant X11 session if it is offered.

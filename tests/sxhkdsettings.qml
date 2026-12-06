@@ -79,6 +79,10 @@ ShellRoot {
                 if (!Services.Apps.pickable.some(app => app.title === "Fixture Calculator")) return;
                 root.check(page.bindings[0].action === "Open Fixture Calculator" && page.bindings[1].action === "Close window",
                            "installed apps and BSPWM shell commands have readable names");
+                root.check(page.actionChoices.includes("Open clipboard history")
+                           && page.describe("qs -c revenant ipc call shell clipboard") === "Open clipboard history"
+                           && page.describe("qs ipc --path '/tmp/test folder/shell.qml' call shell clipboard") === "Open clipboard history",
+                           "Revenant panel actions are named for both starter command forms");
                 root.check(page.describe("bspc node -f {west,south,north,east}") === "Focus windows by direction",
                            "a grouped BSPWM shortcut keeps an action label for the group");
                 root.check(page.bindings.filter(binding => binding.section === "Audio").map(binding => binding.action).join(",")

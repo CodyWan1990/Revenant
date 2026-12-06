@@ -1,61 +1,99 @@
-## Applications
+# BSPWM only. The shared sxhkdrc used by other sessions stays separate.
+
+# Applications
+# Action: Open Kitty
 super + @Return
-    kitty
+    gtk-launch kitty
+# Action: Open Firefox
 super + @b
-    if command -v firefox >/dev/null; then firefox; else firefox-esr; fi
+    firefox
+# Action: Open Thunar
 super + @e
     thunar
 
-## Revenant panels
+# Revenant panels
+# Action: Open app launcher
 super + d
-    qs ipc --path @SHELL@ call shell launcher
+    qs -c revenant ipc call shell launcher
+
+# Action: Open Settings
 super + s
-    qs ipc --path @SHELL@ call shell settings
+    qs -c revenant ipc call shell settings
+
+# Action: Choose theme
 super + t
-    qs ipc --path @SHELL@ call shell themes
+    qs -c revenant ipc call shell themes
+
+# Action: Open clipboard history
 super + v
-    qs ipc --path @SHELL@ call shell clipboard
+    qs -c revenant ipc call shell clipboard
+# Action: Choose wallpaper
 super + ctrl + w
-    qs ipc --path @SHELL@ call shell wallpaper
+    qs -c revenant ipc call shell wallpaper
+# Action: Open copied images
 super + shift + v
-    qs ipc --path @SHELL@ call shell clipimages
+    qs -c revenant ipc call shell clipimages
+# Action: Open process manager
 ctrl + p
-    qs ipc --path @SHELL@ call shell processes
+    qs -c revenant ipc call shell processes
+# Action: Open power menu
 ctrl + alt + Delete
-    qs ipc --path @SHELL@ call shell powermenu
+    qs -c revenant ipc call shell powermenu
+
+# Revenant's window switcher needs a WM backend. Keep Alt+Tab useful while
+# testing BSPWM by focusing the last visible window.
+# Action: Focus last window
 alt + Tab
     bspc node -f last.window.!hidden || bspc node -f next.local.window.!hidden
 
-## Focus and move windows
+# Focus and move windows
+# Action: Focus windows by direction
 super + {h,j,k,l}
     bspc node -f {west,south,north,east}
+
+# Action: Swap windows by direction
 super + shift + {h,j,k,l}
     bspc node -s {west,south,north,east}
+
+# Match i3resize: move the shared edge in the arrow direction, using the
+# opposite edge if the preferred edge borders the screen.
+# Action: Resize window left
 super + ctrl + h
     bspc node -z right -10 0 || bspc node -z left -10 0
+# Action: Resize window down
 super + ctrl + j
     bspc node -z top 0 10 || bspc node -z bottom 0 10
+# Action: Resize window up
 super + ctrl + k
     bspc node -z top 0 -10 || bspc node -z bottom 0 -10
+# Action: Resize window right
 super + ctrl + l
     bspc node -z right 10 0 || bspc node -z left 10 0
+
+# Action: Toggle floating window
 super + space
     bspc node -t '~floating' -g marked=off
+# Action: Switch focus between tiled and floating windows
 super + shift + space
     if bspc query -N -n focused.floating >/dev/null; then \
         bspc node -f last.local.tiled.window.!hidden || bspc node -f any.local.tiled.window.!hidden; \
     else \
         bspc node -f last.local.floating.window.!hidden || bspc node -f any.local.floating.window.!hidden; \
     fi
+# Action: Close window
 super + @{q,BackSpace}
     bspc node -c
+# Action: Toggle fullscreen
 super + f
     bspc node -t '~fullscreen'
 
+
 ## Scratchpad
-# Super+Space returns a marked window to the regular layout.
+# Scratchpad. Marked windows belong to the scratchpad until Super+Space.
+# Action: Send window to scratchpad
 super + shift + minus
     bspc node -t floating -g marked=on -g hidden=on
+# Action: Show or hide scratchpad
 super + minus
     if bspc query -N -n focused.marked >/dev/null; then \
         bspc node -g hidden=on; \
@@ -64,9 +102,10 @@ super + minus
         (bspc node "$window" -d focused 2>/dev/null || :; bspc node "$window" -g hidden=off -f); \
     fi
 
-## Workspaces and monitor controls
+# Workspaces and monitor controls
 super + {1-9}
     set -- {1-9}; if [ "$(bspc query -D -d focused --names)" = "$1" ]; then bspc desktop -f last; else bspc desktop -f "$1"; fi
+# Action: Switch to last workspace
 super + Tab
     bspc desktop -f last
 super + shift + {1-9}
@@ -78,24 +117,36 @@ super + shift + {comma,period}
 super + ctrl + {comma,period}
     bspc desktop -m {west,east} --follow
 
-## Audio and screenshots
+# Audio and screenshot actions
+# Action: Toggle audio mute
 super + F10
     pactl set-sink-mute @DEFAULT_SINK@ toggle
 super + {F11,F12}
     pactl set-sink-volume @DEFAULT_SINK@ {-5%,+5%}
+# Action: Capture region
 Print
-    @SCREENSHOT@ region
+    "$XDG_CONFIG_HOME/quickshell/revenant/scripts/screenshot/screenshot-capture.sh" region
+
+# Action: Capture focused window
 shift + Print
-    @SCREENSHOT@ window
+    "$XDG_CONFIG_HOME/quickshell/revenant/scripts/screenshot/screenshot-capture.sh" window
+
+# Action: Capture monitor
 super + Print
-    @SCREENSHOT@ screen
+    "$XDG_CONFIG_HOME/quickshell/revenant/scripts/screenshot/screenshot-capture.sh" screen
+
+# Action: Open screenshot menu
 super + shift + Print
-    @SCREENSHOT@ menu
+    "$XDG_CONFIG_HOME/quickshell/revenant/scripts/screenshot/screenshot-capture.sh" menu
 
 ## Session
+# Reload the BSPWM settings and this sxhkd file, or restart the WM.
+# Action: Reload BSPWM and sxhkd
 alt + super + bracketright
-    @BSPWMRC@ 1; kill -USR1 "$SXHKD_PID"
+    "$XDG_CONFIG_HOME/bspwm/bspwmrc" 1; kill -USR1 "$PPID"
+# Action: Restart BSPWM
 ctrl + super + bracketright
     bspc wm -r
+# Action: Log out of BSPWM
 super + alt + q
     bspc quit

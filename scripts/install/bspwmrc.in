@@ -1,18 +1,10 @@
 #!/bin/sh
-# Revenant BSPWM starter. Settings can change workspaces and window options.
+# BSPWM session using the same X11 profile and launchers as i3.
+export XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+unset I3SOCK
 
-# Settings gets an explicit rule after the floating rules.
-for rule in '*:*:revenant' '*:*:revenant-shot' updatescratch '*:*:revenant-settings'; do
-    bspc rule -r "$rule" 2>/dev/null || :
-done
-bspc rule -a '*:*:revenant' state=floating center=on border=off focus=on
-bspc rule -a '*:*:revenant-shot' state=floating layer=above border=off focus=on
-bspc rule -a updatescratch state=floating center=on focus=on rectangle=1024x576+0+0
-bspc rule -a '*:*:revenant-settings' state=tiled
-
-# Keep the current workspace layout and window options on a rules reload.
-[ "${1:-0}" = 0 ] || exit 0
-
+# Dwindle-style insertion: split the focused tile along its longer side,
+# putting the new window on the right or bottom.
 bspc config automatic_scheme longest_side
 bspc config initial_polarity second_child
 bspc config split_ratio 0.50
@@ -21,11 +13,24 @@ bspc config border_width 3
 bspc config single_monocle true
 bspc config gapless_monocle true
 bspc config borderless_monocle true
+
 bspc config focus_follows_pointer false
 bspc config click_to_focus button1
 bspc config pointer_modifier mod4
 bspc config pointer_action1 move
 bspc config pointer_action3 resize_corner
+
+# Keep transient Revenant panels floating. Settings tiles like any other app.
+for rule in '*:*:revenant' '*:*:revenant-shot' 'updatescratch' 'weatherpop'; do
+    bspc rule -r "$rule" 2>/dev/null || :
+done
+bspc rule -a '*:*:revenant' state=floating center=on border=off focus=on
+bspc rule -a '*:*:revenant-shot' state=floating layer=above border=off focus=on
+bspc rule -a updatescratch state=floating center=on focus=on rectangle=1024x576+0+0
+bspc rule -a weatherpop state=floating center=on rectangle=640x1000+0+0
+
+# On restart or a settings reload, keep the existing desktops and daemons.
+[ "${1:-0}" = 0 ] || exit 0
 
 primary=$(xrandr --query | awk '$2 == "connected" && $3 == "primary" { print $1; exit }')
 primary=$(bspc query -M -m "${primary:-focused}") || primary=$(bspc query -M -m focused) || exit 1
@@ -49,7 +54,22 @@ else
 fi
 bspc monitor -f "$primary"
 
-if ! pgrep -u "$(id -u)" -x sxhkd >/dev/null; then
-    SXHKD_SHELL=/bin/sh sxhkd &
+sxhkd -c "$XDG_CONFIG_HOME/sxhkd/bspwmrc" &
+if ! qs -c revenant ipc show >/dev/null 2>&1; then
+    qs -c revenant &
 fi
-qs --path @SHELL@ &
+
+# This existing X11 helper starts the polkit agent and clipboard history.
+if [ -x "$XDG_CONFIG_HOME/i3/scripts/x11-autostart.sh" ]; then
+    "$XDG_CONFIG_HOME/i3/scripts/x11-autostart.sh" &
+fi
+
+# Let tray apps start after Revenant can accept SNI registration.
+(
+    dex_cmd=$(command -v dex || command -v dex-autostart) || exit 0
+    for _ in $(seq 50); do
+        busctl --user status org.kde.StatusNotifierWatcher >/dev/null 2>&1 && break
+        sleep 0.1
+    done
+    exec "$dex_cmd" --autostart --environment bspwm
+) &

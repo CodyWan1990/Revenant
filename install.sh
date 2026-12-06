@@ -800,6 +800,7 @@ apply_packages() {
 review_config() {
     local area=$1 option=$2 output rc reply operation=review label=$2
     if [[ $area == i3 ]]; then label='i3'; fi
+    if [[ $option == sxhkdrc ]]; then label='BSPWM shortcuts'; fi
     if (( dry )); then operation=preview
     elif [[ $shell_kind == change ]]; then operation=review-source; fi
     if output=$(helper integration "$area" "$option" "$operation"); then
@@ -835,8 +836,8 @@ review_config() {
                 return
             fi ;;
         change)
-            if [[ $area == bspwm ]] && ! ask "Create the missing $option starter?"; then
-                results+=("Config: $option starter declined.")
+            if [[ $area == bspwm ]] && ! ask "Create the missing $label starter?"; then
+                results+=("Config: $label starter declined.")
                 return
             fi ;;
     esac
@@ -849,6 +850,7 @@ apply_configs() {
         area=${config_areas[i]} option=${config_options[i]}
         label=$option
         if [[ $area == i3 ]]; then label='i3'; fi
+        if [[ $option == sxhkdrc ]]; then label='BSPWM shortcuts'; fi
         if ! command -v "$area" >/dev/null || { [[ $area == bspwm ]] && ! command -v sxhkd >/dev/null; }; then
             fail "Missing runtime for $label config. See docs/installer.md."
             results+=("Config: $label skipped because a WM prerequisite is missing.")
