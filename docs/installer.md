@@ -47,7 +47,7 @@ Revenant starts a private CopyQ session for text history at shell startup. If an
 
 ### GTK3 palette switching
 
-Install the `adw-gtk3-dark` base through your distro if available, or follow the [upstream adw-gtk3 instructions](https://github.com/lassekongo83/adw-gtk3). Then follow [GTK Theme opt-in](../plugins/gtktheme/README.md) to generate and select the theme. The libadwaita palette can be generated independently of the GTK3 base.
+Fresh setup includes `xsettingsd` and installs the GTK3 base as `adw-gtk3-theme` on Fedora or `adw-gtk-theme` on Arch. On Debian or Ubuntu, use the [upstream adw-gtk3 release](https://github.com/lassekongo83/adw-gtk3/releases) and extract `adw-gtk3-dark` under `${XDG_DATA_HOME:-$HOME/.local/share}/themes`. Then follow [GTK Theme setup](../plugins/gtktheme/README.md) to generate and select the theme. The libadwaita palette can be generated independently of the GTK3 base.
 
 ### Debian 13 Backports
 
@@ -76,7 +76,7 @@ The i3 starter uses `i3-sensible-terminal` for Super+Return. Fresh setup install
 
 ### BSPWM integration
 
-For BSPWM, the wizard offers two missing files independently. The executable `bspwm/bspwmrc` sets up workspaces 1–5 and starts sxhkd and Revenant at login. The `sxhkd/sxhkdrc` starter adds window and workspace controls plus Super+D for the launcher, Super+S for Settings, and Super+V for clipboard history. It also binds Super+Return to Kitty and Super+E to Thunar. Both files live under your XDG config root.
+For BSPWM, the wizard offers two missing files independently. The executable `bspwm/bspwmrc` sets up workspaces 1–9 and starts sxhkd and Revenant at login. The `sxhkd/sxhkdrc` starter covers window, scratchpad, workspace and monitor controls, Revenant panels, audio, screenshots and session controls. Super+Return opens Kitty, Super+B Firefox and Super+E Thunar. Both files live under your XDG config root.
 
 For an existing BSPWM setup, add the startup line to your effective `bspwmrc` and add shortcuts to your effective sxhkd configuration. If these files already start Revenant or sxhkd, keep one startup entry for each. For a default config root:
 

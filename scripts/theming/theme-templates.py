@@ -48,6 +48,7 @@ ACTIVE = 'fg selection fg comment bg comment fg fg fg bg bg black blue bg blue m
 DISABLED = 'comment selection fg comment bg comment comment fg comment bg bg black selection comment blue mauve selection bg selection fg comment blue'.split()
 
 GTK_SLOTS = ('RevenantGtkA', 'RevenantGtkB')
+GTK_BASE_HINT = 'GTK3 needs the adw-gtk3 theme (adw-gtk3-theme on Fedora, adw-gtk-theme on Arch).'
 THEME_NAME = re.compile(rb'(?m)^[^\S\r\n]*Net/ThemeName[ \t]+"([^"\\\r\n]+)"[ \t]*(?:#[^\r\n]*)?\r?$')
 
 I3_COLOURS = {
@@ -390,7 +391,7 @@ def gtk_files(root, palette, put, *, live=True):
     leaves = ('gtk.css', 'gtk-dark.css')
     base = gtk_base()
     if base is None:
-        return 'Libadwaita palette ready. Install adw-gtk3-dark for GTK3.'
+        return f'Libadwaita palette ready. {GTK_BASE_HINT}'
     base = base.absolute()
 
     def render_slot(slot):
@@ -676,7 +677,7 @@ def setup_gtk(logical, *, write):
                            lambda original: gtk4_settings(original, gtk / 'gtk4.css'), write=write)
     try:
         if gtk_base() is None:
-            raise ValueError('Install adw-gtk3-dark for GTK3 live switching.')
+            raise ValueError(GTK_BASE_HINT)
         for slot in GTK_SLOTS:
             if not theme_link(gtk_data_home(), Path('themes') / slot, gtk / slot, write=write):
                 return {'ready': False, 'message': 'GTK4 connected. Set up GTK3 for live switching.' if gtk4 else ''}

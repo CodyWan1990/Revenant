@@ -1,23 +1,101 @@
-# Revenant shortcuts
+## Applications
+super + @Return
+    kitty
+super + @b
+    if command -v firefox >/dev/null; then firefox; else firefox-esr; fi
+super + @e
+    thunar
+
+## Revenant panels
 super + d
     qs ipc --path @SHELL@ call shell launcher
 super + s
     qs ipc --path @SHELL@ call shell settings
+super + t
+    qs ipc --path @SHELL@ call shell themes
 super + v
     qs ipc --path @SHELL@ call shell clipboard
+super + ctrl + w
+    qs ipc --path @SHELL@ call shell wallpaper
+super + shift + v
+    qs ipc --path @SHELL@ call shell clipimages
+ctrl + p
+    qs ipc --path @SHELL@ call shell processes
+ctrl + alt + Delete
+    qs ipc --path @SHELL@ call shell powermenu
+alt + Tab
+    bspc node -f last.window.!hidden || bspc node -f next.local.window.!hidden
 
-# Desktop apps
-super + Return
-    kitty
-super + e
-    thunar
-
-# Window and workspace shortcuts
+## Focus and move windows
 super + {h,j,k,l}
     bspc node -f {west,south,north,east}
-super + shift + q
+super + shift + {h,j,k,l}
+    bspc node -s {west,south,north,east}
+super + ctrl + h
+    bspc node -z right -10 0 || bspc node -z left -10 0
+super + ctrl + j
+    bspc node -z top 0 10 || bspc node -z bottom 0 10
+super + ctrl + k
+    bspc node -z top 0 -10 || bspc node -z bottom 0 -10
+super + ctrl + l
+    bspc node -z right 10 0 || bspc node -z left 10 0
+super + space
+    bspc node -t '~floating' -g marked=off
+super + shift + space
+    if bspc query -N -n focused.floating >/dev/null; then \
+        bspc node -f last.local.tiled.window.!hidden || bspc node -f any.local.tiled.window.!hidden; \
+    else \
+        bspc node -f last.local.floating.window.!hidden || bspc node -f any.local.floating.window.!hidden; \
+    fi
+super + @{q,BackSpace}
     bspc node -c
-super + {1,2,3,4,5}
-    bspc desktop -f '^{1,2,3,4,5}'
-super + shift + {1,2,3,4,5}
-    bspc node -d '^{1,2,3,4,5}'
+super + f
+    bspc node -t '~fullscreen'
+
+## Scratchpad
+# Super+Space returns a marked window to the regular layout.
+super + shift + minus
+    bspc node -t floating -g marked=on -g hidden=on
+super + minus
+    if bspc query -N -n focused.marked >/dev/null; then \
+        bspc node -g hidden=on; \
+    else \
+        window=$(bspc query -N -n last.marked.hidden.window || bspc query -N -n any.marked.hidden.window) && \
+        (bspc node "$window" -d focused 2>/dev/null || :; bspc node "$window" -g hidden=off -f); \
+    fi
+
+## Workspaces and monitor controls
+super + {1-9}
+    set -- {1-9}; if [ "$(bspc query -D -d focused --names)" = "$1" ]; then bspc desktop -f last; else bspc desktop -f "$1"; fi
+super + Tab
+    bspc desktop -f last
+super + shift + {1-9}
+    bspc node -d {1-9}
+super + {comma,period}
+    bspc monitor -f {west,east}
+super + shift + {comma,period}
+    bspc node -m {west,east} --follow
+super + ctrl + {comma,period}
+    bspc desktop -m {west,east} --follow
+
+## Audio and screenshots
+super + F10
+    pactl set-sink-mute @DEFAULT_SINK@ toggle
+super + {F11,F12}
+    pactl set-sink-volume @DEFAULT_SINK@ {-5%,+5%}
+Print
+    @SCREENSHOT@ region
+shift + Print
+    @SCREENSHOT@ window
+super + Print
+    @SCREENSHOT@ screen
+super + shift + Print
+    @SCREENSHOT@ menu
+
+## Session
+alt + super + bracketright
+    @BSPWMRC@ 1; kill -USR1 "$SXHKD_PID"
+ctrl + super + bracketright
+    bspc wm -r
+super + alt + q
+    bspc quit

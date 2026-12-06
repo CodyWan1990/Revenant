@@ -451,24 +451,26 @@ esac''')
         for package in ('feh', 'copyq', 'thunar', 'thunar-archive-plugin', 'thunar-media-tags-plugin',
                         'thunar-vcs-plugin', 'thunar-shares-plugin', 'thunar-dropbox-plugin',
                         'thunar-volman', 'tumbler-plugins-extra', 'firefox', 'kitty', 'qt5ct', 'qt6ct',
-                        'python3-xlib'):
+                        'python3-xlib', 'xsettingsd'):
             self.assertIn(package, package_line.split())
         for package in ('lightdm', 'adw-gtk3', 'i3', 'bspwm', 'sxhkd', 'xwallpaper', 'clipmenu'):
             self.assertNotIn(package, package_line.split())
         self.assertFalse(self.config.exists())
         self.assertFalse(self.log.exists())
 
-    def test_fresh_browser_and_file_manager_package_names(self):
-        for distro, browser, file_manager in (('debian', 'firefox-esr', 'thunar'),
-                                               ('fedora', 'firefox', 'Thunar'),
-                                               ('arch', 'firefox', 'thunar')):
+    def test_fresh_desktop_package_names(self):
+        for distro, browser, file_manager, gtk_theme in (('debian', 'firefox-esr', 'thunar', None),
+                                                        ('fedora', 'firefox', 'Thunar', 'adw-gtk3-theme'),
+                                                        ('arch', 'firefox', 'thunar', 'adw-gtk-theme')):
             with self.subTest(distro=distro):
                 env = self.package_env(distro)
                 code, out = self.install('--fresh', '--dry-run', env=env)
                 self.assertEqual(code, 0, out)
                 package_line, = [line for line in out.splitlines() if 'plan: sudo ' in line]
-                for package in (browser, file_manager, 'feh', 'copyq', 'kitty', 'qt5ct', 'qt6ct'):
+                for package in (browser, file_manager, 'feh', 'copyq', 'kitty', 'qt5ct', 'qt6ct', 'xsettingsd'):
                     self.assertIn(package, package_line.split())
+                self.assertEqual({pkg for pkg in package_line.split() if pkg.startswith('adw-gtk')},
+                                 {gtk_theme} if gtk_theme else set())
                 shutil.rmtree(env['REVENANT_SYSTEM_ROOT'])
                 self.assertFalse(self.log.exists())
 
@@ -1820,8 +1822,16 @@ sleep 0.3''')
         self.assertIn(f"qs --path '{self.target / 'shell.qml'}' &", rc.read_text())
         self.assertIn(f"qs ipc --path '{self.target / 'shell.qml'}' call shell launcher",
                       shortcuts.read_text())
-        self.assertIn('super + Return\n    kitty', shortcuts.read_text())
-        self.assertIn('super + e\n    thunar', shortcuts.read_text())
+        self.assertIn('bspc monitor -d 1 2 3 4 5 6 7 8 9', rc.read_text())
+        hotkeys = shortcuts.read_text()
+        self.assertIn('super + @Return\n    kitty', hotkeys)
+        self.assertIn('super + @e\n    thunar', hotkeys)
+        self.assertIn('super + @b\n    if command -v firefox', hotkeys)
+        self.assertIn('super + @{q,BackSpace}', hotkeys)
+        self.assertIn('super + {1-9}', hotkeys)
+        self.assertIn(f"Print\n    '{self.target / 'scripts/screenshot/screenshot-capture.sh'}' region", hotkeys)
+        self.assertIn(f"bracketright\n    '{rc}' 1; kill -USR1 \"$SXHKD_PID\"", hotkeys)
+        self.assertNotIn('flatpak run', hotkeys)
         self.assertFalse((self.config / 'i3').exists())
         self.assertEqual(list(self.root.glob('revenant-install.*.log')), [])
 

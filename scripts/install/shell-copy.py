@@ -1161,14 +1161,19 @@ def bspwm_plan(src, shell, home, config, name):
         return 'keep', [f'keep: {display(target)}; see BSPWM integration in docs/installer.md'], None
     # Follow the same safe parent and no-replace checks as the shell publisher.
     parent_chain(target.parent)
-    shell_file = str(shell / 'shell.qml')
-    if re.search(r'[\x00-\x1f\x7f{}]', shell_file):
-        raise Blocked('shell path cannot be safely rendered in sxhkd configuration')
     starter = src / 'scripts/install' / (name + '.in')
     _, _, data = read_entry(starter, 'f')
-    if b'@SHELL@' not in data:
-        raise Blocked(f'missing or incomplete starter: {display(starter)}')
-    data = data.replace(b'@SHELL@', shlex.quote(shell_file).encode())
+    paths = {b'@SHELL@': shell / 'shell.qml'}
+    if name == 'sxhkdrc':
+        paths[b'@SCREENSHOT@'] = shell / 'scripts/screenshot/screenshot-capture.sh'
+        paths[b'@BSPWMRC@'] = config / 'bspwm/bspwmrc'
+    for marker, path in paths.items():
+        if marker not in data:
+            raise Blocked(f'missing or incomplete starter: {display(starter)}')
+        if re.search(r'[\x00-\x1f\x7f{}]', str(path)):
+            raise Blocked('path cannot be safely rendered in BSPWM starter configuration')
+    data = re.sub(rb'@(?:SHELL|SCREENSHOT|BSPWMRC)@',
+                  lambda match: shlex.quote(str(paths[match[0]])).encode(), data)
     return 'change', [f'add: {display(target)}'], (digest(data), target, None, data, None)
 
 

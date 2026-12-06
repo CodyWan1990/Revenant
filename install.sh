@@ -490,7 +490,7 @@ xsession_available() {
 
 fam='' pkgs=() mgr=() pending=() missing=() xorg_pkgs=()
 lightdm_packages=(lightdm lightdm-gtk-greeter)
-desktop_apps=(feh copyq kitty qt5ct qt6ct tumbler xarchiver
+desktop_apps=(feh copyq kitty qt5ct qt6ct xsettingsd tumbler xarchiver
               thunar-archive-plugin thunar-media-tags-plugin thunar-volman
               thunar-vcs-plugin thunar-shares-plugin thunar-dropbox-plugin)
 case $ids in
@@ -512,7 +512,7 @@ case $ids in
         mgr=(sudo pacman -Syu --needed --noconfirm)
         i3_pkg=i3-wm
         xorg_pkgs=(xorg-server xorg-xinit)
-        desktop_apps+=(thunar firefox xorg-xdpyinfo)
+        desktop_apps+=(thunar firefox xorg-xdpyinfo adw-gtk-theme)
         pkgs=(quickshell xclip xdotool maim imagemagick jq xorg-xset xorg-xrandr
               xorg-xinput libnotify xdg-utils python-xlib python-gobject qt6-declarative
               networkmanager pipewire-pulse wireplumber libpulse bluez upower brightnessctl lm_sensors
@@ -523,7 +523,7 @@ case $ids in
         mgr=(sudo dnf install -y --skip-unavailable)
         i3_pkg=i3
         xorg_pkgs=(xorg-x11-server-Xorg xorg-x11-xinit)
-        desktop_apps+=(Thunar firefox xdpyinfo)
+        desktop_apps+=(Thunar firefox xdpyinfo adw-gtk3-theme)
         lightdm_packages=(lightdm lightdm-gtk)
         pkgs=(quickshell xclip xdotool maim ImageMagick jq xset xrandr xinput
               libnotify xdg-utils python3-xlib python3-gobject qt6-qtdeclarative
