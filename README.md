@@ -1,14 +1,6 @@
 # REVENANT
 
-```text
-                  .-.
-                 (o o)
-                 | O |
-                  \ /
-        .----------+----------.
-        | The One Who Returns |
-        '---------------------'
-```
+![Revenant — The One Who Returns](docs/banner.png)
 
 I built Revenant because I wanted to keep my low-latency X11 gaming setup and still have a desktop that felt put together. The full-featured shells I kept finding were built for Wayland. So I made one for the setup I kept coming back to.
 
