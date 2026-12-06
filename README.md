@@ -1,25 +1,22 @@
-# Revenant
+# REVENANT
 
-A [Quickshell](https://quickshell.outfoxxed.me/) (QML) desktop shell for **i3
-on X11**, for people going back to X11 and i3 (other window managers work
-with fewer features). It replaces polybar, dunst and
-rofi:
+```text
+                  .-.
+                 (o o)
+                 | O |
+                  \ /
+        .----------+----------.
+        | The One Who Returns |
+        '---------------------'
+```
 
-- a bar per monitor (per-monitor layouts and presets, four widget styles,
-  ~35 widgets)
-- a Control Center: Wi-Fi, Bluetooth, Do Not Disturb and mute toggles,
-  volume, media, and Network (with a traffic graph) / Bluetooth /
-  Notifications / Updates sections
-- notifications with history, and an on-screen display for volume
-- a clipboard panel: text (CopyQ), copied images and emoji, one popup
-- Flameshot-style screenshots: freeze the screen, pick a window, monitor or
-  area, draw arrows and boxes, then copy or save
-- an app launcher, Alt+Tab window switcher, power menu, Task Manager,
-  keybind cheat sheet and notepad
-- a Settings window that also edits your i3 keybinds and window options
-  (checked with `i3 -C`), X11 monitor layout, autostart, default apps,
-  Wi-Fi, Bluetooth, polkit prompts, and KDE theming, with opt-in theme
-  integration for i3, Kitty, GTK3 and Qt
+I built Revenant because I wanted to keep my low-latency X11 gaming setup and still have a desktop that felt put together. The full-featured shells I kept finding were built for Wayland. So I made one for the setup I kept coming back to.
+
+Revenant is a desktop shell for **X11**, built with Quickshell. It brings a bar, launcher, notifications, clipboard history, screenshot tools and themes to **i3** and **BSPWM**. It runs without a compositor.
+
+![Revenant's app launcher and top bar in the Rose Pine theme](docs/screenshots/launcher.jpg)
+
+[Install](#install) · [Manual setup](#manual-setup) · [Screenshots](#screenshots) · [Wiki](docs/wiki/Home.md)
 
 > [!NOTE]
 > **Built with AI.** Much of Revenant's code and documentation was written
@@ -28,579 +25,78 @@ rofi:
 > as is: read what a script does before you run it, especially the installer,
 > which uses `sudo`. Bug reports and fixes are welcome.
 
-![Settings → Themes & wallpapers: the current look, and every colour theme as a preview card](docs/screenshots/settings.jpg)
-
-| | |
-|---|---|
-| ![The bar on a fresh install (Tokyo Night)](docs/screenshots/desktop.jpg) | ![The app launcher](docs/screenshots/launcher.jpg) |
-
-<sub>Screenshots come from `scripts/dev/screenshots.sh [theme]`, which runs the
-shell in a throwaway nested desktop.</sub>
-
-**Coding agents:** read [AGENTS.md](AGENTS.md) — how to change the bar, write
-widgets and theme hooks, and drive the shell over IPC. The shell copies it to
-`~/.config/revenant/AGENTS.md` at start, so agents working there find it too.
-Claude Code reads `CLAUDE.md` rather than `AGENTS.md`: the shell's `CLAUDE.md`
-imports it, and so does the one created in `~/.config/revenant/`.
-
-Revenant does not require or manage a compositor. **Settings → Shell → Plugins**
-controls app theme templates and the window-manager editor preferences.
-The i3 and BSPWM editors are available by default in their respective sessions.
-See [App theme templates](plugins/README.md) for setup and IPC targets.
-The window-manager seam is `Services.Wm` (`services/Wm.qml`), which forwards
-to one backend in `services/wm/`: `i3` (a long-lived `i3-msg -t subscribe`
-in, `i3-msg` commands out), `bspwm` (workspaces, windows, and focus), or `none`
-(no supported WM). The `wm.backend`
-setting picks it (`auto`, `i3`, `bspwm`, `none`; `auto` retries detection after
-1 s, 3 s and 10 s, then stays `none` until the setting changes or the shell
-restarts). Workspaces, Running apps, Window title and the window switcher
-support i3 and BSPWM. BSPWM reads titles through X11 using python-xlib.
-Keybinds, Windows & gaps, and Autostart's i3 `exec` lines are specific to i3.
-The contract and how
-to add a backend: [`services/wm/README.md`](services/wm/README.md).
-
 ## Install
 
-### Fresh install
-
-On Linux, install Bash, Python 3 and Git first. Run the installer as your ordinary user. Fresh setup supports package installation on Debian/Ubuntu, Arch and Fedora using `sudo`.
+On **Debian, Ubuntu, Arch or Fedora**, start with Git, Bash and Python 3. Run these as your regular user.
 
 ```sh
-git clone @REPO_URL@ ~/Projects/revenant
+git clone https://github.com/CodyWan1990/Revenant.git ~/Projects/revenant
 cd ~/Projects/revenant
 ./install.sh --dry-run
+```
+
+When the preview looks right, run the wizard. It can install dependencies and help set up i3 or BSPWM. It also offers a shell-only setup if you already have a desktop.
+
+```sh
 ./install.sh
 ```
 
-When the shell target is absent, the wizard detects i3 and BSPWM and offers a window manager to install only if neither is available. You can also install the shell alone. Review the selected packages and config changes before applying them. Use `--no-packages` if you provide dependencies yourself.
+Follow the final screen to start Revenant in your **X11 session**. With either starter config, **Super+D** opens the launcher and **Super+S** opens Settings.
 
-An existing target opens the managed-copy update workflow. Use `--fresh` to reopen setup, or `--update` for explicitly copy-only updates. Keep the original checkout for managed updates. If your installed copy is managed through Git or Stow, use that workflow.
+## Manual setup
 
-Read the summary for launch steps or missing prerequisites. In the generated i3 or BSPWM starter, Super+D opens the launcher and Super+S opens Settings. See the [installer guide](docs/installer.md) for repository opt-ins, existing configurations, and rollback.
+Install **Quickshell 0.3 or newer with X11 support**, Python 3 and the packages for the features you want. [Package lists by distro](docs/wiki/Installation.md#packages)
 
-### Existing window manager setup
-
-For BSPWM, follow the [BSPWM integration guide](docs/installer.md#bspwm-integration).
-
-For a first install alongside your existing i3 config, use the fresh workflow
-above, usually with `--no-packages`. A safe, simple i3 config can get a marked
-append with separate consent. If you already use includes, a legacy i3 path,
-Stow links, or custom integration, follow the [manual integration
-steps](docs/installer.md#manual-integration). The installer doesn't remove
-other bars, notification daemons or keybindings for you. Don't use
-`--i3-starter` to add a few bindings: it explicitly offers to replace the
-entire i3 directory if it has files.
-
-If **Open an app** is disabled in an older starter, [add only the missing
-Custom Apps module](docs/installer.md#add-custom-apps-to-an-existing-starter)
-and keep your bindings. Do not rerun starter setup for this migration.
-
-### Update or uninstall
-
-From the **same source checkout** used to install the copy, after putting the
-version you want in that checkout:
+From the checkout above, link it into Quickshell's config directory. Use a free `revenant` path for this step. For an existing installation, see [updates and rollback](docs/installer.md#updates-and-rollback).
 
 ```sh
-./install.sh --update --dry-run
-./install.sh --update
+cd ~/Projects/revenant
+config_root="${XDG_CONFIG_HOME:-$HOME/.config}"
+mkdir -p "$config_root/quickshell"
+ln -sT "$(pwd -P)" "$config_root/quickshell/revenant"
 ```
 
-For an actual copy change, close only the Quickshell instance using the target
-copy, then preview again. Unchanged, in-place and Stow installs aren't
-rewritten. See [updates and rollback](docs/installer.md#updates-and-rollback)
-and [safe uninstall](docs/installer.md#uninstall).
-
-### Packages
-
-Use these packages for manual setup and see the [installer guide](docs/installer.md#packages-and-system-changes) for automated dependency installation.
-
-- **Quickshell ≥ 0.3** (with X11 support), Python 3
-- **i3 ≥ 4.20**: the default and recommended window manager, but optional.
-  BSPWM supports desktops, window switching, and its theme and options plugins. With other
-  window managers the `none` backend uses `xrandr` for outputs and
-  `loginctl` for logout. Screenshot window snapping outside i3 uses
-  EWMH through python-xlib. Package `i3`
-  (Debian, Ubuntu, Fedora) / `i3-wm` (Arch)
-- **NetworkManager** (Wi-Fi, connections) and **PipeWire** (volume, OSD,
-  visualiser), **BlueZ** for Bluetooth
-- `copyq` for text clipboard history and `feh`, `xrandr` and `xdpyinfo` for wallpaper
-- `xclip`, `xdotool`, `maim`, ImageMagick, `jq`, `xset`, `notify-send` and `xdg-open`
-- Python modules: python-xlib, PyGObject (`gi`)
-- a **Nerd Font** (bar icons) and **Noto Color Emoji**; an icon theme for
-  tray icons
-
-| | Packages |
-|---|---|
-| Debian / Ubuntu | `quickshell` (Debian 13: [`quickshell/trixie-backports` if needed](docs/installer.md#debian-13-backports)), `xclip xdotool maim imagemagick feh copyq jq x11-xserver-utils x11-utils libnotify-bin xdg-utils network-manager pipewire-pulse python3-xlib python3-gi fonts-noto-color-emoji qml6-module-qt-labs-folderlistmodel qml6-module-qtquick-effects` |
-| Arch | `quickshell xclip xdotool maim imagemagick feh copyq jq xorg-xset xorg-xrandr xorg-xdpyinfo libnotify xdg-utils networkmanager pipewire-pulse python-xlib python-gobject noto-fonts-emoji` |
-| Fedora | `quickshell` (if your Fedora package is below 0.3, see [repository options](docs/installer.md#packages-and-system-changes)), `xclip xdotool maim ImageMagick feh copyq jq xset xrandr xdpyinfo libnotify xdg-utils NetworkManager pipewire-pulseaudio python3-xlib python3-gobject google-noto-color-emoji-fonts` |
-
-For WM setup, install `i3` (`i3-wm` on Arch) or `bspwm` with `sxhkd`. For Touchpad, see the [X11 driver and manual package requirements](docs/touchpad.md#requirements-and-device-status).
-
-Optional; each feature hides or says what's missing without them:
-`cava` (audio visualiser), `brightnessctl`, `power-profiles-daemon`,
-`headsetcontrol`, `dex` (`dex-autostart` package on Fedora, for XDG autostart), `flatpak` / `snap` (update counts),
-a polkit agent such as polkit-gnome or lxpolkit (when the shell isn't the
-agent), and `kitty` (see [Kitty theme setup](plugins/README.md#use-kitty-theme)).
-
-## Files
-
-| Where | What |
-|---|---|
-| `~/.config/quickshell/revenant/` | the shell; it never writes here |
-| `~/.config/revenant/` | your settings: `settings.json`, `session.env`, `touchpad.json` (saved touchpad overrides), themes made in the builder (`themes/`), theme hooks (`hooks/theme.d/`), your widgets (`widgets/`), the generated `i3-colors.config` and a copy of `AGENTS.md` (your notes for agents: `AGENTS.local.md`; a `CLAUDE.md` importing both is created once for Claude Code) |
-| `~/.local/state/revenant/` | the active theme, wallpaper, notepad, saved monitor layout |
-| `$XDG_RUNTIME_DIR/revenant-*` | screenshots in progress, copied-image history (in RAM, gone at logout) |
-
-`XDG_CONFIG_HOME` and `XDG_STATE_HOME` are honoured.
-
-Settings changes can appear live before they reach `settings.json`. If a
-save fails, Revenant logs `Settings: save failed` and does not count the
-change as saved; a visible change alone does not mean it will survive a restart.
-
-## What it writes outside its own directory
-
-| Settings page | Writes | How |
-|---|---|---|
-| Themes & wallpapers | What your enabled hooks write | `scripts/theming/apply-theme-externals.sh` (see *Theming*) |
-| Shell → Plugins → KDE Theme | Managed `.colors` files under `integrations/kde/color-schemes/` and KDE settings through `plasma-apply-colorscheme` | [KDE setup](plugins/README.md#use-kde-theme) |
-| Shell → Plugins → Qt Theme | `integrations/qt/palette.conf` in the Revenant settings directory | [Qt setup](plugins/README.md#use-qt-theme) |
-| Shell → Plugins → GTK Theme | GTK3 theme and libadwaita palette under `integrations/gtk/`, plus `Net/ThemeName` in the active `xsettingsd` config when live reload is set up | [GTK setup](plugins/gtktheme/README.md) |
-| Shell → Plugins → Kitty Theme | `integrations/kitty/revenant.conf` in the Revenant settings directory | [Kitty setup](plugins/README.md#use-kitty-theme) |
-| Shell → Plugins → i3 Theme | `integrations/i3/colors.config` in the Revenant settings directory | [i3 setup](plugins/README.md#use-i3-theme) |
-| Keybinds | i3 `modules/keys/*.config` | `scripts/i3/i3-key-editor.py` |
-| Windows & gaps | i3 `modules/window-options.config` | `scripts/i3/i3-window-options.py` |
-| Monitors | xrandr now; `monitors.json` in the state dir for later sessions | `scripts/system/monitor-layout.py` |
-| Default apps | your XDG MIME associations | `scripts/system/default-apps.py` |
-| [Touchpad](docs/touchpad.md) | applies libinput properties in X11 and saves confirmed overrides to `touchpad.json` | `scripts/system/touchpad.py` |
-| Network → Saved networks & VPNs | NetworkManager profiles (connect, auto-connect, delete; may ask via polkit) | `scripts/system/network.py` (nmcli) |
-| Autostart | `~/.config/autostart/*.desktop` (the [starter](i3/starter/config) runs these via `dex` or `dex-autostart`, in that order; Settings uses the same preference for on-demand runs); `exec` lines in the i3 config (checked with `i3 -C`, no reload); `systemctl --user` enable/disable/start/stop | `scripts/system/autostart.py` |
-| Services | user units in `~/.config/systemd/user/` or system units in `/etc/systemd/system/`; user config respects `$XDG_CONFIG_HOME` | [`scripts/system/services.py`](scripts/system/services.py) |
-| Keyboard, Screen & power ▸ Display idle, Autostart ▸ At login | live X11 keyboard/display settings and login volume; preferences in `session.env` | `scripts/system/session.py` (`xset` for keyboard and display; login volume once per session) |
-| [Screen & power](docs/screen-power.md) ▸ Machine power profile / System sleep | daemon-owned machine profile; temporary sleep overrides, with sleep choices in `settings.json` | `powerprofilesctl` for profiles; logind for sleep overrides in an active local X11 session |
-
-Settings → Password prompts makes the shell the session's polkit agent
-(`services/Polkit.qml` + `panels/PolkitPanel.qml`). `scripts/system/polkit-agent.sh`
-stops the system's own agent first (polkit-gnome, lxpolkit, …) and starts it
-again when you switch back.
-
-The i3 editors share `scripts/i3/i3_config.py`: they find their module among
-the files the running i3 includes, take a lock, check the staged result with
-`i3 -C`, write atomically, and put the original back if `i3-msg reload`
-fails.
-
-### Services: choose the scope before creating a unit
-
-In **Settings → System → Services**, use user scope for a program on
-your `PATH`. **Create** enables the new unit; **Start it now** also starts
-it immediately. System scope requires administrator authentication and only
-accepts executables from `/usr/bin`, `/usr/sbin`, `/bin` or `/sbin`. The
-resolved executable must be in one of those directories, and it and its
-parent directories must be root-owned and not writable by group or others.
-A native executable alias keeps its invocation name; the preview shows the
-selected command and the resolved executable if they differ. System scope
-rejects aliases to scripts because the script would see the resolved name.
-A program that works in your terminal may therefore be unavailable in system
-scope. Use user scope if it only needs to run as you.
-
-If a system unit or alias already uses the name, manage the existing unit
-instead; **Create** won't replace it. If the error says the unit was created
-but reload, enable or start failed, check the list before retrying. You can
-remove units created here from the Services page.
-
-### Autostart: turn an existing entry back on
-
-In **Settings → System → Autostart**, turn on the app's existing disabled
-entry rather than using **+ Add app**. This preserves its custom command and
-options. The [autostart helper](scripts/system/autostart.py) won't overwrite
-an existing personal `.desktop` entry or a symlink in
-`~/.config/autostart/` (under `$XDG_CONFIG_HOME` if set). If the entry is a
-link, change it at its source, such as your dotfiles repository.
-
-### Monitors: check the rollback result
-
-In **Settings → Devices → Monitors**, press **Apply**, then **Yes, keep it**
-if the layout looks right. This keeps it for this session; **Use this layout
-at every login** saves it for later sessions. **No, go back** or letting the
-15-second countdown expire asks the [monitor helper](scripts/system/monitor-layout.py)
-to restore the previous layout on connected outputs. A detached watchdog
-attempts rollback even if you close Settings during the countdown. If none of the
-previously active outputs is still connected with its previous mode and refresh
-rate available, it tries to keep or enable a usable connected monitor and
-reports the fallback, not a restore.
-
-If Apply cannot verify the new layout, choose **Revert now**.
-If rollback fails, reconnect a monitor if needed and choose **Retry rollback**.
-If the page says no layout is waiting for confirmation, it is showing the
-current layout, not confirming that the old one was restored.
-
-## X11 rules
-
-- **Window types.** Only the bar is a `PanelWindow` (i3 docks it). Dropdowns
-  and toasts are `PopupWindow`s (override-redirect, mouse-only). Keyboard
-  panels are `FloatingWindow`s; Quickshell sets no WM_CLASS, so
-  `i3/revenant.config` matches `revenant` for transient panels and
-  `revenant-shot` for the screenshot selector. Settings (`revenant-settings`)
-  is a regular i3 tile.
-- **Without a compositor**, windows are opaque and square. Fades, item
-  opacity and rounded shapes *inside* a window still work: Qt blends those
-  itself.
-- **Panels fit their content through i3.** A keyboard panel is sized from its
-  `OverlaySurface`, but i3 keeps a floating window's size once mapped and
-  ignores the window's own resizes, so `OverlayPanel` sends i3
-  `resize set W H, move position center` when the content changes while open
-  (batched over 30 ms). Don't animate a surface's size: that is an i3 command
-  per frame.
-- **Closing.** i3 runs `focus_follows_mouse no`: a panel closes when it loses
-  focus (you clicked elsewhere). Dropdowns can't get focus, and
-  `PopupWindow.grabFocus` only grabs on Wayland, so while one is open
-  `scripts/system/click-watch.py` reports every button press (XInput2 raw events,
-  which don't consume the click) and a press outside the popup closes it.
-
-## Keybinds
-
-Panels are toggled over IPC: `qs -c revenant ipc call shell <name>` (`$rev <name>`
-from `i3/revenant.config`; the defaults are in `i3/revenant-keys.config`, and
-Settings → Keybinds edits your own).
-
-| Key | IPC |
-|---|---|
-| Mod+D | `launcher` |
-| Mod+S | `settings` |
-| Mod+Shift+T | `themes` (Settings → Themes & wallpapers) |
-| Mod+Ctrl+W | `wallpaper` (Settings → Themes & wallpapers → Wallpapers) |
-| Mod+Shift+W | `weather` (dropdown on the focused screen) |
-| Mod+V | `clipboard` (Text section) |
-| Mod+Shift+V | `clipimages` (Images section) |
-| Mod+E | `emoji` (Emoji section) |
-| Mod+/ | `keybinds` |
-| Ctrl+Shift+Escape | `processes` (Task Manager) |
-| Alt+Tab | `windowswitcher` |
-| Ctrl+Mod+BackSpace | `powermenu` |
-| Print / Shift+Print / Mod+Print / Mod+Shift+Print | `scripts/screenshot/screenshot-capture.sh region / window / screen / menu` |
-
-`notepad` and `screenshot` (a region capture) are also available over IPC.
-
-Control Center (`panels/ControlCenter.qml`, one per bar): Wi-Fi, Bluetooth,
-Do Not Disturb and Mute tiles (the Wi-Fi and Bluetooth tiles' › open their
-section), volume, media, and Network · Bluetooth · Notifications · Updates
-sections. The `controlCenter` bar widget shows the indicators its options
-pick and opens it (`openOn`: last section or a fixed one); right-click
-toggles Do Not Disturb. It replaced the separate Wi-Fi, Bluetooth and Updates
-widgets; the section bodies are `components/NetworkSection`,
-`BluetoothSection`, `UpdatesSection` and `NotificationsSection`. The
-`notifications` widget keeps a notifications-only dropdown (same list, plus
-Do Not Disturb and Clear all).
-
-Clipboard: one panel (`panels/ClipboardPanel.qml`) with Text, Images and
-Emoji sections under one search field. Each bind opens its own section,
-switches to it if the panel is up on another, or closes it if it is already
-showing; Tab / Shift+Tab and Ctrl+1–3 switch inside. CopyQ keeps the text history in a private runtime directory. The image history uses the shell's own watcher. Both stores are separate from personal configuration and are normally cleared at logout by the system runtime directory.
-
-Screenshots: Print freezes every monitor as a BMP in `$XDG_RUNTIME_DIR` and
-opens `panels/ScreenshotSelector.qml` across all outputs. On i3 the shipped
-rule uses `fullscreen enable global`. On BSPWM the selector positions itself
-at the root origin. Click a window or monitor, or drag an area. Drag the
-handles to adjust, or draw with
-pen / arrow / rectangle / highlighter (V P A R M, colours 1–5, Ctrl+Z). Enter or
-Ctrl+C copies, Ctrl+S saves (folder, date-time name format and an optional
-name prompt in Settings → Screenshots), Shift+Enter does both,
-Ctrl+O saves and opens; Esc cancels, right-click reselects. Only the
-selection is exported (`grabToImage`), and the PNG encode runs afterwards in
-`screenshot-deliver.sh`, detached.
-The theme picker and builder opens from Settings → Themes & wallpapers → Colours.
-
-## The bar
-
-Widgets are configured from **Settings → Bar → Widgets**: drag to reorder
-within and between left/center/right, and open a widget's **Options** to edit
-that instance. See the [widget options guide](docs/widget-options.md) for
-previews, appearance and resets.
-**Bar → Appearance** picks the widget style (`polybar` | `pills` | `segments`
-| `flat`, applied in `components/bar/BarSection.qml` with the rules in
-`lib/BarStyle.js`). With the layout mode set to separate, each monitor
-gets its own profile (`bar.monitorProfiles`); layouts can be saved as presets.
-
-Adding a widget type is two edits:
-
-1. `widgets/<Name>.qml`, usually a `BarUi.BarWidget` from `components/bar/`. Read per-instance
-   options as `instance.<key> ?? fallback`, with the same fallback as its
-   option row.
-2. `services/WidgetCatalog.qml`: one entry with its type, name, icon, file and
-   options. TopBar loads the file, Settings → Bar lists and edits it, and
-   `Settings.normalizeWidget()` keeps shared appearance keys as well as
-   declared option keys, even if their rows are hidden.
-   `check-architecture.sh` fails if an entry's file is missing or a widget
-   file has no entry.
-
-### Your own widgets
-
-Widgets that aren't part of the shell live in `~/.config/revenant/widgets/<id>/`:
-a `widget.json` (name, icon, description, option rows in the catalog's schema)
-and a `Widget.qml` that imports the shell as `qs.services`, `qs.components.bar`,
-`qs.lib` — the same live objects, so it themes like a built-in. They join the
-catalog as type `user:<id>` (`scripts/system/user-widgets.py` lists them;
-`services/WidgetCatalog.qml` merges them), show up in Settings → Bar → Widgets
-marked "yours", and reload on save; a `user:*` entry on the bar that the catalog hasn't seen yet makes it look again. See the [manifest and preview guide](docs/widget-options.md#declaring-options-for-your-own-widget)
-and the [widget check](#develop). The [hello example](examples/widgets/hello/)
-is a template.
-
-## Settings window
-
-Settings stays open when focus moves to another app or Revenant panel. Close
-it with Escape (after dismissing a search or detail), your normal i3 close
-binding, or the Settings toggle. No additional i3 rules are needed with the
-shipped config.
-
-`panels/SettingsWindow.qml`, with the sidebar defined as data in
-`services/SettingsTabs.qml`. Core pages live in `panels/settings/pages/`; the
-i3 Settings editors live in [`plugins/i3settings/`](plugins/i3settings/).
-The [sxhkd Settings plugin](plugins/README.md#use-sxhkd-settings) adds a
-separate keybind editor for sxhkd sessions.
-The sidebar groups the pages: Appearance, Bar, Shell (launcher, notifications,
-OSD, screenshots, weather, Plugins), Network, Devices (Bluetooth, monitors, keyboard),
-Window manager (Keybinds and Windows & gaps, when i3 Settings is available),
-System (screen & power, systemd, autostart, default apps, updates, admin prompts),
-then About.
-Every page is a `SettingsUi.SettingsPage`, which gives it the keyboard row
-cursor (`check-architecture.sh` enforces this). Bar → Widgets is
-[`BarWidgetsPage.qml`](panels/settings/pages/BarWidgetsPage.qml), which drives
-`KeyNavCursor` itself and opens
-[`WidgetEditor.qml`](components/widgeteditor/WidgetEditor.qml) for instance options.
-
-When i3 Settings is available, **Default apps → Keyboard shortcuts for these apps** opens the
-**Default Apps** section of Keybinds and clears the current Settings filter.
-This link does not change a binding or a MIME association.
-
-## Theming
-
-Themes are JSON files in [`themes/`](themes/); build your own in the theme
-picker (**+ New theme**), which saves to `~/.config/revenant/themes/` (a
-name that matches a shipped theme gets a suffix, so shipped files are never
-overwritten). The active slug is in the state dir's `current`;
-`services/Colors.qml` watches it and recolours the shell live.
-
-On every apply, `scripts/theming/apply-theme-externals.sh <slug>` loads the
-palette and runs enabled executables in `~/.config/revenant/hooks/theme.d/`
-through `scripts/theming/theme-hooks.py`. Hooks receive
-`NAME BG FG COMMENT SELECTION RED GREEN YELLOW BLUE MAUVE CYAN` (hex, no
-`#`) and `THEME_*` variables for all 14 palette keys. `NN-` in front sets the
-order.
-
-Manage those scripts in [Settings → Shell → Plugins → Personal](plugins/README.md#use-personal-theme-scripts).
-The switch only changes `theme.hooksDisabled`; **Re-apply current theme**
-runs the enabled personal scripts. Other switchers
-(such as Awesome’s) use the same hooks through `apply-theme.sh`. See
-[the hook-writing guide](AGENTS.md) for the script interface.
-
-Use [Settings → Shell → Plugins](plugins/README.md) to opt in to the
-built-in Kitty, Qt, GTK, KDE, i3 and BSPWM theme templates. They run on Apply and
-have a separate **Apply current theme to templates** button. Follow each
-app’s setup guide to connect it to the generated palette.
-
-After 30 seconds, the [hook runner](scripts/theming/theme-hooks.py) kills
-the timed-out hook's process group (including children still in that group),
-logs the timeout and moves on to the next hook. It does not undo writes the
-hook already made.
-
-Picking colours leaves the wallpaper alone; to keep a theme and wallpapers
-together, save them as a preset (below). Older per-theme wallpapers
-(`theme.wallpapers`) are turned into presets once, named after their theme.
-Wallpapers are set by
-`scripts/theming/wallpaper.sh --set` (feh; `--restore` at login).
-With more than one monitor, **Settings → Themes & wallpapers → Wallpapers → Set it on** picks one
-monitor or all of them; a monitor with no picture of its own (or one plugged in
-later) shows the all-monitors one. With a monitor picked, its **Folder** can
-be its own (`general.wallpaperDirs` in `settings.json`; "Use the shared folder"
-drops it). From a script: `wallpaper.sh --set PATH`
-(every monitor) or `--set DisplayPort-0=PATH` (one), `--state` prints the
-choice. A theme binding remembers the whole set.
-
-**Looks** (theme presets; Settings → Themes & wallpapers → Looks) save the colour theme
-and the wallpaper on each monitor under a name (`theme.presets` in
-`settings.json`); one click, the **Quick theme** bar widget or
-`qs -c revenant ipc call shell themePreset <name>` brings the whole look back.
-A preset can also bring a **bar layout**: pick one of your saved bar presets
-(Settings → Bar → Widgets) under it, and with a bar per monitor, which monitor
-gets it (or every one).
-The **Quick theme** widget previews your current desktop and has tabs for
-Looks, Colours and Wallpapers. Its wallpaper gallery shows the shared folder
-and sets the selected image on every monitor. Each tab links to its Settings
-page. The widget options control which tabs appear, the dropdown size and
-the number of wallpapers per row.
-
-## Weather
-
-Forecasts come from [Open-Meteo](https://open-meteo.com/), which needs no API
-key. Set the city (and optionally a country name or 2-letter code) in
-**Settings → Weather**.
-
-## Develop
+To try it, disable any existing bar and notification daemon, then run this in an X11 session with no Revenant instance running. Use **Ctrl+C** in the same terminal to stop it.
 
 ```sh
-./scripts/dev/check.sh                  # gate for this checkout — run before committing
-./scripts/dev/run-qs-tests.sh navcursor  # one or more QML tests by name
-./scripts/dev/screenshots.sh nord         # retake docs/screenshots in a throwaway nested desktop
-./scripts/dev/export-repo.sh --url URL DIR  # the shell as its own repo: one fresh commit, checked
+qs -c revenant
 ```
 
-`export-repo.sh` is for when the shell lives inside a bigger repository: it
-exports what is committed (never local edits), fills in the README's clone
-URL, refuses if your home path, user name, git e-mail or host name appear in
-any file, runs `check.sh` in the copy, commits once and sets `origin`. It
-never pushes.
+For **i3**, add these lines after your appearance rules. The second include adds shortcuts and expects your config to define `$mod` above it. Skip that include if you want to keep your own shortcuts. Adjust the paths if you set a custom `XDG_CONFIG_HOME`.
 
-Run the gate from the Revenant checkout you want to check. It needs Bash,
-Python 3, Perl, `qmllint` with Quickshell's QML modules, and, for runtime
-coverage, `qs`, `jq` and `setsid`. Install `dbus-run-session` for a private
-D-Bus session per QML test or widget check. The gate uses fixtures and
-temporary paths; it does not install the shell, packages or services. The
-QML runners stop their own test groups and remove their temporary directories
-on exit; there is no deployment to undo.
+```i3
+include ~/.config/quickshell/revenant/i3/revenant.config
+include ~/.config/quickshell/revenant/i3/revenant-keys.config
+exec --no-startup-id qs -c revenant
+```
 
-[`check.sh`](scripts/dev/check.sh) lints the shell's `.qml` files except
-`tests/` and `examples/`; warnings fail the gate. It then checks architecture
-rules, Bash syntax and Python compilation, runs both Python unittest suites
-([installer](tests/install/) and [system helpers](tests/system/)), runs the
-QML suite, and checks each example widget. If `qs` is absent, the QML runner
-exits successfully without running tests and the widget checker validates
-only the manifest. Some Python tests also skip when their tools are missing.
-Read the skip messages before treating a passing gate as runtime coverage.
-
-Dev/test tools (not needed to run the shell):
-
-| | Packages |
-|---|---|
-| Debian / Ubuntu | `qt6-declarative-dev-tools` (qmllint), `qml6-module-qttest` (QtTest, for `tests/vimkeys.qml`'s real key presses), `perl` (`check-architecture.sh`) |
-| Arch | `qt6-declarative` (qmllint and QtTest), `perl` |
-| Fedora | `qt6-qtdeclarative-devel` (qmllint), `qt6-qtdeclarative` (QtTest), `perl` |
-
-Without QtTest, `tests/vimkeys.qml` skips its real-key checks and prints a
-`skip:` line; the rest still runs.
-
-Selected checks (the gate runs all discovered suites, not just this list):
-
-| Check | Enforces |
-|---|---|
-| `check-architecture.sh` | shared-component ownership, `SettingsPage` pages, the widget catalog matches `widgets/`, no dead file in `components/`, no Niri/Wayland API or Wayland CLI tool |
-| `tests/navcursor.qml` | `KeyNavCursor` + `SettingsPage` keyboard navigation |
-| `tests/themepage.qml` | Themes & wallpapers loads; `presets`/`colours`/`wallpapers` open their tab; the tab is remembered; tab strip and grid are cursor stops |
-| `tests/barreorder.qml` | bar widget drag-reorder |
-| `tests/barstyle.qml` | bar widget styles |
-| `tests/taskmanager.qml` | Task Manager: finds a process, two-press end really ends it (the test's own `sleep`), refuses others' processes |
-| `tests/network.qml` | Connection details hides private values until Show all (reset on close); Saved & VPN parsing, auto-connect, two-click delete |
-| `tests/polkitpanel.qml` | the admin prompt with a fake request: submit, retry, finish, cancel on close |
-| `tests/session.qml` | key repeat / blanking / DPMS: batched saves, DPMS order, keep-awake |
-| `tests/autostart.qml` | Autostart manager: custom commands (quoting, delay), off/on, system overrides, Run in i3 + reset, add app, remove, filter and search (systemd only read) |
-| `tests/apps.qml` | apps whose `TryExec` program is missing are hidden, including ones installed while running |
-| `tests/barprofiles.qml` | monitor profiles and presets normalized on load; layout-mode switch keeps the legacy secondary layout |
-| `tests/queuedprocess.qml` | `QueuedProcess`: requests made mid-run aren't dropped (latest wins / keep all, in order) |
-| `tests/settingsreload.qml` | a key deleted from settings.json goes back to its default (bound defaults re-bound); keys the file never had are left alone |
-| `tests/notifhistory.qml` | notification history and toast selection |
-| `tests/i3backend.qml` | the i3 backend's reducer (`services/wm/I3Backend.qml`): workspaces, tree walk, MRU, outputs |
-| `tests/wm.qml` | `services/Wm.qml`: the backend contract (feature keys), forwarding, the deprecated `Services.I3`, `requires:` on Settings pages |
-| `tests/themepublication.qml` | opt-in migration, linked Settings, committed palette output and per-template opt-out |
-| `tests/plugins.qml` | bundled i3 Settings: capability gate, stable targets and fallback, toggle persistence across restart, and no changes to fixture i3 config |
-| `tests/userwidgets.qml` | user widgets: catalog merge, option keys kept before the scan, broken folders reported, reload on save |
-| `check-widget.sh examples/widgets/*` | the example user widgets load in a sandbox (and so the `qs.*` imports work) |
-
-[`run-qs-tests.sh`](scripts/dev/run-qs-tests.sh) stages each test as
-`shell.qml` beside copies of this checkout's shell directories. Each runs
-in parallel with temporary HOME/XDG directories, offscreen rendering, and
-stand-ins from `tests/bin` (including `xset`, `pactl`, `nmcli` and `i3-msg`).
-It gives each run a private D-Bus session only when `dbus-run-session` is
-available; otherwise it inherits the bus environment. Use the private bus
-when running alongside a desktop session. Each test stops at its `RESULT:`
-line. A new test is a `tests/<name>.qml` that prints
-`  ok: …` per assertion and ends with `RESULT: all … passed` (or any other
-`RESULT:` line on failure — catch exceptions so a crash still prints one);
-`TEST_TIMEOUT` (default 60 s) bounds a hang.
-`scripts/dev/qs-sandbox.sh` (sourced by `run-qs-tests.sh` and
-`check-widget.sh`, not run directly) holds the shared watch/stop helpers: wait
-for a `RESULT:` line, the process exiting or the timeout, then TERM the
-sandboxed `qs` process group and KILL it 3 s later.
-
-To check a widget without adding it to your bar, run this from the Revenant
-checkout:
+Check the config before your next login.
 
 ```sh
-./scripts/dev/check-widget.sh examples/widgets/hello
+i3 -C -c "${XDG_CONFIG_HOME:-$HOME/.config}/i3/config"
 ```
 
-[`check-widget.sh`](scripts/dev/check-widget.sh) uses the same runtime tools
-and temporary setup. It validates the selected manifest and, with `qs`,
-loads the widget offscreen using fallback values. `shows "…"`, when present,
-is a snapshot after the settle delay (`CHECK_SETTLE`, default 2 s), not proof
-that a poll succeeded. It does not test real bar layout or click the widget.
-Test only QML you trust: it can still execute commands, and cleanup does not
-undo arbitrary widget side effects.
+For **BSPWM**, use the ready-to-paste startup and shortcut snippets in the [BSPWM guide](docs/installer.md#bspwm-integration). For custom i3 paths, Stow or path-based launches, see [manual integration](docs/installer.md#manual-integration).
 
-Built-in widget components and extra imports in user widget folders may
-need a restart; user `Widget.qml` and `widget.json` changes are watched.
-See [how to stop and restart only the targeted instance](docs/installer.md#stop-or-restart-one-instance).
+## Screenshots
 
-## Layout
+| Desktop and bar | Themes & wallpapers |
+| --- | --- |
+| [![X11 desktop with the Revenant bar](docs/screenshots/desktop.jpg)](docs/screenshots/desktop.jpg) | [![Theme gallery in Revenant Settings](docs/screenshots/settings.jpg)](docs/screenshots/settings.jpg) |
 
-```
-shell.qml            entry point: bars, panels, IPC
-services/            singletons: state and system access (Settings, Wm, Theme, …)
-  wm/                window-manager backends (i3, bspwm, none)
-lib/                 non-visual helpers (JsonScript, PolledProcess, QueuedProcess) and JS libraries
-components/          shared building blocks (text, buttons, cards, popups, …)
-  bar/  controlcenter/  clipboard/  settings/  screenshot/  appearance/
-  widgeteditor/      manifest-driven widget options forms
-panels/              windows and dropdowns (TopBar, ControlCenter, ClipboardPanel, …)
-  settings/pages/    core Settings pages
-plugins/             i3, BSPWM and sxhkd editor pages, plus app theme setup guides
-widgets/             bar widgets; file = catalog type (services/WidgetCatalog.qml)
-scripts/             clipboard/  screenshot/  theming/  i3/  bspwm/  sxhkd/
-                     shared/  system/  install/  dev/
-i3/                  revenant.config (rules) and revenant-keys.config (default binds)
-themes/  assets/  tests/
-```
+## Wiki
 
-A `Process` that may be asked to run again while it is still running must be
-a `lib/QueuedProcess` (a plain one silently drops the request).
+[Read the wiki on GitHub](https://github.com/CodyWan1990/Revenant/wiki).
 
-Text sizes come from `services/Ui.qml` (`textCaption` … `textHeading`, or
-`Ui.px(n)`), scaled by Settings → Fonts → **Panel text size**; the bar's text
-follows the bar text size instead. `check-architecture.sh` rejects literal
-`pixelSize` values (anything but `Ui.px(…)`, nested parentheses included).
-Settings controls, fonts and spacing: [docs/settings-ui.md](docs/settings-ui.md).
+- [Installation](docs/wiki/Installation.md) covers packages, updates and uninstall.
+- [Using Revenant](docs/wiki/Using-Revenant.md) covers shortcuts, panels and Settings.
+- [Configuration](docs/wiki/Configuration.md) covers themes, widgets and where settings are stored.
+- [Development](docs/wiki/Development.md) covers the code layout, X11 behavior and local checks.
 
-## Helper scripts
+## Shoutouts
 
-| Script | Used by | Notes |
-|---|---|---|
-| `theming/apply-theme-externals.sh` | Theme | loads the palette, runs the hooks |
-| `theming/theme-hooks.py`, `theming/hook-lib.sh` | the above, Settings → Shell → Plugins → Personal | the hook runner (`run`, `list`) and helpers for custom hooks |
-| `theming/apply-theme.sh` | other switchers | the hooks for a bare palette; does not run bundled theme plugins |
-| `theming/theme-templates.py` | Theme | publishes palettes for the selected app templates |
-| `theming/kitty-theme.sh` | legacy callers | retired entry point; prints setup guidance and exits with status `1` without writing |
-| `theming/wallpaper.sh`, `apply-wallpaper.sh` | Wallpapers / Theme, login | feh (reapplied on monitor changes) |
-| `screenshot/screenshot-capture.sh` | Print binds, IPC `screenshot` | maim (BMP) + window rects → IPC `screenshotSelect`; rects from the i3 tree, or from `ewmh-windows.py` when `i3-msg -t get_version` fails |
-| `screenshot/ewmh-windows.py` | `screenshot-capture.sh` (no i3) | needs python3-xlib; prints the focused window rect, then all shown window rects, topmost first; both empty when the WM keeps no EWMH client list |
-| `screenshot/screenshot-deliver.sh` | screenshot selector | PNG encode, xclip, save, notification |
-| `clipboard/text-history.sh` | clipboard panel, Text | private CopyQ session and history operations |
-| `clipboard/clip-image-watch.py` | `services/ClipImages.qml` | saves copied images (XFixes owner-change events), newest 40 |
-| `i3/i3-key-editor.py`, `i3/keybinds.py` | Settings → Keybinds, cheat sheet | `keybinds.py` parses; the editor writes |
-| `i3/i3-window-options.py`, `i3/i3_config.py` | Settings → Windows & gaps | `i3_config.py` is shared by every i3 writer |
-| `system/monitor-layout.py` | Settings → Monitors, startup | xrandr; keep/revert watchdog |
-| `system/session.py` | Keyboard, Screen & power, login | xset / login volume from `session.env` |
-| `system/polkit-agent.sh` | Password prompts | start/stop the system's polkit agent |
-| `system/sys-updates.sh` | Updates | apt / pacman / dnf, Flatpak and Snap checks + upgrades |
-| `system/autostart.py`, `desktop_entries.py` | Settings → Autostart | follows dex's rules; custom commands stored base64. Like dex (one `--environment`), only the first entry of `XDG_CURRENT_DESKTOP` counts: under `ubuntu:GNOME`, `OnlyShowIn=GNOME` entries show as not for this desktop |
-| `system/default-apps.py` | Default apps, Keybinds | Gio MIME associations |
-| `system/network.py` | Settings → Network | nmcli: addresses, DNS, saved profiles, VPNs |
-| `system/missing-tryexec.py` | `services/Apps.qml` | desktop entries whose `TryExec` isn't installed |
-| `system/cpu-stats.sh`, `temps.sh` | system widgets | JSON |
-| `system/color-pick.py`, `rfkill.py`, `click-watch.py` | colour picker, Bluetooth, dropdowns | python3-xlib / rfkill |
-| `system/user-widgets.py` | `services/WidgetCatalog.qml` | your widgets folder as JSON; `check <folder>` |
-| `system/agents-doc.sh` | `shell.qml`, at start | copies AGENTS.md to the config dir |
-| [`install/shell-copy.py`](scripts/install/shell-copy.py) | `install.sh` | plans and publishes managed copies and guided i3/login edits |
-| `dev/check.sh`, `check-architecture.sh`, `run-qs-tests.sh`, `check-widget.sh` | you, before committing | see *Develop* |
+- [Noctalia](https://github.com/noctalia-dev/noctalia) for inspiring the look and feel of a cohesive desktop shell.
+- [Quickshell](https://quickshell.org/) for the toolkit Revenant runs on.
+- Dux Modular Shell (formerly DankMaterialShell) for the MIT-licensed code Revenant builds on. [NOTICE](NOTICE)
 
-## License
-
-MIT — see [LICENSE](LICENSE). Parts were ported from Dux Modular Shell
-(formerly DankMaterialShell, MIT); see [NOTICE](NOTICE).
+Revenant is released under the [MIT license](LICENSE).

@@ -196,7 +196,7 @@ It shows up in Settings → Bar → Widgets → Add, marked "yours", as type
 - A folder that can't be used shows its error on that page and in the log.
 
 Start with the [hello example](examples/widgets/hello/), checked by the
-[development gate](README.md#develop). Use its two files as a template. Personal widgets import `qs.services`,
+[development gate](docs/wiki/Development.md#develop). Use its two files as a template. Personal widgets import `qs.services`,
 `qs.components.bar` and `qs.lib` as needed. Import `qs.components` for shared
 popup and form controls.
 
@@ -390,7 +390,7 @@ Adding a backend: the shell's `services/wm/README.md`.
 ## Changing the shell itself
 
 When the change is for everyone (a new built-in widget, a Settings page, a
-panel), edit the shell. See the [project layout](README.md#layout).
+panel), edit the shell. See the [project layout](docs/wiki/Development.md#layout).
 
 - `widgets/` owns the bar widgets. `components/bar/` renders them, and
   `components/widgeteditor/` builds their Settings forms from option specs.
@@ -428,19 +428,19 @@ Development rules:
 - **Vim mode:** a new keyboard panel opts in (`keyModel`, `Keys.forwardTo: panel.vimForward`, the `vim*` members, `vimSearch()` → false without a search); see [docs/vim-mode.md](docs/vim-mode.md).
 - **New settings:** add a property *and* its key path in `services/Settings.qml`'s schema. An array or object property also goes in `objectProps`.
 - **QML naming:** don't name properties `on…`.
-- **Before you're done:** run the checkout's gate as described in [Develop](README.md#develop): lint, architecture, Bash syntax, Python compilation, Python installer and system suites, QML tests and example widget checks. A pass can include skips; without `qs` there is no QML suite or widget load, and private D-Bus sessions require `dbus-run-session`. Add a `tests/<name>.qml` for new QML logic.
+- **Before you're done:** run the checkout's gate as described in [Develop](docs/wiki/Development.md#develop): lint, architecture, Bash syntax, Python compilation, Python installer and system suites, QML tests and example widget checks. A pass can include skips; without `qs` there is no QML suite or widget load, and private D-Bus sessions require `dbus-run-session`. Add a `tests/<name>.qml` for new QML logic.
 
 ## Check before you finish
 
 | You changed | Run |
 |---|---|
-| your widget | Follow the [widget check in Develop](README.md#develop), substituting the widget's actual folder for the example. `shows "…"` is a settle-time snapshot, not proof of a successful poll. Check any external command's prerequisites and side effects before running it, then inspect the widget on the real bar. |
+| your widget | Follow the [widget check in Develop](docs/wiki/Development.md#develop), substituting the widget's actual folder for the example. `shows "…"` is a settle-time snapshot, not proof of a successful poll. Check any external command's prerequisites and side effects before running it, then inspect the widget on the real bar. |
 | a theme hook | `theme-hooks.py list` (is it there, in order, enabled?), then switch theme (or Re-apply) and check the app and the log |
 | a bundled plugin | Run the relevant QML and script tests listed in the [plugin guide](plugins/README.md#author-a-bundled-settings-plugin), then check the page or generated palette with a light and a dark theme |
 | a theme | pick it in Settings → Themes & wallpapers → Colours |
 | a look (theme preset: theme + wallpapers) | `theme.presets` in `settings.json`, or Settings → Themes & wallpapers → Looks; apply with `ipc call shell themePreset <name>` |
 | `settings.json` | the log shows no parse error; the change is visible |
-| the shell | Follow [Develop](README.md#develop), then use the [targeted restart procedure](docs/installer.md#stop-or-restart-one-instance) if a live check is approved. |
+| the shell | Follow [Develop](docs/wiki/Development.md#develop), then use the [targeted restart procedure](docs/installer.md#stop-or-restart-one-instance) if a live check is approved. |
 
 `check-widget.sh` doesn't lay the widget out on a real bar or click it, and
 a hook's success is the app changing colour. Always look at the result

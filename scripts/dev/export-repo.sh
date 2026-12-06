@@ -6,7 +6,7 @@
 # (git archive), never uncommitted edits, so nothing half-done leaks out; the
 # old history stays behind (it may hold files that were never meant to be
 # public). Before committing it:
-#   - fills the README's @REPO_URL@ with --url
+#   - replaces the README's clone URL with --url
 #   - stops if your home path, user name, git e-mail or host name appear in
 #     any file (case-sensitive; your name in LICENSE is expected and fine)
 #   - runs scripts/dev/check.sh in the copy (skip with --no-check)
@@ -50,9 +50,10 @@ target="$(cd "$target" && pwd)"
 git -C "$repo" archive --format=tar "HEAD:$prefix" | tar -x -C "$target"
 source_rev="$(git -C "$repo" rev-parse --short HEAD)"
 
-# The README's clone URL. Only the README: this script names the placeholder
-# too, and filling it in here would break the exported copy of the script.
-sed -i "s|@REPO_URL@|$url|g" "$target/README.md"
+# Quote the clone argument for the shell, then escape it for sed.
+printf -v clone_url '%q' "$url"
+clone_url=$(printf '%s\n' "$clone_url" | sed 's/[\&|]/\\&/g')
+sed -i "s|^git clone [^ ]* |git clone $clone_url |" "$target/README.md"
 
 # Personal details that must not ship. Case-sensitive and whole-word for the
 # user name, so "CodyWan" in LICENSE (a deliberate credit) doesn't trip it.

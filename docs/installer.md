@@ -34,7 +34,7 @@ The wizard uses a single detected WM automatically. When both are installed it u
 
 Fresh setup can use APT on Debian and Ubuntu, pacman on Arch, and DNF on Fedora. The wizard reviews missing shell packages, Xorg and, for a TTY login, `startx`. APT and pacman filter against local package metadata. DNF reports skipped packages after the transaction.
 
-- **Arch:** `pacman -Syu` syncs repositories and upgrades the full system as part of an approved package transaction. See the [manual package list](../README.md#packages) if you manage dependencies yourself.
+- **Arch:** `pacman -Syu` syncs repositories and upgrades the full system as part of an approved package transaction. See the [manual package list](wiki/Installation.md#packages) if you manage dependencies yourself.
 - **Fedora:** If Quickshell 0.3+ is missing locally, the wizard can request approval for the [third-party Quickshell COPR](https://copr.fedorainfracloud.org/coprs/errornointernet/quickshell/). It applies the fallback only if Quickshell is still below 0.3 or missing after the normal package stage succeeds. If needed, it installs the DNF COPR plugin. The repository stays enabled for future updates.
 
 `--fresh` detects an existing login manager from configured aliases and common installed services or executables. With a supported systemd setup, an available X11 session or a selected WM, and no login manager detected, Review offers LightDM and its GTK greeter. The offer requires explicit approval, including with `--yes`. Fedora uses `lightdm-gtk`, and Debian, Ubuntu and Arch use `lightdm-gtk-greeter`.
@@ -178,7 +178,7 @@ To roll back **offline**, check the exact retained path from the installer outpu
 - **Foreign or modified copy:** there is no force or adopt switch. Don't create or edit an ownership marker to bypass the check. A verified unchanged payload can leave reported extras alone; a changed copy blocks on local edits, missing managed files or extra content. Keep managing it manually, or compare against a trusted copy, back up your local changes and move the **whole** old directory to an unused path before previewing `--fresh` from your intended source. For a foreign or dangling link, resolve ownership first and use its deployment tool. Don't move or remove the linked-to directory just to clear the installer target.
 - **Legacy `.installed-from`:** automatic migration requires the recorded canonical source and a commit available in its local Git history whose tracked tree matches the installed copy. An actual update writes `.installed-from.json`; an unchanged payload does not rewrite the marker. An unavailable commit, date marker, dirty copy or extra files needs manual recovery as above.
 
-For manual i3 adoption, keep the directory name `revenant`. With Quickshell and the relevant [dependencies](../README.md#packages) installed, add the following to the real i3 config or its modules (defaults shown; adjust if you use custom XDG paths). Use the [starter](../i3/starter/config) as the reference for optional services and key bindings.
+For manual i3 adoption, keep the directory name `revenant`. With Quickshell and the relevant [dependencies](wiki/Installation.md#packages) installed, add the following to the real i3 config or its modules (defaults shown; adjust if you use custom XDG paths). Use the [starter](../i3/starter/config) as the reference for optional services and key bindings.
 
 ```i3
 # After your appearance rules:
