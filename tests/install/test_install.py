@@ -474,6 +474,44 @@ esac''')
                 shutil.rmtree(env['REVENANT_SYSTEM_ROOT'])
                 self.assertFalse(self.log.exists())
 
+    def test_fedora_seeds_qt_palette_and_reviewed_login_profile(self):
+        env = self.package_env('fedora')
+        for rel in ('scripts/theming/theme-templates.py', 'scripts/theming/theme-hooks.py',
+                    'scripts/bspwm/bspwm_config.py', 'themes/dracula.json'):
+            (self.src / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / rel, self.src / rel)
+        for tool in ('qt5ct', 'qt6ct'):
+            self.fake(tool, 'exit 91')
+        profile = self.home / '.profile'
+        profile.write_text('# personal configuration\n')
+        code, out = self.install('--fresh', '--no-packages', '--dry-run', env=env)
+        self.assertEqual(code, 0, out)
+        self.assertIn('Qt platform theme at X11 login', out)
+        self.assertFalse(self.config.exists())
+        self.assertEqual(profile.read_text(), '# personal configuration\n')
+
+        code, out = self.terminal('--fresh', '--no-packages', '--yes', env=env, reply='y')
+        self.assertEqual(code, 0, out)
+        self.assertIn('Fusion and the Revenant palette configured', out)
+        self.assertEqual((self.home / '.profile.bak').read_text(), '# personal configuration\n')
+        settings = self.config / 'revenant/settings.json'
+        self.assertEqual(json.loads(settings.read_text()), {'theme': {'templates': ['qt']}})
+        for tool in ('qt5ct', 'qt6ct'):
+            ini = self.config / tool / (tool + '.conf')
+            link = self.config / tool / 'colors/revenant.conf'
+            self.assertIn(f'style=Fusion\ncustom_palette=true\ncolor_scheme_path={link}', ini.read_text())
+            self.assertEqual(link.resolve(), self.config / 'revenant/integrations/qt/palette.conf')
+            self.assertIn('#282a36', link.read_text())
+
+        for display, before, expected in ((':42', '', 'qt5ct'), (':42', 'gtk3', 'gtk3'), ('', '', '')):
+            probe = subprocess.run(['/bin/sh', '-c', '. "$HOME/.profile"; printf "%s" "$QT_QPA_PLATFORMTHEME"'],
+                                   env=self.env | {'DISPLAY': display, 'QT_QPA_PLATFORMTHEME': before},
+                                   text=True, capture_output=True, check=True)
+            self.assertEqual(probe.stdout, expected)
+
+        self.assertEqual(self.install('--fresh', '--no-packages', '--yes', env=env)[0], 0)
+        self.assertEqual(profile.read_text().count('# >>> Revenant Qt >>>'), 1)
+
     def test_missing_quickshell_is_reported_without_publishing_wm_config(self):
         self.fake('qs', 'exit 1')
         code, out = self.install('--no-packages', '--yes')

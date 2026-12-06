@@ -447,7 +447,7 @@ def setup_folder(base, parts, *, create=False):
         yield base / Path(*parts), folder
 
 
-def edit_app_config(base, relative, update, *, write=True, create=True, mask=0o022):
+def edit_app_config(base, relative, update, *, write=True, create=True, create_only=False, mask=0o022):
     try:
         with setup_folder(base, relative.parts[:-1], create=write and create) as (directory, folder):
             path = directory / relative.name
@@ -457,6 +457,8 @@ def edit_app_config(base, relative, update, *, write=True, create=True, mask=0o0
                 prior = None
             original = prior[1] if prior else b''
             contents = update(original)
+            if create_only and prior is not None and original != contents:
+                raise ValueError(f'Existing configuration kept: {path}')
             if not write:
                 return prior is not None and original == contents
             if original == contents:
@@ -571,7 +573,7 @@ def qtct_settings(original, palette_link):
     return prefix + (b'' if prefix.endswith(b'\n') else newline) + body + original[end:]
 
 
-def setup_qt(logical, *, write):
+def setup_qt(logical, *, write, seed=False):
     tools = [name for name in ('qt5ct', 'qt6ct') if shutil.which(name)]
     if not tools:
         raise ValueError('Install qt5ct for Qt 5 apps or qt6ct for Qt 6 apps, then run setup again.')
@@ -581,7 +583,8 @@ def setup_qt(logical, *, write):
         relative = Path(tool) / 'colors/revenant.conf'
         linked = theme_link(config, relative, logical / 'integrations/qt/palette.conf', write=write)
         selected = edit_app_config(config, Path(tool) / (tool + '.conf'),
-                                   lambda original: qtct_settings(original, config / relative), write=write)
+                                   lambda original: qtct_settings(b'' if seed else original, config / relative),
+                                   write=write, create_only=seed)
         if not write:
             ready = ready and linked and selected
     platform = (os.environ.get('QT_QPA_PLATFORMTHEME') or '').split(':')[0]
@@ -747,7 +750,7 @@ def setup_status(logical):
     return results
 
 
-def apply(logical, ids, raw_palette, disabled, *, setup=False):
+def apply(logical, ids, raw_palette, disabled, *, setup=False, seed_qt=False):
     root = template_root(logical)
     if not isinstance(raw_palette, dict) or any(
             not isinstance(raw_palette.get(role), str) or not HEX.fullmatch(raw_palette[role]) for role in ROLES):
@@ -784,10 +787,20 @@ def apply(logical, ids, raw_palette, disabled, *, setup=False):
                         continue
                     message = 'Kitty palette ready.'
                 elif app == 'qt':
+                    if seed_qt:
+                        if os.path.lexists(logical / 'settings.json'):
+                            results[app] = {'message': 'Existing Revenant settings kept. Use Qt Theme in Plugins.'}
+                            continue
+                        setup_qt(logical, write=False, seed=True)
                     message = 'Qt palette ready.'
                     changed = put('qt/palette.conf', qt_palette(palette))
                     if setup:
-                        results[app] = setup_qt(logical, write=True)
+                        status = setup_qt(logical, write=True, seed=seed_qt)
+                        if seed_qt:
+                            edit_app_config(logical, Path('settings.json'),
+                                            lambda _: b'{"theme":{"templates":["qt"]}}\n', create_only=True)
+                            status['message'] = 'Fusion and the Revenant palette configured for installed Qt tools.'
+                        results[app] = status
                         continue
                     if changed:
                         if refresh_qtct(logical.parent):
@@ -822,6 +835,14 @@ def apply(logical, ids, raw_palette, disabled, *, setup=False):
 if __name__ == '__main__':
     try:
         op, config, *args = sys.argv[1:]
+        if op == 'seed-qt' and not args:
+            raw = json.loads((HERE.parents[1] / 'themes/dracula.json').read_bytes())['palette']
+            result = apply(Path(config), ['qt'], {role: '#' + raw[role] for role in ROLES}, [],
+                           setup=True, seed_qt=True)['qt']
+            if 'error' in result:
+                raise ValueError(result['error'])
+            print(result['message'])
+            sys.exit(0)
         if op == 'status' and not args:
             results = setup_status(Path(config))
         elif op == 'disconnect-kitty' and not args:
@@ -834,5 +855,7 @@ if __name__ == '__main__':
         else:
             raise ValueError('Expected a theme template action.')
         print(json.dumps({'templates': results}))
-    except (OSError, ValueError, TypeError, RuntimeError) as error:
+    except (OSError, ValueError, TypeError, RuntimeError, KeyError) as error:
+        if sys.argv[1:2] == ['seed-qt']:
+            sys.exit(str(error))
         print(json.dumps({'error': str(error)}))

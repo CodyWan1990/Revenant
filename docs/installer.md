@@ -43,6 +43,12 @@ After packages and WM setup, the installer verifies the X11 session and greeter.
 
 Fresh setup includes `feh` for wallpaper and `copyq` for clipboard text history, plus Firefox, Kitty, `qt5ct`, `qt6ct`, and Thunar with its packaged add-ons. The Thunar package plan covers archive and media tags, version control, Samba shares, Dropbox, removable media, and thumbnails where the distro provides the packages. Debian uses Firefox ESR. Ubuntu uses its Firefox Snap transition package.
 
+### Qt theme setup
+
+With i3 or BSPWM selected, fresh setup reviews an X11 Qt export in `~/.profile` on Fedora, `~/.xsessionrc` on Debian and Ubuntu, or `~/.xprofile` on Arch. Appending to a profile requires separate approval and creates a backup. The export keeps the platform theme already set by the session. Otherwise it uses `qt5ct` when available, or `qt6ct` if only that tool is installed.
+
+On a new configuration the installer sets Fusion and the Revenant palette for both installed Qt tools, then enables Qt Theme. If you already have Revenant settings or custom qtct settings, use **Settings → Plugins → Qt Theme** to opt in. Log out and back in after setting the export. If a custom login or `startx` script bypasses your profile, put `export QT_QPA_PLATFORMTHEME=qt5ct` before it starts the window manager, or use `qt6ct` with a Qt 6-only setup.
+
 Revenant starts a private CopyQ session for text history at shell startup. If an older WM setup starts `clipmenud`, remove that startup entry if you no longer use it. Log out and back in after upgrading if an older `xwallpaper --daemon` is still repainting the wallpaper.
 
 ### GTK3 palette switching

@@ -866,6 +866,53 @@ apply_configs() {
     done
 }
 
+qt_login='' qt_login_token=''
+review_qt() {
+    local profile plan
+    [[ -n $wm ]] || return 0
+    if ! command -v qt5ct >/dev/null && ! command -v qt6ct >/dev/null &&
+        { (( ! packages )) || [[ -z $fam ]]; }; then return 0; fi
+    case $fam in
+        apt) profile=.xsessionrc ;;
+        dnf) profile=.profile ;;
+        *) profile=.xprofile ;;
+    esac
+    if ! plan=$(helper integration qt-login "$profile" review); then
+        results+=('Qt: login profile needs manual setup. See docs/installer.md.')
+        return 0
+    fi
+    say 'Qt: seed Fusion and the Revenant palette when personal theme settings are absent.'
+    plan_output "$plan"
+    if (( dry )); then return 0; fi
+    if [[ $kind == protected ]] && ! ask 'Add the Qt platform theme to the existing login profile?' protected; then
+        results+=('Qt: login profile change declined.')
+        return 0
+    fi
+    qt_login=$profile
+    if [[ $kind != keep ]]; then qt_login_token=$token; fi
+}
+
+apply_qt() {
+    local output
+    if ! command -v qt5ct >/dev/null && ! command -v qt6ct >/dev/null; then
+        results+=('Qt: no configuration tool detected after package setup.')
+        return 0
+    fi
+    if [[ -n $qt_login_token ]]; then
+        if ! output=$(helper integration qt-login "$qt_login" apply "$qt_login_token"); then
+            fail 'Qt login setup changed after review or could not be applied.'
+            return 0
+        fi
+        apply_output "$output"
+        results+=("Qt: platform theme added to ~/$qt_login for the next X11 login.")
+    fi
+    if output=$(python3 -B "$dest/scripts/theming/theme-templates.py" seed-qt "$config/revenant"); then
+        results+=("Qt: $output")
+    else
+        fail 'Qt palette could not be seeded. See the diagnostic above and Qt Theme in Plugins.'
+    fi
+}
+
 if [[ $mode == update ]]; then
     step 'Plan'
     say 'skip: packages (not part of this mode)'
@@ -940,6 +987,7 @@ case $wm in
         review_config bspwm bspwmrc
         review_config bspwm sxhkdrc ;;
 esac
+if (( fresh )); then review_qt; fi
 if (( dry )); then summary "$partial"; fi
 if ! ask 'Apply the reviewed setup?'; then summary 0 'setup cancelled'; fi
 
@@ -986,6 +1034,7 @@ fi
 if supported_quickshell; then
     results+=("Quickshell: $qs_version detected.")
     apply_configs
+    if [[ -n $qt_login ]]; then apply_qt; fi
     next='Run qs -c revenant from your X11 session, or log in with the configured WM.'
     if [[ $wm == bspwm ]]; then
         printf -v next 'In X11 run qs --path %q, or log in with the configured BSPWM startup.' "$dest/shell.qml"

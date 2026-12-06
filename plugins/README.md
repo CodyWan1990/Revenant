@@ -41,12 +41,12 @@ immediately.
 
 Choose **Set up and enable** to select Fusion and the custom palette in each
 installed Qt configuration tool. Start apps with their Qt platform theme
-(`QT_QPA_PLATFORMTHEME=qt5ct` for Qt 5 or `qt6ct` for Qt 6). Fresh setup installs
-both tools where the distro provides them. Set your preferred value in your
-X11 login profile, then log out and back in. Some Qt 6 builds, including Fedora 45’s
-`qt6ct` package, also load their plugin with `qt5ct`, so both versions can use
-that session default. Set a different value for an individual app at launch
-if its Qt platform theme requires it.
+(`QT_QPA_PLATFORMTHEME=qt5ct` for Qt 5 or `qt6ct` for Qt 6). Some Qt 6 builds,
+including Fedora 45’s `qt6ct` package, also accept `qt5ct`, so both versions can
+use that session default. [Fresh setup](../docs/installer.md#qt-theme-setup)
+can seed the palette and X11 login export. Log out and back in after changing
+the export. Set a different value for an individual app at launch if its Qt
+platform theme requires it.
 
 To configure Qt manually, enable **Qt Theme** and apply a theme. In the
 corresponding settings app, choose Fusion and select the custom

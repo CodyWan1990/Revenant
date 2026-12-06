@@ -1177,6 +1177,34 @@ def bspwm_plan(src, shell, home, config, name):
     return 'change', [f'add: {display(target)}'], (digest(data), target, None, data, None)
 
 
+def qt_login_plan(home, name):
+    if name not in ('.profile', '.xprofile', '.xsessionrc'):
+        raise ValueError('invalid X11 login profile')
+    target = home / name
+    root, signature, original = read_entry(target, 'f')
+    if re.search(rb'(?m)^[ \t]*(?:export[ \t]+)?QT_QPA_PLATFORMTHEME[ \t]*=', original) or (
+            b'# >>> Revenant Qt >>>' in original):
+        return 'keep', [f'keep: existing Qt platform selection in {display(target)}'], None
+    if b'\0' in original or re.search(rb'\\(?:\r?\n)?$', original):
+        raise Blocked('cannot safely append the Qt export to this profile; set it manually')
+    block = b'''# >>> Revenant Qt >>>
+if [ -n "${DISPLAY:-}" ] && [ -z "${QT_QPA_PLATFORMTHEME:-}" ]; then
+    if command -v qt5ct >/dev/null 2>&1; then
+        export QT_QPA_PLATFORMTHEME=qt5ct
+    elif command -v qt6ct >/dev/null 2>&1; then
+        export QT_QPA_PLATFORMTHEME=qt6ct
+    fi
+fi
+# <<< Revenant Qt <<<
+'''
+    data = original + (b'\n' if original else b'') + block
+    backup = bak(target) if root else None
+    lines = [f'{"append" if root else "add"}: {display(target)} (Qt platform theme at X11 login)']
+    if backup:
+        lines.append(f'  backup: {display(target.with_name(backup))} (retained)')
+    return ('protected' if root else 'change'), lines, ([signature, digest(data), backup], target, root, data, backup)
+
+
 def integration(src, shell, home, config, args):
     area, option, operation = args[:3]
     file_mode = 0o644
@@ -1205,6 +1233,11 @@ def integration(src, shell, home, config, args):
             validate = None
         if operation == 'apply' and lexical(shell / 'shell.qml')[0] != 'present':
             raise Blocked('a usable installed shell is required before BSPWM setup')
+    elif area == 'qt-login':
+        def inspect(_preview=False, _skip=None):
+            return qt_login_plan(home, option)
+
+        validate = validate_sh
     else:
         raise ValueError('unknown integration')
 
