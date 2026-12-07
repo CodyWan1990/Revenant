@@ -126,35 +126,37 @@ ColumnLayout {
 
     // Legend: swatch, name, current value, peak.
     Repeater {
-        model: [
-            { name: root.name, color: root.color, list: root.values, fmt: root.format },
-            { name: root.name2, color: root.color2, list: root.values2, fmt: root.format2 }
-        ].filter(entry => entry.name !== "")
+        model: [0, 1].filter(i => (i === 0 ? root.name : root.name2) !== "")
 
         RowLayout {
-            required property var modelData
+            id: legendRow
+            required property int modelData
+            readonly property string seriesName: modelData === 0 ? root.name : root.name2
+            readonly property color seriesColor: modelData === 0 ? root.color : root.color2
+            readonly property var samples: modelData === 0 ? root.values : root.values2
+            readonly property var formatSample: modelData === 0 ? root.format : root.format2
             Layout.fillWidth: true
             spacing: 8
             Rectangle {
                 Layout.preferredWidth: 12
                 Layout.preferredHeight: 3
                 radius: 1
-                color: modelData.color
+                color: legendRow.seriesColor
             }
             StyledText {
                 Layout.fillWidth: true
-                text: modelData.name
+                text: legendRow.seriesName
                 color: Services.Colors.foreground
                 font.pixelSize: Services.Ui.textSmall
             }
             StyledText {
-                text: modelData.list.length ? modelData.fmt(modelData.list[modelData.list.length - 1]) : "–"
+                text: legendRow.samples.length ? legendRow.formatSample(legendRow.samples[legendRow.samples.length - 1]) : "–"
                 color: Services.Colors.foreground
                 font.pixelSize: Services.Ui.textSmall
                 font.bold: true
             }
             StyledText {
-                text: "peak " + (modelData.list.length ? modelData.fmt(Math.max(...modelData.list)) : "–")
+                text: "peak " + (legendRow.samples.length ? legendRow.formatSample(Math.max(...legendRow.samples)) : "–")
                 color: Services.Colors.surfaceVariantText
                 font.pixelSize: Services.Ui.textCaption
             }
