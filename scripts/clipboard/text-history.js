@@ -1,7 +1,12 @@
 // CopyQ evaluates this script against its private History tab.
 function displayText(data) {
     var text = str(data);
-    return text && text.indexOf("\0") === -1 && toBase64(text) === toBase64(data) ? text : "";
+    if (!text || text.indexOf("\0") !== -1) return "";
+    // Older CopyQ releases can still validate the same UTF-8 round trip.
+    var valid = typeof data.equals === "function" && typeof fromUnicode === "function"
+        ? data.equals(fromUnicode(text, "UTF-8"))
+        : toBase64(text) === toBase64(data);
+    return valid ? text : "";
 }
 
 (function (action, id) {
