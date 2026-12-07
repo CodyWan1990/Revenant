@@ -78,6 +78,18 @@ run_one() {
     cp -a "$root"/{assets,components,lib,panels,plugins,scripts,services,widgets} "$box/cfg/"
     cp "$root/tests/$name.qml" "$box/cfg/shell.qml"
     case "$name" in
+        clipboardpoll)
+            cat > "$box/cfg/scripts/clipboard/text-history.sh" <<'CLIPBOARD'
+#!/bin/sh
+printf '%s\n' "$2" >> "$HOME/clipboard-poll.log"
+case "$2" in
+    count)
+        [ ! -s "$HOME/clipboard-off" ] || exit 3
+        if [ -f "$HOME/clipboard-cleared" ]; then echo 0; else echo 7; fi ;;
+    clear) touch "$HOME/clipboard-cleared" ;;
+esac
+CLIPBOARD
+            ;;
         shellstartup)
             cp "$root/shell.qml" "$box/cfg/Revenant.qml"
             cp "$root/AGENTS.md" "$box/cfg/"

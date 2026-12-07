@@ -28,6 +28,7 @@ singleton Session Session.qml
 singleton Touchpad Touchpad.qml
 singleton Polkit Polkit.qml
 singleton ClipImages ClipImages.qml
+singleton ClipboardCount ClipboardCount.qml
 singleton Wifi Wifi.qml
 singleton Disks Disks.qml
 singleton Wallpaper Wallpaper.qml

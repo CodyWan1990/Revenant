@@ -398,7 +398,7 @@ QtObject {
             root.action("right", "clear", root.clipboardClicks),
             { key: "intervalSec", label: "Check every", type: "int", from: 1, to: 60, unit: "s", fallback: 2, advanced: true,
               presets: [{ value: 1, label: "1 s" }, { value: 2, label: "2 s" }, { value: 5, label: "5 s" }, { value: 10, label: "10 s" }],
-              description: "How often it counts the copied items." }
+              description: "Clipboard widgets share a count. The shortest interval on the bar sets how often it checks." }
         ] },
 
         { type: "visualizer", name: "Audio visualiser", icon: "music", file: "Visualizer.qml", preview: "sample", clickHint: {},

@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell.Io
 import "../services" as Services
 import "../lib" as Lib
 import "../components/bar" as BarUi
@@ -15,28 +14,17 @@ BarUi.BarWidget {
     visible: running || !(instance.hideWhenOff ?? false)
     text: root.armed ? "clear?" : (root.running ? String(root.count) : "off")
 
-    property int count: 0
-    property bool running: true
+    readonly property int count: preview ? 12 : Services.ClipboardCount.count
+    readonly property bool running: preview || Services.ClipboardCount.available
     property bool armed: false
     /// The options editor's preview: no polling, a sample count.
     readonly property bool preview: bar?.preview === true
-    Component.onCompleted: if (preview) count = 12
-
-    Lib.QueuedProcess {
-        id: countProc
-        stdout: StdioCollector { id: countOutput }
-        onFinished: code => {
-            root.running = code === 0;
-            root.count = root.running ? Number(countOutput.text.trim()) || 0 : 0;
-        }
-    }
-    Timer {
-        interval: (root.instance.intervalSec ?? 2) * 1000
-        running: !root.preview
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: countProc.run(Services.Paths.clipboardHistoryCommand.concat("count"))
-    }
+    property bool initialized: false
+    readonly property int pollInterval: initialized && !preview
+        ? Math.max(1000, (Number(instance.intervalSec) || 2) * 1000) : 0
+    onPollIntervalChanged: Services.ClipboardCount.watch(root, pollInterval)
+    Component.onCompleted: initialized = true
+    Component.onDestruction: if (pollInterval > 0) Services.ClipboardCount.watch(root, 0)
 
     Timer { id: disarm; interval: 3000; onTriggered: root.armed = false }
 
@@ -49,7 +37,7 @@ BarUi.BarWidget {
 
     Lib.QueuedProcess {
         id: clearProc
-        onFinished: countProc.run(Services.Paths.clipboardHistoryCommand.concat("count"))
+        onFinished: Services.ClipboardCount.refresh()
     }
 
     BarUi.WidgetActions {

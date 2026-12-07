@@ -65,12 +65,6 @@ ShellRoot {
         menu.instance = { type: "menu", onLeftClick: "none", onMiddleClick: "open" };
         check(actionsOf(menu) && !gesture(menu, "left") && gesture(menu, "middle") && eq(takeSignals(), ["launcher"]),
             "launcher opens on the configured button and not on left click");
-        clipboard.running = false;
-        check(clipboard.visible, "clipboard says off by default rather than hiding");
-        clipboard.instance = { type: "clipboard", hideWhenOff: true };
-        check(!clipboard.visible, "clipboard hides when off if requested");
-        clipboard.running = true;
-        check(clipboard.visible, "clipboard returns when the history is available");
     }
     function dndFlips(widget, name) {
         const before = Services.NotifManager.dndEnabled;
@@ -125,7 +119,6 @@ ShellRoot {
             Widgets.Keyboard { id: keyboard; bar: bar; height: 30; instance: ({ type: "keyboard", layouts: "us,ca" }) }
             Widgets.Custom { id: custom; bar: bar; height: 30; instance: ({ type: "custom" }) }
             Widgets.Menu { id: menu; bar: bar; height: 30; instance: ({ type: "menu" }) }
-            Widgets.Clipboard { id: clipboard; bar: previewBar; height: 30; instance: ({ type: "clipboard" }) }
         }
     }
 
