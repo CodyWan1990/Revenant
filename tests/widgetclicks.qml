@@ -276,7 +276,7 @@ ShellRoot {
         const actions = actionsOf(keyboard);
         check(eq(actions.actions, { left: "next", middle: "none", right: "none", scroll: "none" }) && actions.clickable,
             "two layouts: left switches to the next one");
-        keyboard.layout = "us";
+        Services.KeyboardState.layout = "us";
         gesture(keyboard, "left");
         check(keyboard.layout === "ca", "left click: us → ca");
         gesture(keyboard, "left");

@@ -32,3 +32,4 @@ singleton Wifi Wifi.qml
 singleton Disks Disks.qml
 singleton Wallpaper Wallpaper.qml
 singleton KeyMode KeyMode.qml
+singleton KeyboardState KeyboardState.qml

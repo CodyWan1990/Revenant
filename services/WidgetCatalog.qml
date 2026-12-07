@@ -710,11 +710,7 @@ QtObject {
     /// { <key>: value } (valueOf for each stored key, nested ones too).
     /// Widgets bind one: `readonly property var opts: values("clock", instance)`.
     function values(type, instance) {
-        const list = rows(type);
-        const out = {};
-        for (const key of OptionSpec.allKeys(list))
-            out[key] = OptionSpec.valueOfKey(list, instance, key);
-        return out;
+        return OptionSpec.values(rows(type), instance);
     }
     /// The type's `action` rows (what WidgetActions runs).
     function actionsFor(type) { return rows(type).filter(row => row.type === "action"); }

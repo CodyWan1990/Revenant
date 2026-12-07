@@ -645,8 +645,7 @@ ShellRoot {
             check(p.shown, type + " shows sample data in the preview (" + p.hiddenNote + ")");
         }
         open({ type: "keyboard" });
-        const kb = walk(preview().item, i => i.command !== undefined && i.interval !== undefined && i.running !== undefined, []);
-        check(kb.length === 2 && kb.every(k => k.running === false), "Keyboard polls nothing in the preview");
+        check(!preview().item.watching && Services.KeyboardState.viewers === 0, "Keyboard polls nothing in the preview");
         open({ type: "keyboard", layouts: "us,ca" });
         const layoutField = walk(page.contentItem, i => typeof i.typeKey === "function" && i.text === "us,ca", [])[0];
         check(!!layoutField, "Keyboard's plain-text field displays the stored layouts");

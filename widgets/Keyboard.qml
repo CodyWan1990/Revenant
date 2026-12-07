@@ -2,7 +2,6 @@ import QtQuick
 import Quickshell
 import "../services" as Services
 import "../components/bar" as BarUi
-import "../lib" as Lib
 
 /// Keyboard: layout name + Caps / Num Lock, modelled on Dux Shell's
 /// KeyboardLayoutName and CapsLockIndicator (MIT). X11 has no lock-key events,
@@ -13,13 +12,17 @@ import "../lib" as Lib
 BarUi.BarWidget {
     id: root
 
-    property string layout: ""
-    property bool caps: false
-    property bool num: false
-    property bool ready: false     // first read done (no OSD for the initial state)
-    /// The options editor's preview: no polling, a sample layout.
     readonly property bool preview: bar?.preview === true
-    Component.onCompleted: if (preview) layout = Services.WidgetCatalog.sample("keyboard") ?? "us"
+    property bool initialized: false
+    readonly property bool watching: initialized && !preview
+    onWatchingChanged: Services.KeyboardState.watch(watching)
+    Component.onCompleted: initialized = true
+    Component.onDestruction: if (watching) Services.KeyboardState.watch(false)
+
+    readonly property string layout: preview
+        ? Services.WidgetCatalog.sample("keyboard") ?? "us" : Services.KeyboardState.layout
+    readonly property bool caps: !preview && Services.KeyboardState.caps
+    readonly property bool num: !preview && Services.KeyboardState.num
 
     readonly property var layouts: String(instance.layouts ?? "").split(",").map(s => s.trim()).filter(s => s)
 
@@ -31,7 +34,7 @@ BarUi.BarWidget {
         const i = layouts.indexOf(layout);
         const next = layouts[((i < 0 && step < 0 ? 0 : i) + step + layouts.length) % layouts.length];
         Quickshell.execDetached(["setxkbmap", next]);
-        root.layout = next;
+        Services.KeyboardState.layout = next;
         Services.Osd.showMessage("layout", Services.Icons.glyph("keyboard", "nerd"), "Layout: " + next.toUpperCase());
     }
 
@@ -55,27 +58,12 @@ BarUi.BarWidget {
         return t;
     }
 
-    onCapsChanged: if (ready && (instance.capsOsd ?? true))
-        Services.Osd.showMessage("caps", Services.Icons.glyph("caps", "nerd"),
-            caps ? "Caps Lock on" : "Caps Lock off")
-
-    Lib.PolledProcess {
-        command: ["xset", "q"]
-        interval: 1000
-        running: !root.preview
-        onOutput: text => {
-            root.caps = /Caps Lock:\s+on/.test(text);
-            root.num = /Num Lock:\s+on/.test(text);
-            root.ready = true;
-        }
-    }
-    Lib.PolledProcess {
-        command: ["setxkbmap", "-query"]
-        interval: 5000
-        running: !root.preview
-        onOutput: text => {
-            const m = text.match(/^layout:\s+(\S+)/m);
-            if (m) root.layout = m[1].split(",")[0];
+    Connections {
+        target: Services.KeyboardState
+        enabled: root.watching && (root.instance.capsOsd ?? true)
+        function onCapsToggled() {
+            Services.Osd.showMessage("caps", Services.Icons.glyph("caps", "nerd"),
+                root.caps ? "Caps Lock on" : "Caps Lock off");
         }
     }
 }
