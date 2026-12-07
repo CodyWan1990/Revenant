@@ -3,15 +3,36 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import struct
 import sys
 import tempfile
 import unittest
+import zlib
 
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/clipboard/text-history.sh"
+IMAGE_LIST = SCRIPT.with_name("clip-image-list.py")
 
 
 class ClipboardHistory(unittest.TestCase):
+    def test_list_reads_png_dimensions_and_keeps_other_images(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            header = b"IHDR" + struct.pack(">IIBBBBB", 7680, 4320, 8, 6, 0, 0, 0)
+            png = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + header + struct.pack(">I", zlib.crc32(header))
+            (root / "30-ab.png").write_bytes(png)
+            (root / "20-ab.png").write_bytes(png[:-1] + bytes([png[-1] ^ 1]))
+            (root / "10-ab.jpg").touch()
+            (root / "40-ab.png").symlink_to("30-ab.png")
+            (root / ".tmp-50-ab.png").touch()
+
+            result = json.loads(subprocess.check_output([sys.executable, IMAGE_LIST, root]))
+            png_entry, corrupt, jpeg = result["entries"]
+            self.assertEqual((png_entry["time"], png_entry["width"], png_entry["height"]), (30, 7680, 4320))
+            self.assertEqual((corrupt["time"], jpeg["time"], jpeg["mime"]), (20, 10, "image/jpeg"))
+            self.assertNotIn("width", corrupt)
+            self.assertNotIn("width", jpeg)
+
     def test_server_and_clients_share_the_private_settings(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

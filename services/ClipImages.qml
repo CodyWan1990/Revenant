@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import "." as Services
+import "../lib" as Lib
 
 /// Image clipboard history, beside the CopyQ text history. scripts/clipboard/clip-image-watch.py waits for the CLIPBOARD owner to
 /// change and saves offered images in `dir`; this re-lists `dir` when it says
@@ -20,16 +21,10 @@ QtObject {
         + "/" + Services.Paths.shellName + "-clip-images"
     readonly property int limit: 40
 
-    /// [{ path, time (ms since epoch), mime }], newest first.
+    /// [{ path, time (ms since epoch), mime, optional width and height }], newest first.
     property var entries: []
 
-    readonly property var mimes: ({ png: "image/png", jpg: "image/jpeg", webp: "image/webp",
-        gif: "image/gif", bmp: "image/bmp" })
-
-    function refresh() {
-        if (internal.lister.running) internal.listAgain = true;
-        else internal.lister.running = true;
-    }
+    function refresh() { internal.lister.defer("", [root.dir]); }
 
     /// Put an entry back on the clipboard. The watcher sees its own hash at
     /// the front and leaves the history alone, or moves an older one forward.
@@ -50,8 +45,6 @@ QtObject {
 
     readonly property QtObject internal: QtObject {
         id: internal
-        property bool listAgain: false
-
         property Process watcher: Process {
             running: !root.testing
             command: ["python3", Services.Paths.script("clipboard/clip-image-watch.py"), root.dir, String(root.limit)]
@@ -72,21 +65,10 @@ QtObject {
             onTriggered: internal.watcher.running = true
         }
 
-        property Process lister: Process {
-            command: ["sh", "-c", 'ls -1 -- "$1" 2>/dev/null', "sh", root.dir]
-            stdout: StdioCollector {
-                onStreamFinished: {
-                    const out = [];
-                    for (const name of this.text.split("\n")) {
-                        const m = /^(\d+)-[0-9a-f]+\.(\w+)$/.exec(name);
-                        if (m) out.push({ path: root.dir + "/" + name, time: Number(m[1]),
-                            mime: root.mimes[m[2]] ?? "image/png" });
-                    }
-                    out.sort((a, b) => b.time - a.time);
-                    root.entries = out;
-                }
-            }
-            onExited: if (internal.listAgain) { internal.listAgain = false; running = true; }  // qmllint disable signal-handler-parameters
+        property Lib.JsonScript lister: Lib.JsonScript {
+            script: "clipboard/clip-image-list.py"
+            onSucceeded: result => root.entries = result.entries
+            onFailed: message => console.warn("ClipImages:", message)
         }
     }
 }

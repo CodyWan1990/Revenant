@@ -349,8 +349,9 @@ Components.OverlayPanel {
                             if (!e) return "";
                             if (picker.section === "emoji") return e.name + "   " + e.tags;
                             if (picker.section === "images") {
-                                const size = sizeProbe.status === Image.Ready
-                                    ? sizeProbe.implicitWidth + " × " + sizeProbe.implicitHeight + "  ·  " : "";
+                                const size = e.width && e.height ? e.width + " × " + e.height + "  ·  "
+                                    : sizeProbe.status === Image.Ready
+                                        ? sizeProbe.implicitWidth + " × " + sizeProbe.implicitHeight + "  ·  " : "";
                                 return size + e.mime.replace("image/", "").toUpperCase() + "  ·  copied " + Services.Fmt.ago(e.time);
                             }
                             return e.text.replace(/\n$/, "");
@@ -362,12 +363,13 @@ Components.OverlayPanel {
                     }
                 }
 
-                // Reads the full image's size for the line above.
+                // Formats without header metadata still use Qt's image size.
                 Image {
                     id: sizeProbe
                     visible: false
                     asynchronous: true
-                    source: picker.section === "images" && picker.selected ? "file://" + picker.selected.path : ""
+                    source: picker.section === "images" && picker.selected && !picker.selected.width
+                        ? "file://" + picker.selected.path : ""
                 }
             }
 
