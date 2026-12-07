@@ -18,6 +18,8 @@ import "../lib/VimKeys.js" as Vim
 Components.OverlayPanel {
     id: picker
 
+    title: Services.Paths.shellName + "-clipboard"
+
     readonly property var sections: [
         { id: "text", title: "Text", icon: "" },
         { id: "images", title: "Images", icon: "" },

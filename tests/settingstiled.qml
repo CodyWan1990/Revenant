@@ -45,7 +45,7 @@ ShellRoot {
                     "opening a transient overlay leaves Settings open");
                 nextSibling.open();
                 root.check(!sibling.isOpen && nextSibling.isOpen && nextSibling.closeOnFocusLoss
-                    && nextSibling.title === Services.Paths.shellName, "transient overlays still replace one another");
+                    && (nextSibling.flags & Qt.X11BypassWindowManagerHint), "unmanaged overlays still replace one another");
                 win.openPage("about");
                 break;
             case 3:

@@ -7,6 +7,8 @@ import "../components" as Components
 Components.OverlayPanel {
     id: menu
 
+    title: Services.Paths.shellName + "-power-menu"
+
     onOpened: {
         pendingAction = "";
         pendingLabel = "";

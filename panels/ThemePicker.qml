@@ -5,6 +5,8 @@ import "appearance" as Appearance
 
 Components.OverlayPanel {
     id: picker
+
+    title: Services.Paths.shellName + "-theme-picker"
     readonly property string fontFamily: Services.Settings.fontFamily
     property string previewSlug: ""
     onPreviewSlugChanged: Services.Colors.previewSlug = previewSlug

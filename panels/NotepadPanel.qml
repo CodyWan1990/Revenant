@@ -10,6 +10,8 @@ import "../components" as Components
 Components.OverlayPanel {
     id: panel
 
+    title: Services.Paths.shellName + "-notepad"
+
     // Vim mode: the body is multi-line, so Enter types a newline in INSERT; only Esc leaves it.
     // NORMAL never edits it: Tab, Delete, Ctrl+V, … are swallowed too (vimEditor).
     vimMultiline: true

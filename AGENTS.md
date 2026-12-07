@@ -46,8 +46,8 @@ You can't:
   window is opaque and square (rounded shapes *inside* a window are fine)
 - use Wayland-only APIs (layer shell, `grabFocus`)
 - type into a dropdown: popups are override-redirect and take the mouse
-  only. The launcher uses an unmanaged Qt window and takes X11 focus
-  explicitly. Other keyboard panels use `FloatingWindow`
+  only. Transient keyboard panels use unmanaged Qt windows and take X11
+  focus explicitly. Settings uses a managed `FloatingWindow`
 - run a second shell: each one owns the bar, the tray and the notification
   server
 
@@ -85,7 +85,7 @@ it offers. Read the file rather than guessing:
 ## Seeing it
 
 - **Screenshots**: `maim` takes the whole screen. For a panel, use
-  `xdotool search --onlyvisible --name '^revenant$'` to find visible transient panels.
+  `xdotool search --onlyvisible --name '^revenant-'` to find visible panels.
   Use `^revenant-launcher$` for the launcher, `^revenant-settings$` for Settings,
   or `^revenant-shot$` for the screenshot selector.
   Verify the intended window ID before passing it to `maim -i`. For the bar, use `maim -g <geometry>`.
@@ -438,14 +438,11 @@ Development rules:
   - Dropdowns and toasts are mouse-only `PopupWindow`s. Dropdowns use
     `scripts/system/click-watch.py` to close on outside clicks. Notification
     toasts follow their own expiry and dismissal rules.
-  - The launcher places its own X11 window on the focused output, using the
-    pointer output if no client has focus. Other keyboard panels use
-    `FloatingWindow`. The i3 and BSPWM rules match
-    `revenant` for transient panels and `revenant-shot` for the screenshot
-    selector. Settings uses `revenant-settings` and follows normal tiling.
-    For BSPWM, use the [panel rule setup](docs/installer.md#bspwm-integration),
-    including the external rule helper on BSPWM 0.9.9.
-  - Don't animate a window's size: i3 gets a resize command per frame.
+  - Transient keyboard panels share `OverlayPanel`. It centers on the
+    focused output, using the pointer output if there is no focused client,
+    and restores X11 focus on dismissal. The screenshot selector uses the
+    same focus handling and covers the captured desktop at the X11 root
+    origin. Settings uses `revenant-settings` and follows normal tiling.
 - **Vim mode:** a new keyboard panel opts in (`keyModel`, `Keys.forwardTo: panel.vimForward`, the `vim*` members, `vimSearch()` → false without a search); see [docs/vim-mode.md](docs/vim-mode.md).
 - **New settings:** add a property *and* its key path in `services/Settings.qml`'s schema. An array or object property also goes in `objectProps`.
 - **QML naming:** don't name properties `on…`.

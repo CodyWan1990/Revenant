@@ -179,8 +179,8 @@ end cut the move short.
   note. Specific handlers (`Keys.onReturnPressed`) run before `onPressed` on
   the *same* item, which is why VimKeys is a separate forwarded item, not an
   `onPressed` added to each input.
-- **Focus.** The launcher takes X11 focus directly. Other keyboard panels use
-  managed FloatingWindows. Transient panels close when they lose focus.
+- **Focus.** Transient keyboard panels take X11 focus directly. Settings
+  uses a managed FloatingWindow. Most transient panels close when they lose focus.
   Before every synthetic key in a manual test, use
   `xdotool getwindowfocus getwindowname` to verify the intended window
   (`revenant-launcher` for the launcher). `Window.activeFocusItem` (used by

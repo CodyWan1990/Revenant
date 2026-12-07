@@ -13,6 +13,8 @@ import "../components" as Components
 Components.OverlayPanel {
     id: panel
 
+    title: Services.Paths.shellName + "-polkit"
+
     required property var flow
     closeOnFocusLoss: false
     // Vim mode: typing-first, always INSERT (Esc still cancels, Enter submits).

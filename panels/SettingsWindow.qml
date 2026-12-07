@@ -16,10 +16,9 @@ import "../components" as Components
 ///   Esc closes from anywhere (clears the search first).
 /// Vim mode (docs/vim-mode.md): keyModel "focus", so INSERT is "a text field
 /// has focus"; the vim* functions below answer components/VimKeys.qml.
-Components.OverlayPanel {
+Components.ManagedOverlayPanel {
     id: win
 
-    transientPanel: false
     title: Services.Paths.shellName + "-settings"
     // A useful initial size for WMs that don't tile. The surface follows the
     // actual allocation, not these requested dimensions.

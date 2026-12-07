@@ -24,6 +24,8 @@ import "../lib/VimKeys.js" as Vim
 Components.OverlayPanel {
     id: panel
 
+    title: Services.Paths.shellName + "-task-manager"
+
     // You may click elsewhere to look something up; Esc or ✕ closes it.
     closeOnFocusLoss: false
 

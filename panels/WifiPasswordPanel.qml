@@ -9,6 +9,8 @@ import "../components" as Components
 Components.OverlayPanel {
     id: panel
 
+    title: Services.Paths.shellName + "-wifi-password"
+
     // Vim mode: typing-first, always INSERT (Esc still cancels, Enter submits).
     keyModel: "insert"
     property var network: null

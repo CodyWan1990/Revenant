@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pick the launcher output and hold the previous X11 focus until dismissal."""
+"""Pick the output and restore X11 focus when an unmanaged overlay closes."""
 
 import json
 import signal
@@ -23,15 +23,17 @@ def output_at(connection, root, x, y):
     return ""
 
 
-def panel_window(root, pid_atom, pid, title):
+def panel_window(root, pid_atom, title_atom, pid, title):
     for window in root.query_tree().children:
         try:
             attrs = window.get_attributes()
             if not attrs.override_redirect or attrs.map_state != X.IsViewable:
                 continue
             owner = window.get_full_property(pid_atom, X.AnyPropertyType)
-            if owner is not None and len(owner.value) and owner.value[0] == pid and window.get_wm_name() == title:
-                return window
+            if owner is not None and len(owner.value) and owner.value[0] == pid:
+                name = window.get_full_text_property(title_atom) or window.get_wm_name()
+                if name == title:
+                    return window
         except error.XError:
             continue  # A window can disappear between the query and inspection.
     return None
@@ -59,8 +61,9 @@ def main(pid, title):
         return
 
     pid_atom = connection.intern_atom("_NET_WM_PID")
+    title_atom = connection.intern_atom("_NET_WM_NAME")
     for _ in range(20):
-        window = panel_window(root, pid_atom, pid, title)
+        window = panel_window(root, pid_atom, title_atom, pid, title)
         if window is not None:
             break
         time.sleep(0.01)
@@ -75,7 +78,14 @@ def main(pid, title):
         if connection.get_input_focus().focus != window:
             return
         print("focused", flush=True)
-        sys.stdin.readline()
+        for command in sys.stdin:
+            if command.strip() != "focus":
+                break
+            current = connection.get_input_focus().focus
+            if current != window:
+                previous = current
+                window.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
+                connection.sync()
     finally:
         # Also runs on EOF, e.g. when the shell reloads.
         if connection.get_input_focus().focus == window and not isinstance(previous, int):

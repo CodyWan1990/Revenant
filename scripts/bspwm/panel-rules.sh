@@ -1,5 +1,5 @@
 #!/bin/sh
-# BSPWM before 0.9.10 matches only WM_CLASS in built-in rules.
+# Compatibility for older bspwmrc files that registered panel rules.
 if [ "${1:-}" = --register ]; then
     version=$(bspwm -v) || exit 1
     case $version in

@@ -80,7 +80,7 @@ ShellRoot {
     }
 
     function advance() {
-        if (step === 1 && cat.has("user:demo")) {
+        if (step === 1 && cat.has("user:demo") && cat.userErrors.some(e => e.id === "broken")) {
             console.warn("— after the scan");
             check(cat.types.includes("user:demo"), "listed among the types");
             check(cat.name("user:demo") === "Demo", "name from widget.json");
@@ -89,7 +89,7 @@ ShellRoot {
             check(cat.values("user:demo", {}).greeting === "hi", "the initial manifest supplies the default greeting");
             firstUrl = cat.url("user:demo");
             check(firstUrl.startsWith("file://" + dir + "/demo/Widget.qml?v="), "url points at the user file");
-            check(cat.userErrors.some(e => e.id === "broken"), "a broken folder is reported");
+            check(!cat.has("user:broken"), "the reported broken folder is excluded from the catalog");
             check(cat.types.includes("clock"), "built-ins are still there");
 
             console.warn("— saving the widget");

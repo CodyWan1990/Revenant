@@ -99,15 +99,12 @@ For BSPWM, the wizard offers two missing files independently. The executable `bs
 For an existing BSPWM setup, add the startup line to your effective `bspwmrc` and add shortcuts to your effective sxhkd configuration. If these files already start Revenant or sxhkd, keep one startup entry for each. For a default config root:
 
 ```sh
-# In bspwmrc, before starting Revenant
-"${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/revenant/scripts/bspwm/panel-rules.sh" --register
-
 # In bspwmrc, inside the startup branch for a new WM session
 sxhkd -c "${XDG_CONFIG_HOME:-$HOME/.config}/sxhkd/bspwmrc" &
 qs -c revenant &
 ```
 
-The launcher places its own X11 window. The helper floats the other transient panels, and Settings follows normal tiling. BSPWM 0.9.9 requires `xprop` and an external rule command for title matching. On Fedora, install `xprop` if it is missing. When upgrading an existing BSPWM 0.9.9 setup, remove the `*:*:revenant` and `*:*:revenant-shot` selectors from any old rule additions and removal loops in `bspwmrc`. Add the helper invocation, then log out and back in to clear the old rules. If you already use an external rule command, call the helper from that script with `"$@"` in place of `--register`.
+Revenant places its transient panels and screenshot selector directly on X11. Settings follows normal tiling. Existing configurations can still call the older `panel-rules.sh` helper. The current starter only adds rules for terminal scratchpads.
 
 ```text
 # In sxhkd/bspwmrc

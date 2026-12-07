@@ -1868,19 +1868,13 @@ esac''')
         self.log.write_text('')
         subprocess.run([rc, '1'], env=self.env, check=True, timeout=5)
         commands = self.log.read_text().splitlines()
-        self.assertIn('rule -a *:*:revenant state=floating center=on border=off focus=on', commands)
-        self.assertIn('rule -a *:*:revenant-shot state=floating layer=above border=off focus=on', commands)
         self.assertIn('rule -a weatherpop state=floating center=on rectangle=640x1000+0+0', commands)
-        self.assertFalse(any('revenant-settings' in command for command in commands))
+        self.assertFalse(any('revenant' in command or 'external_rules_command' in command for command in commands))
         self.assertTrue(all(command.startswith(('config ', 'rule ')) for command in commands))
 
+        # Older user configs can still reference the compatibility helper.
         rules = self.target / 'scripts/bspwm/panel-rules.sh'
         self.fake('bspwm', 'echo 0.9.9')
-        self.log.write_text('')
-        subprocess.run([rc, '1'], env=self.env, check=True, timeout=5)
-        commands = self.log.read_text().splitlines()
-        self.assertIn(f'config external_rules_command {rules}', commands)
-        self.assertFalse(any('*:*:' in command for command in commands))
         self.log.write_text('')
         subprocess.run([rules, '--register'], env=self.env | {'EXTERNAL_RULES': '/user/rules'},
                        capture_output=True, check=True, timeout=5)

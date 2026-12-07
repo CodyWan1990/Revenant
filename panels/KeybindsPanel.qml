@@ -12,6 +12,8 @@ import "../components" as Components
 Components.OverlayPanel {
     id: panel
 
+    title: Services.Paths.shellName + "-keybinds"
+
     /// The backend's bind lister (WmBackend.keybindScript; "" without one).
     readonly property string bindScript: Services.Wm.keybindScript
 

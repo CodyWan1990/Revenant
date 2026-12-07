@@ -9,6 +9,8 @@ import "../lib/VimKeys.js" as Vim
 Components.OverlayPanel {
     id: sw
 
+    title: Services.Paths.shellName + "-window-switcher"
+
     onOpened: {
         search.text = "";
         selectedIndex = (filteredEntries.length >= 2) ? 1 : 0;

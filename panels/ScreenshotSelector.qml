@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import "../components" as Components
 import "../services" as Services
 import "../lib/Strftime.js" as Strftime
 import "../components/screenshot" as ScreenshotUi
@@ -18,12 +19,22 @@ import "../components/screenshot/Shapes.js" as Shapes
 /// drawing) is exported, by grabToImage at 1:1, so the frame, handles and
 /// toolbar never end up in the picture. No compositor needed: the dimming is
 /// drawn over the frozen image inside this window.
-FloatingWindow {
+Components.OverlayPanel {
     id: shot
 
-    title: Services.Paths.shellName + "-shot"   // matched by i3/revenant.config
+    title: Services.Paths.shellName + "-shot"
     color: "black"
-    visible: false
+    keyModel: "none"
+    hideDelayMs: 0
+    closeOnFocusLoss: !busy
+    x: 0
+    y: 0
+    width: Math.ceil(rootWidth / captureScale)
+    height: Math.ceil(rootHeight / captureScale)
+    readonly property real captureScale: Screen.devicePixelRatio || 1
+    onFocusRequested: keys.forceActiveFocus()
+    onVisibleChanged: if (!visible && !isOpen) releaseCapture()
+    onIsOpenChanged: if (!isOpen && !visible) releaseCapture()
 
     property string source: ""          // capture file (BMP in Paths.runtimeDir)
     property var windows: []            // visible windows, topmost first
@@ -37,8 +48,6 @@ FloatingWindow {
     property var drawing: null          // the drawing in progress
     property bool busy: false
     property string naming: ""        // save | both | open while the name field is up
-    property bool hadFocus: false
-    readonly property bool unmanaged: Services.Wm.backend === "bspwm"
 
     readonly property string fontFamily: Services.Settings.fontFamily
     readonly property var inks: [Services.Colors.color1, Services.Colors.color3,
@@ -52,10 +61,10 @@ FloatingWindow {
                 h: Math.round(s.height * s.devicePixelRatio) });
         return list;
     }
-    readonly property int rootWidth: monitors.length ? Math.max(...monitors.map(m => m.x + m.w)) : 1920
-    readonly property int rootHeight: monitors.length ? Math.max(...monitors.map(m => m.y + m.h)) : 1080
-    implicitWidth: Math.ceil(rootWidth / (screen?.devicePixelRatio ?? 1))
-    implicitHeight: Math.ceil(rootHeight / (screen?.devicePixelRatio ?? 1))
+    readonly property int rootWidth: frame.status === Image.Ready ? frame.sourceSize.width
+        : monitors.length ? Math.max(...monitors.map(m => m.x + m.w)) : 1920
+    readonly property int rootHeight: frame.status === Image.Ready ? frame.sourceSize.height
+        : monitors.length ? Math.max(...monitors.map(m => m.y + m.h)) : 1080
 
     // What the dimming, frame and size label follow.
     readonly property var shown: selection ?? dragRect ?? hover
@@ -64,7 +73,7 @@ FloatingWindow {
 
     /// image: capture path; wins: "x,y,w,h;…" topmost first; preset: "x,y,w,h" or "".
     function openCapture(image, wins, preset) {
-        if (visible || busy) return;
+        if (source || isOpen || visible || busy) return;
         if (Services.Ui.exclusivePanel) Services.Ui.exclusivePanel.close();
         if (Services.Ui.openPopup) Services.Ui.openPopup.close();
         windows = parseRects(wins);
@@ -73,7 +82,6 @@ FloatingWindow {
         shapes = [];
         tool = "select";
         naming = "";
-        hadFocus = false;
         pointer = Qt.point(-1, -1);
         source = image;   // shown once decoded: see frame.onStatusChanged
     }
@@ -83,7 +91,11 @@ FloatingWindow {
     }
 
     function closeSelector() {
-        visible = false;
+        if (isOpen) close();
+        else if (!visible) releaseCapture();
+    }
+
+    function releaseCapture() {
         naming = "";
         if (source) Quickshell.execDetached(["rm", "-f", "--", source]);
         source = "";
@@ -201,24 +213,6 @@ FloatingWindow {
         id: keys
         focus: true
         Keys.onPressed: e => shot.handleKey(e)
-
-        function placeWindow() {
-            const window = Window.window;
-            if (!window) return;
-            // BSPWM places managed windows within the focused output.
-            const flags = Qt.X11BypassWindowManagerHint | Qt.FramelessWindowHint;
-            window.flags = shot.unmanaged ? window.flags | flags : window.flags & ~flags;
-            if (shot.unmanaged) {
-                window.x = 0;
-                window.y = 0;
-            }
-        }
-
-        Window.onWindowChanged: placeWindow()
-        Window.onActiveChanged: {
-            if (Window.active) shot.hadFocus = true;
-            else if (shot.visible && shot.hadFocus) shot.cancel();
-        }
     }
 
     Item {
@@ -226,7 +220,7 @@ FloatingWindow {
         width: frame.width
         height: frame.height
         transformOrigin: Item.TopLeft
-        scale: 1 / shot.devicePixelRatio
+        scale: 1 / shot.captureScale
 
         Image {
             id: frame
@@ -237,10 +231,7 @@ FloatingWindow {
             onStatusChanged: {
                 if (!shot.source) return;
                 if (status === Image.Ready) {
-                    keys.placeWindow();
-                    shot.visible = true;
-                    if (shot.unmanaged) keys.Window.window?.requestActivate();
-                    keys.forceActiveFocus();
+                    shot.open();
                 } else if (status === Image.Error) {
                     Quickshell.execDetached(["notify-send", "-u", "critical", "Screenshot", "Could not load the capture."]);
                     shot.closeSelector();
@@ -427,7 +418,7 @@ FloatingWindow {
                 readonly property int hx: modelData[0]
                 readonly property int hy: modelData[1]
                 visible: shot.selection !== null && shot.tool === "select" && !shot.naming
-                width: 10 * shot.devicePixelRatio; height: width
+                width: 10 * shot.captureScale; height: width
                 x: crop.x + (hx + 1) / 2 * crop.width - width / 2
                 y: crop.y + (hy + 1) / 2 * crop.height - height / 2
                 color: shot.accent
@@ -436,7 +427,7 @@ FloatingWindow {
 
                 MouseArea {
                     anchors.fill: parent
-                    anchors.margins: -4 * shot.devicePixelRatio
+                    anchors.margins: -4 * shot.captureScale
                     enabled: !shot.busy && !shot.naming
                     cursorShape: handle.hx === 0 ? Qt.SizeVerCursor
                         : handle.hy === 0 ? Qt.SizeHorCursor
@@ -464,7 +455,7 @@ FloatingWindow {
             readonly property var r: shot.shown ?? { x: 0, y: 0, w: 0, h: 0 }
             x: r.x
             y: r.y >= (height + 6) * scale ? r.y - (height + 6) * scale : r.y + 6 * scale
-            scale: shot.devicePixelRatio
+            scale: shot.captureScale
             transformOrigin: Item.TopLeft
             width: sizeText.implicitWidth + 12
             height: sizeText.implicitHeight + 6
@@ -486,7 +477,7 @@ FloatingWindow {
                 required property var modelData
                 x: modelData.x + (modelData.w - width * scale) / 2
                 y: modelData.y + 16 * scale
-                scale: shot.devicePixelRatio
+                scale: shot.captureScale
                 transformOrigin: Item.TopLeft
                 width: hintText.implicitWidth + 24
                 height: hintText.implicitHeight + 12
