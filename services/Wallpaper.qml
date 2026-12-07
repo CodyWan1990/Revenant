@@ -23,6 +23,9 @@ QtObject {
     property var current: ({})
     /// Picture file names in Settings.wallpaperDir, sorted.
     property var files: []
+    readonly property bool filesLoading: internal.folder.status === FolderListModel.Loading
+    // Start watching on the first gallery visit and keep the list live afterward.
+    function loadFiles() { internal.filesRequested = true; }
     /// True while a set is being applied.
     readonly property bool busy: internal.setProc.busy
     /// The last set failed (cleared by the next one).
@@ -92,6 +95,7 @@ QtObject {
     readonly property QtObject internal: QtObject {
         id: internal
         property bool again: false
+        property bool filesRequested: false
 
         property Lib.QueuedProcess setProc: Lib.QueuedProcess {
             keepAll: true
@@ -123,7 +127,7 @@ QtObject {
         property FolderListModel folder: FolderListModel {
             // Not before settings.json is read: the default folder would be
             // listed first, and its names joined to the real folder.
-            folder: Services.Settings.ready ? "file://" + root.dir : ""
+            folder: internal.filesRequested && Services.Settings.ready ? "file://" + root.dir : ""
             onFolderChanged: root.files = []
             nameFilters: ["*.jpg", "*.jpeg", "*.png", "*.webp"]
             showDirs: false

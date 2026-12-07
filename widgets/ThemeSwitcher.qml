@@ -29,6 +29,8 @@ BarUi.BarWidget {
         ?? sections.find(s => s.id === "colours") ?? sections[0] ?? null
     readonly property string activeSection: currentSection?.id ?? ""
     onActiveSectionChanged: library?.positionViewAtBeginning()
+    readonly property bool wallpapersVisible: themePopup.isOpen && activeSection === "wallpapers"
+    onWallpapersVisibleChanged: if (wallpapersVisible) Services.Wallpaper.loadFiles()
 
     readonly property var currentTheme: Services.Theme.themes.find(t => t.slug === Services.Theme.currentSlug)
     readonly property var liveWallpapers: Services.Wallpaper.current
@@ -303,7 +305,8 @@ BarUi.BarWidget {
                         Layout.fillWidth: true
                         visible: library.count === 0 && root.activeSection !== ""
                         text: root.activeSection === "looks" ? "Save a look in Settings to switch to it here."
-                            : root.activeSection === "wallpapers" ? "Choose a wallpaper folder in Settings."
+                            : root.activeSection === "wallpapers" ? (Services.Wallpaper.filesLoading
+                                ? "Loading wallpapers…" : "Choose a wallpaper folder in Settings.")
                             : Services.Theme.loading ? "Loading themes…" : "No themes in this filter."
                     }
                 }

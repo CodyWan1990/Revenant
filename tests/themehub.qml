@@ -81,6 +81,11 @@ for name in ["first", "second"]:
         }
     }
 
+    Process {
+        id: addWallpaper
+        command: ["cp", root.pictures + "/first.png", root.pictures + "/Third.PNG"]
+    }
+
     Timer {
         interval: 300
         repeat: true
@@ -93,7 +98,9 @@ for name in ["first", "second"]:
                 root.step++;
                 return;
             }
-            if (Services.Theme.themes.length !== 2 || Services.Wallpaper.files.length !== 2) return;
+            if (Services.Theme.themes.length !== 2) return;
+            if (root.step === 3 && Services.Wallpaper.files.length !== 2) return;
+            if (root.step === 7 && Services.Wallpaper.files.length !== 3) return;
             const pendingWallpaper = root.step === 4 ? "/first.png" : root.step === 6 ? "/second.png" : "";
             if (pendingWallpaper && Date.now() < root.wallpaperDeadline
                     && Services.Wallpaper.current["*"] !== root.pictures + pendingWallpaper) return;
@@ -103,6 +110,7 @@ for name in ["first", "second"]:
             switch (root.step++) {
             case 1: {
                 root.check(root.popup.isOpen && widget.activeSection === "colours", "opens to Colours when there are no looks");
+                root.check(Services.Wallpaper.files.length === 0, "the wallpaper directory is still unlisted while browsing Colours");
                 root.check(Services.Theme.names["test-dark"] === "test-dark", "a non-string theme name falls back to its slug");
                 root.check(grid.count === 2 && !grid.inlineHeader, "shows the themes below the pinned controls");
                 const filter = root.find(root.frame, i => i.currentValue === "all" && i.valueAt !== undefined);
@@ -125,6 +133,7 @@ for name in ["first", "second"]:
                 photo.clicked();
                 root.wallpaperDeadline = Date.now() + 5000;
                 root.check(!root.popup.isOpen, "close after picking works for wallpapers");
+                addWallpaper.running = true;
                 break;
             }
             case 4:
@@ -150,6 +159,8 @@ for name in ["first", "second"]:
             case 7: {
                 root.check(widget.sections.length === 1 && widget.activeSection === "wallpapers",
                            "hidden tabs fall back to the enabled section");
+                root.check(grid.model.join(",") === "first.png,second.png,Third.PNG",
+                           "new files appear in the watched gallery in locale-aware order");
                 root.check(root.popup.contentHeight === 120 && grid.inlineHeader && grid.headerItem.height > 0,
                            "a short popup scrolls its controls with the gallery");
                 const manage = root.find(root.frame, i => i.text === "Wallpaper settings" && i.keyActivate !== undefined);
