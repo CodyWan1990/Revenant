@@ -10,11 +10,12 @@ printf '['
 for h in /sys/class/hwmon/hwmon*; do
     [[ -r $h/name ]] || continue
     chip=$(<"$h/name")
-    dev=$(basename "$(readlink -f "$h/device" 2>/dev/null)" 2>/dev/null)
-    [[ -n $dev && $dev != device ]] || dev=$(basename "$h")
+    dev=$(readlink -f "$h/device" 2>/dev/null)
+    dev=${dev##*/}
+    [[ -n $dev && $dev != device ]] || dev=${h##*/}
     for input in "$h"/temp*_input; do
         [[ -r $input ]] || continue
-        raw=$(cat "$input" 2>/dev/null) || continue
+        raw=$(<"$input") 2>/dev/null || continue
         [[ $raw =~ ^-?[0-9]+$ ]] || continue
         base=${input%_input}
         if [[ -r ${base}_label ]]; then label=$(<"${base}_label"); else label=${base##*/}; fi

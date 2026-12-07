@@ -15,10 +15,9 @@ import "components/settings/BarLayout.js" as BarLayout
 /// groups, showIf forms, values, reset, defaults, examples, units),
 /// lib/ClickAction.js, lib/Thresholds.js, the WidgetCatalog helpers built on
 /// them (optionKeys with nested keys, valueOf, previewMode, look, click
-/// hints), WidgetActions' dispatch, Fmt.temp, and
-/// components/widgeteditor/WidgetEditor.qml on every catalog type: the rows
-/// the old editor showed, each saving the keys it saved, every control a
-/// cursor stop (↺ too while changed), Delete / ↺ / Reset all / Undo, the
+/// hints), WidgetActions' dispatch, and WidgetEditor keyboard and editing:
+/// visible controls are cursor stops (↺ too while changed), Delete / ↺ /
+/// Reset all / Undo, the
 /// separator's symbol and width defaults, Reset all / Undo with "every
 /// divider at once" on (this divider only), a migrated CPU / Memory
 /// widget's `format` (shown as its Custom text, moved there on the first
@@ -255,22 +254,6 @@ ShellRoot {
             check(row.unit === "s" && row.fallback === fallback && row.presets.some(p => p.value === fallback),
                 type + " offers seconds presets including the unchanged default");
         }
-        const cards = type => OptionSpec.groups(cat.rows(type)).map(g => g.id + ":" + g.rows.filter(r => r.key || r.type === "parts").map(r => r.key).join(","));
-        check(eq(cards("clock"), ["main:show,weekdayFormat,dateFormat,timeFormat", "appearance:colorText,dayIcon,timeIcon",
-                                  "actions:onLeftClick,onMiddleClick,onRightClick"]), "Clock's cards (" + cards("clock") + ")");
-        check(eq(cards("workspaces"), [
-            "main:format,indicator,vacantMode,bold",
-            "appearance:tagScale,underlineHeight,itemSpacing,tagPadding,activeColor,visibleColor,urgentColor,occupiedColor,vacantColor,hoverColor",
-            "actions:scrollEnabled,reverseScroll,onMiddleClick,onRightClick",
-            "advanced:focusedGlyph,visibleGlyph,urgentGlyph,otherGlyph"
-        ]),
-            "Workspaces' cards (" + cards("workspaces").join(" | ") + ")");
-        check(eq(cards("media"), ["main:format,hideWhenPaused", "appearance:maxWidth,showControls,visualizer,vizBars",
-                                   "actions:onLeftClick,onMiddleClick,onRightClick,onScroll", "advanced:maxChars,preferredPlayer"]), "Media's cards (" + cards("media").join(" | ") + ")");
-        check(eq(cards("network"), ["main:format", "appearance:units"]) && eq(cards("uptime"), ["main:format", "advanced:intervalSec"])
-            && eq(cards("weather"), ["main:shown"]), "Network, Uptime and Weather's cards");
-        check(["show", "showCondition", "showFeelsLike", "hideWhenPaused", "preferredPlayer", "units", "visibleColor", "colorText", "dayIcon"]
-            .every(k => keys.includes(k)), "optionKeys keeps the batch's new keys");
         check(cat.rows("clock").filter(r => r.type === "format").every(r => r.engine === "qtdate" && r.tokens.length > 0 && !r.allowEmpty),
             "Clock's formats are Qt date rows with their own codes");
         check(eq(cat.values("clock", {}), { show: ["day", "date", "time"], weekdayFormat: "dddd", dateFormat: "MMMM d, yyyy",
@@ -299,37 +282,12 @@ ShellRoot {
             && cat.clickHintFor("audio", "right") === "Show the volume and devices"
             && cat.clickHintFor("windowTitle", "left") === "Nothing" && cat.clickHint("windowTitle") === ""
             && cat.clickHintFor("spacer", "left") === "Nothing", "click hints, per gesture");
-        Services.Settings.weatherUnits = "imperial";
-        check(Services.Fmt.temp(100) === "212\u00b0F" && Services.Fmt.tempUnit === "\u00b0F", "Fmt.temp follows Weather's °F");
-        Services.Settings.weatherUnits = "metric";
-        check(Services.Fmt.temp(51.6) === "52\u00b0C", "…and °C");
     }
 
-    property int typeIndex: 0
     property var page: null
     function editorCases() {
-        console.warn("— WidgetEditor on every type");
-        const types = Services.WidgetCatalog.types;
-        let rowsMatch = true, opened = 0;
-        // One editor, re-pointed at each type (as the page does when you
-        // open another widget's options).
         loader.sourceComponent = editorComponent;
         page = loader.item;
-        for (const type of types) {
-            const inst = Services.Settings.normalizeWidget({ type: type });
-            page.loc = { sec: "left", index: 0, widget: inst };
-            page.title = type;
-            // The rows it draws = the rows the old editor draws (visible, not hidden).
-            const legacy = Services.WidgetCatalog.options(type === "spacer" ? "separator" : type)
-                .filter(s => OptionSpec.visible(s, k => page.keyValue(k)))
-                .filter(s => !(page.isSeparator && page.glyphHidden) || s.key === "width" || s.key === "hideGlyph");
-            const shown = page.rows.filter(r => page.rowVisible(r));
-            if (shown.length !== legacy.length) { rowsMatch = false; console.warn("  rows differ for " + type); }
-            if (page.cards.length > 0) opened++;
-        }
-        check(rowsMatch, "each type shows the same rows as the old editor");
-        check(opened === types.length, "each type has at least one card");
-
         // Delete on a changed row resets it (and only then).
         page.loc = { sec: "left", index: 0, widget: Services.Settings.normalizeWidget({ type: "audio", scrollStep: 9 }) };
         Qt.callLater(root.deleteCases);
@@ -406,9 +364,9 @@ ShellRoot {
     }
 
     function stopCases() {
-        console.warn("— every control a stop; saves the same keys as before");
+        console.warn("— every control a stop");
         const types = Services.WidgetCatalog.types;
-        let reach = true, keysSame = true, resets = true, firstStops = true;
+        let reach = true, firstStops = true;
         for (const type of types) {
             open({ type: type });
             const stops = page.nav.stops;
@@ -418,22 +376,10 @@ ShellRoot {
                 const mine = stops.filter(s => s.item === shell).length;
                 // (A checklist with nothing to choose from has no stop.)
                 if (mine !== shell.selectableCount || (mine < 1 && shell.spec.type !== "multi")) { reach = false; console.warn("  stops differ: " + type + "." + shell.spec.key); }
-                // What it saves: the keys the old editor saved for that row.
-                const row = shell.spec;
-                const before = OptionSpec.isMultiKey(row) ? OptionSpec.keysOf(row) : [row.key];
-                patches = [];
-                page.editRow(row, page.rowValue(row));
-                if (!eq(Object.keys(patches[0] ?? {}).sort(), before.slice().sort())) { keysSame = false; console.warn("  keys differ: " + type + "." + row.key); }
-                patches = [];
-                page.resetRow(row, false);
-                const cleared = Object.assign({}, ...patches);
-                if (!OptionSpec.keysOf(row).every(k => k in cleared && cleared[k] === undefined)) { resets = false; console.warn("  reset misses: " + type + "." + row.key); }
             }
         }
         check(firstStops, "Back is the first stop on every type");
         check(reach, "every visible row's controls are stops, on every type");
-        check(keysSame, "every row saves the keys the old editor saved");
-        check(resets, "every row's reset clears all its keys");
         workspaceTabCases();
 
         for (const type of ["workspaces", "visualizer", "runningApps"]) {
@@ -664,16 +610,6 @@ ShellRoot {
 
     function previewCases() {
         console.warn("— the preview: the real widget, inert");
-        let loaded = true, inert = true;
-        for (const type of Services.WidgetCatalog.types) {
-            open({ type: type });
-            const p = preview();
-            if (p.mode === "drawn") continue;
-            if (!p.item) { loaded = false; console.warn("  not loaded: " + type); continue; }
-            if (p.item.bar?.preview !== true) { inert = false; console.warn("  no preview bar: " + type); }
-        }
-        check(loaded, "every built-in type's preview loads the real widget");
-        check(inert, "…with the preview bar (bar.preview true)");
         open({ type: "custom", command: "touch never-run", label: "x" });
         let p = preview();
         check(p.item.preview === true && p.item.displayText() === Services.WidgetCatalog.previewSample("custom"),

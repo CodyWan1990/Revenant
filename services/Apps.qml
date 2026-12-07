@@ -17,8 +17,11 @@ QtObject {
     readonly property var all: DesktopEntries.applications.values
     /// Desktop ids to hide, from the last scan.
     property var missing: []
-    readonly property var entries: missing.length === 0
-        ? all : all.filter(entry => !missing.includes(entry.id))
+    readonly property var entries: {
+        if (missing.length === 0) return all;
+        const hidden = new Set(missing);
+        return all.filter(entry => !hidden.has(entry.id));
+    }
 
     /// Apps for a picker (Keybinds, Autostart): [{ name, id, title }], by
     /// title. `title` is the name, plus the id when two apps share a name.
@@ -26,10 +29,17 @@ QtObject {
     readonly property var pickable: {
         const apps = entries.filter(entry => !!entry.name && entry.command.length > 0
             && /^[A-Za-z0-9_.+-]+$/.test(entry.id));
+        // A null ID marks a name shared by distinct desktop entries.
+        const idByName = new Map();
+        for (const entry of apps) {
+            const id = idByName.get(entry.name);
+            if (id === undefined) idByName.set(entry.name, entry.id);
+            else if (id !== entry.id) idByName.set(entry.name, null);
+        }
         return apps.map(entry => ({
             name: entry.name,
             id: entry.id,
-            title: apps.some(other => other.id !== entry.id && other.name === entry.name)
+            title: idByName.get(entry.name) === null
                 ? entry.name + " (" + entry.id + ")" : entry.name
         })).sort((a, b) => a.title.localeCompare(b.title));
     }

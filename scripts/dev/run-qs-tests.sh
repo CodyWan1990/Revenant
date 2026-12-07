@@ -78,6 +78,13 @@ run_one() {
     cp -a "$root"/{assets,components,lib,panels,plugins,scripts,services,widgets} "$box/cfg/"
     cp "$root/tests/$name.qml" "$box/cfg/shell.qml"
     case "$name" in
+        shellstartup)
+            cp "$root/shell.qml" "$box/cfg/Revenant.qml"
+            cp "$root/AGENTS.md" "$box/cfg/"
+            # PanelWindow needs X11. The shell's action wiring does not.
+            printf '%s\n' 'import QtQuick' 'Item { required property var modelData; property bool screenshotActive }' \
+                > "$box/cfg/panels/TopBar.qml"
+            fixture_env=(DISPLAY= I3SOCK=) ;;
         taskmanager)
             mkdir -p "$box/bin"
             cat > "$box/bin/top" <<'TOP'

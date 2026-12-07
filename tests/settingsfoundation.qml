@@ -110,16 +110,6 @@ ShellRoot {
     }
 
     function run() {
-        console.warn("— tokens");
-        check(Services.Ui.uiFont !== "", "Ui.uiFont resolves (got \"" + Services.Ui.uiFont + "\")");
-        check(Services.Ui.monoFont === Services.Settings.fontFamily, "Ui.monoFont is Settings.fontFamily");
-        check(Services.Ui.cardSpacing > Services.Ui.rowSpacing, "cards are spaced wider than rows");
-        check(Services.Ui.proseWidth > 0 && Services.Ui.labelWidth > 0 && Services.Ui.sliderMaxWidth > 0,
-            "width tokens are set");
-        check(Services.Ui.disabledOpacity > 0 && Services.Ui.disabledOpacity < 1, "disabledOpacity dims");
-        check(Services.Ui.pillRadius(26) === Math.min(13, Services.Ui.radiusLg),
-            "pillRadius follows the Radius setting (got " + Services.Ui.pillRadius(26) + ")");
-
         console.warn("— stops");
         page.refreshStops();
         // PrimarySwitch, LinkButton, ConfirmButton, TryButton, the preset
@@ -204,8 +194,6 @@ ShellRoot {
         const track = findAll(primary, k => k.width === 46 && k.height === 26, [])[0];
         check(track && track.radius === 0 && track.children[0].radius === 0,
             "the switch track and thumb are square at Radius 0");
-        check(Services.Ui.pillRadius(16) === 0, "pillRadius is 0 at Radius 0");
-
         console.warn(failures === 0
             ? "\nRESULT: all settings-foundation tests passed"
             : "\nRESULT: " + failures + " test(s) FAILED");

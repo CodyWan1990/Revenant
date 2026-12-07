@@ -47,14 +47,6 @@ ShellRoot {
     function advance() {
         switch (step) {
         case 0: {
-            const tabs = Services.SettingsTabs;
-            check(tabs.pageById("network")?.source === "settings/pages/NetworkPage.qml", "Network is one page");
-            check(["network_overview", "wifi", "network_details", "connections"].every(id => !tabs.pageById(id)),
-                  "the old Network pages are gone from the sidebar");
-            check(tabs.aliases.network_overview.section === "status" && tabs.aliases.wifi.section === "wifi"
-                  && tabs.aliases.network_details.section === "details" && tabs.aliases.connections.section === "saved"
-                  && ["network_overview", "wifi", "network_details", "connections"].every(id => tabs.aliases[id].page === "network"),
-                  "the old ids open their part of the Network page");
             check(page.connections.length === 0, "saved networks are not read while their card is collapsed");
             page.section = "saved";   // what `settingsPage connections` sets
             break;

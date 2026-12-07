@@ -4,12 +4,12 @@ import Quickshell.Io
 import "../../lib" as Lib
 
 /// i3 backend for services/Wm.qml (the contract is WmBackend.qml). Moved
-/// from the old services/I3.qml singleton; the reducer is unchanged.
+/// from the old services/I3.qml singleton.
 ///
 /// In: a long-lived `i3-msg -t subscribe -m` stream. i3 events are deltas with
-/// no window counts or MRU, so each event (debounced) re-queries
-/// get_workspaces + get_tree and rebuilds state wholesale; focus events also
-/// update the title immediately so it never lags the debounce. When the stream
+/// no window counts or MRU, so structural changes trigger a debounced state
+/// refresh. Title changes for known windows can update the cached state
+/// directly. Focus events also update the title immediately. When the stream
 /// exits (i3 restart, dead socket) it resubscribes after 1 s, doubling to 30 s
 /// while it keeps failing; any line from a working stream resets the delay.
 /// A failure streak warns once and re-queries nothing (i3 is gone, so would
@@ -197,6 +197,19 @@ WmBackend {
             if (c && (ev.change === "focus" || ev.change === "title")) {
                 if (ev.change === "focus") { focusedWindowId = c.id; noteFocus(c.id); }
                 if (c.id === focusedWindowId) root.focusedWindowTitle = c.name ?? "";
+            }
+            // A pending tree reply could overwrite this event. Let the queued
+            // refresh reconcile it in that case, or when the window isn't known.
+            if (ev.change === "title" && c && !refreshTimer.running && !treeProc.busy) {
+                const window = windowsById[c.id];
+                if (window && (c.window_properties?.class ?? window.appId) === window.appId) {
+                    const title = c.name ?? "";
+                    if (window.title !== title) {
+                        window.title = title;
+                        root.windows = root.windows.map(w => w.id === c.id ? Object.assign({}, w, { title }) : w);
+                    }
+                    return;
+                }
             }
             refreshTimer.restart();
         }

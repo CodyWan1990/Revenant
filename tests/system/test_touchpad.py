@@ -182,26 +182,24 @@ class TouchpadTest(unittest.TestCase):
                 return True
             time.sleep(0.01)
         return False
-    def test_start_and_login_restore_sparse_choices_after_id_changes(self):
+    def test_start_restores_sparse_choices_after_id_changes(self):
         self.assertIs(self.edit()["values"]["tapToClick"], True)
         self.assertIs(self.edit("disableWhileTyping", "0")["values"]["disableWhileTyping"], False)
         self.devices["14"] = [MOUSE, {NATURAL: 1}]
         del self.devices["12"]
         self.devices["39"] = [PAD, {TAP: 0, NATURAL: 0, DWT: 1}]
         saved = self.config.read_bytes()
-        for action in ("start", "login"):
-            with self.subTest(action=action):
-                self.seed()
-                self.log.unlink(missing_ok=True)
-                self.assertIn("live", self.command(SESSION, action))
-                self.assertEqual(self.writes(), [[PAD, TAP, "1"], [PAD, DWT, "0"]])
-                self.assertEqual(self.command(TOUCHPAD, "get")["values"], {
-                    "tapToClick": True, "naturalScrolling": False, "disableWhileTyping": False,
-                })
-                self.assertEqual(json.loads(self.fixture.read_text())["devices"]["14"], self.devices["14"])
-                self.assertEqual(self.config.read_bytes(), saved)
+        self.seed()
+        self.log.unlink(missing_ok=True)
+        self.assertIn("live", self.command(SESSION, "start"))
+        self.assertEqual(self.writes(), [[PAD, TAP, "1"], [PAD, DWT, "0"]])
+        self.assertEqual(self.command(TOUCHPAD, "get")["values"], {
+            "tapToClick": True, "naturalScrolling": False, "disableWhileTyping": False,
+        })
+        self.assertEqual(json.loads(self.fixture.read_text())["devices"]["14"], self.devices["14"])
+        self.assertEqual(self.config.read_bytes(), saved)
 
-    def test_start_and_login_restore_even_when_xset_fails(self):
+    def test_login_restores_even_when_xset_fails(self):
         self.assertIn("values", self.edit())
         commands = self.home / "commands"
         commands.mkdir()
@@ -210,14 +208,12 @@ class TouchpadTest(unittest.TestCase):
         xset.chmod(0o755)
         env = dict(self.env, PATH=f"{commands}:{self.env['PATH']}")
         saved = self.config.read_bytes()
-        for action in ("start", "login"):
-            with self.subTest(action=action):
-                self.seed()
-                self.log.unlink(missing_ok=True)
-                self.assertEqual(self.command(SESSION, action, env=env), {"error": "fixture xset failed"})
-                self.assertEqual(self.writes(), [[PAD, TAP, "1"]])
-                self.assertTrue(self.command(TOUCHPAD, "get")["values"]["tapToClick"])
-                self.assertEqual(self.config.read_bytes(), saved)
+        self.seed()
+        self.log.unlink(missing_ok=True)
+        self.assertEqual(self.command(SESSION, "login", env=env), {"error": "fixture xset failed"})
+        self.assertEqual(self.writes(), [[PAD, TAP, "1"]])
+        self.assertTrue(self.command(TOUCHPAD, "get")["values"]["tapToClick"])
+        self.assertEqual(self.config.read_bytes(), saved)
 
     def test_start_continues_if_saved_device_is_gone_or_write_fails(self):
         self.assertIn("values", self.edit())

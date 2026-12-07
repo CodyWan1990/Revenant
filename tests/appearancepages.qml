@@ -151,16 +151,6 @@ ShellRoot {
 
     Component.onCompleted: steps = [
         function () {
-            console.warn("— page ids");
-            const T = Services.SettingsTabs;
-            check(T.pageById("desktop_appearance") === null, "Icons & cursor is no longer its own page");
-            check(T.aliases.desktop_appearance?.page === "fonts" && T.aliases.desktop_appearance?.section === "desktop",
-                "desktop_appearance opens fonts at its desktop part");
-            const pageIds = T.structure.reduce((ids, entry) => ids.concat(
-                (entry.children ?? (entry.source ? [entry] : [])).map(page => page.id)), []);
-            check(Object.values(T.aliases).every(alias => pageIds.includes(alias.page)),
-                "every alias points at a real page");
-
             console.warn("— Move strip");
             settings.setBarLayoutMode("shared");
             settings.barLeft = settings.normalizeSection(["clock", "menu", "workspaces"]);

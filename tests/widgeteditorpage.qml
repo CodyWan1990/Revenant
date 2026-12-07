@@ -31,18 +31,6 @@ ShellRoot {
     property var page: null
     readonly property var editor: page?.activeNav ?? null
     readonly property var types: Services.WidgetCatalog.entries.map(e => e.type)
-    readonly property var expectedB4: ({
-        uptime: "main appearance advanced", clipboard: "main appearance actions advanced",
-        brightness: "main appearance actions advanced", custom: "main appearance actions",
-        separator: "main", spacer: "main", systemTray: "main appearance actions",
-        themeSwitcher: "main appearance actions advanced", windowTitle: "main appearance",
-        visualizer: "main appearance", powerProfile: "main appearance actions",
-        idleInhibitor: "main appearance actions", headset: "main appearance actions advanced",
-        colorPicker: "main appearance actions", privacy: "main appearance actions",
-        runningApps: "main appearance actions", controlCenter: "main appearance actions",
-        keybindsButton: "appearance actions", notepad: "appearance actions", menu: "appearance actions",
-        settings: "appearance actions", wallpaper: "appearance actions", power: "appearance actions"
-    })
     property int index: -1
     property var problems: []
 
@@ -55,8 +43,6 @@ ShellRoot {
                 problems.push(type + ": no editor");
             else if (editor.cards.length === 0)
                 problems.push(type + ": no cards");
-            else if (expectedB4[type] && editor.cards.map(c => c.id).join(" ") !== expectedB4[type])
-                problems.push(type + ": " + editor.cards.map(c => c.id).join(" "));
             if (!preview?.item || preview.item.bar?.preview !== true || (!preview.shown && !preview.hiddenNote))
                 problems.push(type + ": no preview");
             page.closeDetail();

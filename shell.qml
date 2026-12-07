@@ -12,6 +12,10 @@ import "services/power" as Power
 /// Entry point — spawns a TopBar on every connected screen,
 /// plus single-instance overlay panels (launcher, etc.).
 ShellRoot {
+    // These services collect data before their panels are opened.
+    readonly property QtObject clipboardImages: Services.ClipImages
+    readonly property QtObject applications: Services.Apps
+
     PersistentProperties {
         id: startup
         property bool monitorsRestored: false
@@ -102,49 +106,29 @@ ShellRoot {
         Panels.TopBar { screenshotActive: screenshotSelector.visible }
     }
 
-    Panels.AppLauncher {
-        id: appLauncher
-    }
+    LazyLoader { id: appLauncher; source: "panels/AppLauncher.qml" }
 
-    Panels.ThemePicker {
-        id: themePicker
-    }
+    LazyLoader { id: themePicker; source: "panels/ThemePicker.qml" }
 
-    Panels.ClipboardPanel {
-        id: clipboardPicker
-    }
+    LazyLoader { id: clipboardPicker; source: "panels/ClipboardPanel.qml" }
 
-    Panels.PowerMenu {
-        id: powerMenu
-    }
+    LazyLoader { id: powerMenu; source: "panels/PowerMenu.qml" }
 
     Panels.ScreenshotSelector {
         id: screenshotSelector
     }
 
-    Panels.WindowSwitcher {
-        id: windowSwitcher
-    }
+    LazyLoader { id: windowSwitcher; source: "panels/WindowSwitcher.qml" }
 
-    Panels.TaskManager {
-        id: taskManager
-    }
+    LazyLoader { id: taskManager; source: "panels/TaskManager.qml" }
 
-    Panels.KeybindsPanel {
-        id: keybindsPanel
-    }
+    LazyLoader { id: keybindsPanel; source: "panels/KeybindsPanel.qml" }
 
-    Panels.NotepadPanel {
-        id: notepadPanel
-    }
+    LazyLoader { id: notepadPanel; source: "panels/NotepadPanel.qml" }
 
-    Panels.SettingsWindow {
-        id: settingsWindow
-    }
+    LazyLoader { id: settingsWindow; source: "panels/SettingsWindow.qml" }
 
-    Panels.WifiPasswordPanel {
-        id: wifiPasswordPanel
-    }
+    LazyLoader { id: wifiPasswordPanel; source: "panels/WifiPasswordPanel.qml" }
 
     // polkit's admin prompts, when the shell is the agent (services/Polkit.qml).
     Panels.PolkitPanel {
@@ -157,42 +141,48 @@ ShellRoot {
         Quickshell.execDetached(["notify-send", "-a", Services.Paths.shellName, what, "Not available on " + wm + "."]);
     }
 
+    // Retain a panel after its first use so close/reopen preserves its state.
+    function panel(loader) {
+        loader.active = true;
+        return loader.item;
+    }
+
     // ─── Action bus ───
     Connections {
         target: Services.Actions
-        function onLauncher() { appLauncher.toggle(); }
+        function onLauncher() { panel(appLauncher).toggle(); }
         // One panel, three sections: each bind opens (or toggles) its own section.
-        function onClipboard() { clipboardPicker.openSection("text"); }
-        function onClipimages() { clipboardPicker.openSection("images"); }
-        function onPowermenu() { powerMenu.toggle(); }
-        function onWallpaper() { settingsWindow.openPage("wallpapers"); }
-        function onThemeSettings() { settingsWindow.openPage("theme"); }
-        function onThemePicker() { themePicker.toggle(); }
+        function onClipboard() { panel(clipboardPicker).openSection("text"); }
+        function onClipimages() { panel(clipboardPicker).openSection("images"); }
+        function onPowermenu() { panel(powerMenu).toggle(); }
+        function onWallpaper() { panel(settingsWindow).openPage("wallpapers"); }
+        function onThemeSettings() { panel(settingsWindow).openPage("theme"); }
+        function onThemePicker() { panel(themePicker).toggle(); }
         function onCreateTheme() {
-            if (!themePicker.isOpen)
-                themePicker.open();
-            themePicker.openCreateTheme();
+            const picker = panel(themePicker);
+            if (!picker.isOpen) picker.open();
+            picker.openCreateTheme();
         }
-        function onSettings() { settingsWindow.toggle(); }
-        function onSettingsPage(id) { settingsWindow.openPage(id, true); }
+        function onSettings() { panel(settingsWindow).toggle(); }
+        function onSettingsPage(id) { panel(settingsWindow).openPage(id, true); }
         // Capture first, then the selector opens over IPC (screenshotSelect).
         function onScreenshot() {
             Quickshell.execDetached(["bash", Services.Paths.script("screenshot/screenshot-capture.sh"), "region", String(Quickshell.processId)]);
         }
         // It lists the WM's windows and focuses the one picked.
         function onWindowswitcher() {
-            if (Services.Wm.has("windows") && Services.Wm.has("focusWindow")) windowSwitcher.toggle();
+            if (Services.Wm.has("windows") && Services.Wm.has("focusWindow")) panel(windowSwitcher).toggle();
             else notAvailable("Window switcher");
         }
-        function onEmoji() { clipboardPicker.openSection("emoji"); }
-        function onProcesses() { taskManager.toggle(); }
+        function onEmoji() { panel(clipboardPicker).openSection("emoji"); }
+        function onProcesses() { panel(taskManager).toggle(); }
         // Every way in (IPC, the KeybindsButton widget, …) comes through here.
         function onKeybinds() {
-            if (Services.Wm.has("keybindList")) keybindsPanel.toggle();
+            if (Services.Wm.has("keybindList")) panel(keybindsPanel).toggle();
             else notAvailable("Keybinds");
         }
-        function onNotepad() { notepadPanel.toggle(); }
-        function onWifiPassword(network, error) { wifiPasswordPanel.ask(network, error); }
+        function onNotepad() { panel(notepadPanel).toggle(); }
+        function onWifiPassword(network, error) { panel(wifiPasswordPanel).ask(network, error); }
     }
 
     // ─── IPC entry points ─── bound in i3/.config/i3/modules/keys.config
@@ -209,7 +199,7 @@ ShellRoot {
         function settings(): void { Services.Actions.settings(); }
         /// Opens Settings at one page, by its id in services/SettingsTabs.qml
         /// (e.g. "services", "wallpapers", "keybinds").
-        function settingsPage(id: string): void { settingsWindow.openPage(id); }
+        function settingsPage(id: string): void { panel(settingsWindow).openPage(id); }
         /// Apply a saved theme preset by id or name (Settings → Themes & wallpapers).
         function themePreset(name: string): string { return Services.Theme.applyPreset(name) ? "ok" : "no such preset"; }
         function screenshot(): void { Services.Actions.screenshot(); }

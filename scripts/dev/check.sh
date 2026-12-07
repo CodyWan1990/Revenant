@@ -65,8 +65,16 @@ for path in sys.argv[1:]:
     compile(open(path, encoding="utf-8").read(), path, "exec")
 EOF
 
-python3 -B -m unittest discover -s "$root/tests/install" -v
-python3 -B -m unittest discover -s "$root/tests/system" -v
+# The Python suites use independent fixtures. Keep their reports in order.
+system_log="$(mktemp)"
+trap 'rm -f -- "$system_log"' EXIT
+python3 -B -m unittest discover -s "$root/tests/system" -v >"$system_log" 2>&1 &
+system_pid=$!
+python_status=0
+python3 -B -m unittest discover -s "$root/tests/install" -v || python_status=$?
+wait "$system_pid" || python_status=$?
+cat "$system_log"
+((python_status == 0)) || exit "$python_status"
 
 bash "$root/scripts/dev/run-qs-tests.sh"
 

@@ -11,6 +11,7 @@ ShellRoot {
     property int failures: 0
     property int moves: 0
     property var initialList: null
+    property var initialIcons: null
 
     function check(ok, message) {
         console.warn((ok ? "  ok: " : "FAIL: ") + message);
@@ -138,12 +139,15 @@ ShellRoot {
             case 4:
                 if (wm.focusedWindowTitle !== "Browser" || publish.running) return;
                 root.initialList = wm.workspaces;
+                root.initialIcons = runningApps.iconRows;
                 publish.updateTitles({ 1024: "Terminal", 1025: "Browser – new tab", 1026: "Files" });
                 break;
             case 5:
                 if (wm.focusedWindowTitle !== "Browser – new tab") return;
                 root.check(wm.workspaces === root.initialList && title.visible && runningApps.apps[0].title === "Browser – new tab",
                            "an X11 title change refreshes both widgets without a BSPWM report");
+                root.check(runningApps.iconRows === root.initialIcons,
+                           "a title change keeps the existing running-app icon delegates");
                 Services.Settings.wmBackend = "none";
                 break;
             case 6:

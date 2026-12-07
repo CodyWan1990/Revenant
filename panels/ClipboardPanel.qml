@@ -32,12 +32,16 @@ Components.OverlayPanel {
     // ─── Data ───
     property var textEntries: []
     property var emojiTable: []
+    property bool emojiRequested: false
     readonly property var imageEntries: Services.ClipImages.entries
 
-    readonly property var filteredText: Services.Fuzzy.filter(textEntries, query, e => e.text)
-    readonly property var filteredImages: Services.Fuzzy.filter(imageEntries, query, e => ago(e.time))
+    readonly property var filteredText: section === "text"
+        ? Services.Fuzzy.filter(textEntries, query, e => e.text) : []
+    readonly property var filteredImages: section === "images"
+        ? Services.Fuzzy.filter(imageEntries, query, e => ago(e.time)) : []
     // Name and tags both feed the match, so "grin" and "#face" work alike.
-    readonly property var filteredEmoji: Services.Fuzzy.filter(emojiTable, query, e => e.name + " " + e.tags)
+    readonly property var filteredEmoji: section === "emoji"
+        ? Services.Fuzzy.filter(emojiTable, query, e => e.name + " " + e.tags) : []
 
     readonly property var current: section === "images" ? filteredImages
         : section === "emoji" ? filteredEmoji : filteredText
@@ -52,7 +56,10 @@ Components.OverlayPanel {
         if (selectedIndex >= current.length) selectedIndex = Math.max(0, current.length - 1);
     }
     onQueryChanged: resetSelection()
-    onSectionChanged: resetSelection()
+    onSectionChanged: {
+        if (section === "emoji") emojiRequested = true;
+        resetSelection();
+    }
 
     onOpened: {
         search.text = "";
@@ -400,7 +407,7 @@ Components.OverlayPanel {
 
     // ─── Emoji table ─── vendored so the shell stays self-contained.
     FileView {
-        path: Services.Paths.base + "/assets/emoji.txt"
+        path: picker.emojiRequested ? Services.Paths.base + "/assets/emoji.txt" : ""
         onLoaded: {
             const rows = [];
             for (const line of this.text().split("\n")) {

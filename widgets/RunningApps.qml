@@ -31,10 +31,25 @@ Item {
         .filter(w => root.scope === "all"
             || (root.scope === "output" && root.outputWsIds.indexOf(w.workspaceId) >= 0)
             || (root.scope === "workspace" && root.visibleWs && w.workspaceId === root.visibleWs.id))
-        .slice().sort((a, b) => a.id - b.id)
+        .sort((a, b) => a.id - b.id)
     readonly property var apps: preview && ownApps.length === 0
         ? [{ id: -2, appId: "firefox", title: "Firefox" }, { id: -3, appId: "kitty", title: "Terminal" }]
         : ownApps
+    // The Repeater only needs the displayed fields. Keep its delegates when
+    // focus order or a title changes without changing an icon or initial.
+    property var iconRows: []
+    onAppsChanged: updateIconRows()
+    Component.onCompleted: updateIconRows()
+
+    function updateIconRows() {
+        const rows = apps.map(w => ({
+            id: w.id, appId: w.appId, initial: (w.appId || w.title || "?").charAt(0).toUpperCase()
+        }));
+        if (rows.length !== iconRows.length || rows.some((w, i) => {
+            const old = iconRows[i];
+            return w.id !== old.id || w.appId !== old.appId || w.initial !== old.initial;
+        })) iconRows = rows;
+    }
     readonly property var focusedId: {
         const focused = Services.Wm.focusedWindowId ?? -1;
         return preview && !apps.some(app => app.id === focused) ? (apps[0]?.id ?? -1) : focused;
@@ -61,7 +76,7 @@ Item {
             spacing: root.instance.itemSpacing ?? 6
 
             Repeater {
-                model: root.apps
+                model: root.iconRows
 
                 delegate: Item {
                     id: app
@@ -96,7 +111,7 @@ Item {
                     Components.StyledText {
                         anchors.centerIn: parent
                         visible: app.iconSrc === ""
-                        text: (app.modelData.appId || app.modelData.title || "?").charAt(0).toUpperCase()
+                        text: app.modelData.initial
                         color: app.focused ? root.accent : Services.Colors.foreground
                         font.pixelSize: root.iconSize - 4
                         font.bold: true

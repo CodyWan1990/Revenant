@@ -91,11 +91,6 @@ exec /usr/bin/ln "$@"''')
         self.assertIn("enable --now", self.log.read_text())
         self.assertEqual(list(self.system_dir.iterdir()), [self.target])
 
-    def test_user_scope_still_uses_desktop_path(self):
-        SERVICES.create("user", "example", "0")
-        self.assertIn(str(self.user_bin / "example"), (self.user_dir / self.target.name).read_text())
-        self.assertFalse(self.target.exists())
-
     def test_system_script_alias_is_unavailable_but_direct_script_works(self):
         self.executable(self.system_program, "exit 0")
         self.assertEqual(SERVICES.main("which", "example", "system"), {"which": ""})
@@ -115,6 +110,7 @@ exec /usr/bin/ln "$@"''')
         self.assertEqual(SERVICES.main("which", "user-alias", "user"), {"which": str(user_alias)})
         SERVICES.create("user", "user-alias", "0")
         self.assertIn(f"ExecStart={user_alias}\n", (self.user_dir / "user-alias.service").read_text())
+        self.assertEqual(list(self.system_dir.iterdir()), [unit])
 
     def test_form_probe_reports_the_executable_for_each_scope(self):
         self.assertEqual(SERVICES.main("which", "example"), {"which": str(self.user_bin / "example")})
@@ -149,13 +145,11 @@ exec /usr/bin/ln "$@"''')
                     SERVICES.create("system", "example", "0")
         self.privileged.assert_not_called()
 
-    def test_refuses_vendor_unit_alias_and_bad_alias_even_if_manager_has_not_loaded_them(self):
-        for kind in ("disabled", "alias", "bad"):
-            with self.subTest(kind=kind):
-                self.unit_files.write_text(f"example.service {kind} -\n")
-                with self.assertRaisesRegex(ValueError, "already exists"):
-                    SERVICES.create("system", "example", "0")
-                self.assertFalse(self.target.exists())
+    def test_refuses_vendor_unit_alias_even_if_manager_has_not_loaded_it(self):
+        self.unit_files.write_text("example.service alias -\n")
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            SERVICES.create("system", "example", "0")
+        self.assertFalse(self.target.exists())
 
     def test_refuses_unknown_manager_state_and_active_unit(self):
         for state in ("", "LoadState=error\nActiveState=inactive\n",

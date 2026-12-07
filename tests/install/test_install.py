@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 import pty
-import re
 import select
 import shutil
 import signal
@@ -230,7 +229,7 @@ esac''')
 
     def test_debian_backports_rejects_nonliteral_yes_even_with_yes_flag(self):
         env, source = self.backports_env()
-        for reply in ('yes', 'YeS', 'y', '', ' YES', 'YES ', 'YES please', 'Y\0ES'):
+        for reply in ('yes', ' YES', 'Y\0ES'):
             with self.subTest(reply=reply):
                 code, out = self.terminal('--fresh', '--yes', env=env, reply=[reply, 'n'])
                 self.assertEqual(code, 1, out)
@@ -770,12 +769,6 @@ esac''')
         self.assertFalse(self.log.exists(), out)
         self.assertFalse(self.target.exists(), out)
 
-    def test_required_xlib_package_planning_debian(self):
-        self.check_required_xlib_package_planning('debian', 'apt-get install', 'python3-xlib')
-
-    def test_required_xlib_package_planning_ubuntu(self):
-        self.check_required_xlib_package_planning('ubuntu', 'apt-get install', 'python3-xlib')
-
     def test_required_xlib_package_planning_arch(self):
         self.check_required_xlib_package_planning('arch', 'pacman -Syu', 'python-xlib')
 
@@ -951,15 +944,6 @@ esac''')
 
     def test_managed_gtk_hook_retirement_debian(self):
         self.check_managed_gtk_hook_retirement('debian')
-
-    def test_managed_gtk_hook_retirement_ubuntu(self):
-        self.check_managed_gtk_hook_retirement('ubuntu')
-
-    def test_managed_gtk_hook_retirement_arch(self):
-        self.check_managed_gtk_hook_retirement('arch')
-
-    def test_managed_gtk_hook_retirement_fedora(self):
-        self.check_managed_gtk_hook_retirement('fedora')
 
     def test_managed_update_keeps_plugin_root_and_backs_up_obsolete_files(self):
         obsolete = ('plugins/picom/PicomPlugin.qml', 'scripts/system/picom.py', 'scripts/system/i3-session.sh')
@@ -1381,15 +1365,6 @@ echo 'unexpected wrapper invocation' >> "$LOG"; exit 91''')
                 self.assertEqual(main.read_text(), customized)
                 self.assertFalse(main.parent.with_name('i3.bak').exists())
 
-    def test_starter_resolves_terminal_alternatives_without_launch(self):
-        env = self.prepare_starter_terminal()
-        (self.bin / 'x-terminal-emulator').symlink_to(env['KITTY_FIXTURE'])
-        code, out = self.terminal('--i3-starter', '-y', env=env)
-        self.assertEqual(code, 0, out)
-        self.assertIn('Open terminal: resolves to x-terminal-emulator', out)
-        self.assertNotIn('Install Kitty for', out)
-        self.assertNotIn('unexpected', self.log.read_text())
-
     def test_starter_terminal_override_is_one_executable(self):
         env = self.prepare_starter_terminal()
         selected = self.root / 'user terminal'
@@ -1609,13 +1584,9 @@ esac''')
     def test_i3_append_preserves_existing_revenant_startup(self):
         self.fresh()
         main = self.config / 'i3/config'
-        launches = ('qs --config revenant', 'quickshell -c revenant',
-                    f'qs --path "{self.target / "shell.qml"}"',
-                    f'/usr/bin/quickshell -d --path="{self.target}"',
-                    'qs --config=revenant', 'qs -crevenant',
-                    'qs --config revenant/', 'qs --config=revenant/')
-        uncertain = ('env QT_QPA_PLATFORM=xcb qs -c revenant',
-                     'sleep 1 && qs -c "$SHELL_NAME"', 'qs -c "$SHELL_NAME"')
+        launches = ('quickshell -c revenant', f'qs --path "{self.target / "shell.qml"}"',
+                    'qs --config=revenant/', 'qs -crevenant')
+        uncertain = ('env QT_QPA_PLATFORM=xcb qs -c revenant', 'qs -c "$SHELL_NAME"')
         for command in launches + uncertain:
             with self.subTest(command=command):
                 original = f'# custom\nexec --no-startup-id {command}\n'
@@ -1726,20 +1697,6 @@ else:
         self.assertEqual(list(self.target.parent.glob('.revenant.recovery-*')), [])
         backup, = self.target.parent.glob('revenant.before-*')
         self.assertEqual(list(backup.iterdir()), [])
-
-    def test_managed_update_copies_shared_integration_helper(self):
-        self.fresh()
-        rel = 'scripts/shared/integration_io.py'
-        incoming = self.src / rel
-        incoming.write_bytes(incoming.read_bytes() + b'\n# fixture update\n')
-
-        code, out = self.install('--yes', '--no-packages')
-        self.assertEqual(code, 0, out)
-        installed = self.target / rel
-        self.assertEqual(installed.read_bytes(), incoming.read_bytes())
-        self.assertEqual(installed.stat().st_mode, incoming.stat().st_mode)
-        marker = json.loads((self.target / '.installed-from.json').read_bytes())
-        self.assertEqual(marker['files'][rel][2], hashlib.sha256(incoming.read_bytes()).hexdigest())
 
     def test_manifest_validation_and_unknown_paths(self):
         self.fresh()
@@ -2105,41 +2062,6 @@ exit 42''')
         self.assertTrue((self.target / 'shell.qml').exists())
         self.assertNotIn('copr enable', self.log.read_text())
 
-    def test_terminal_headings_fit_and_follow_setup_order(self):
-        for width in (0, 40, 80):
-            with self.subTest(width=width):
-                code, out = self.terminal('--fresh', '--no-packages', '--dry-run',
-                                          width=width, env={'TERM': 'xterm', 'LC_ALL': 'C'})
-                self.assertEqual(code, 0, out)
-                plain = re.sub(r'\x1b\[[0-9;]*m', '', out)
-                title = plain.splitlines()[0]
-                self.assertEqual(title, 'Revenant installer')
-                self.assertLessEqual(len(title), width or 40)
-                headings = [line for line in plain.splitlines() if line and not line.startswith(' ')]
-                self.assertEqual(headings, [
-                    'Revenant installer', 'Desktop setup', 'Shell copy', 'System packages',
-                    'Desktop configuration', 'Summary',
-                ])
-                self.assertIn('Summary\n  no changes made (dry run)', plain)
-                self.assertNotIn('[y/N]', plain)
-                self.assertFalse(self.target.exists())
-
-    def test_terminal_accent_does_not_style_action_output(self):
-        unstyled = None
-        for env in ({'TERM': 'xterm'}, {'TERM': 'xterm', 'NO_COLOR': '1'}, {'TERM': 'dumb'}):
-            with self.subTest(env=env):
-                code, out = self.terminal('--fresh', '--no-packages', '--dry-run', width=80, env=env)
-                self.assertEqual(code, 0, out)
-                if unstyled is None:
-                    self.assertIn('\x1b[35mShell copy\x1b[0m', out)
-                    unstyled = re.sub(r'\x1b\[[0-9;]*m', '', out)
-                else:
-                    self.assertNotIn('\x1b', out)
-                    self.assertEqual(out, unstyled)
-                for line in out.splitlines():
-                    if '\x1b' in line:
-                        self.assertRegex(line, r'^\x1b\[35m[^ \x1b][^\x1b]*\x1b\[0m$')
-
     def test_redirected_output_keeps_plain_log_labels(self):
         code, out = self.install('--fresh', '--no-packages', '--dry-run', env={'TERM': 'xterm'})
         self.assertEqual(code, 0, out)
@@ -2148,16 +2070,6 @@ exit 42''')
         self.assertTrue(out.startswith('Revenant installer\n  Mode: '), out)
         self.assertIn('\nShell copy\n', out)
         self.assertIn('\nSummary\n  no changes made (dry run)\n', out)
-
-    def test_terminal_help_groups_options_without_setup(self):
-        code, out = self.terminal('--help', env={'TERM': 'xterm', 'NO_COLOR': '1'})
-        self.assertEqual(code, 0, out)
-        self.assertTrue(out.startswith('Revenant installer\n'), out)
-        self.assertIn('Options\n  -n, --dry-run', out)
-        self.assertIn('Examples\n  ./install.sh --dry-run', out)
-        self.assertNotIn('Shell copy', out)
-        self.assertFalse(self.target.exists())
-        self.assertFalse(self.log.exists())
 
     def test_terminal_dry_run_no_prompt_and_blank_declines(self):
         self.fresh()

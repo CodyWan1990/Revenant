@@ -111,6 +111,19 @@ ShellRoot {
                   "a fast off/on/off/on switch resubscribes (" + (subscribes - mark) + " new subscribe(s))");
             check(live.ready, "…and ends ready");
             check(ticks - markTick < 9, "…at once, not after a restart delay (" + (ticks - markTick) * 100 + " ms)");
+            markTick = ticks;
+            break;
+        case 6:
+            if (ticks - markTick < 4 || L.treeProc.busy || L.refreshTimer.running) return;
+            mark = queries;
+            markTick = ticks;
+            L.applyTree(tree(101));
+            L.handleEvent({ change: "title", container: { id: 101, name: "Terminal – build" } });
+            break;
+        case 7:
+            if (ticks - markTick < 4) return;
+            check(queries === mark && live.windows[0]?.title === "Terminal – build",
+                  "a title event updates the live backend without launching refresh subprocesses");
             finish();
             return;
         }
@@ -175,6 +188,11 @@ ShellRoot {
         check(I.windows.find(w => w.id === 101).workspaceId === 10
               && I.windows.find(w => w.id === 103).workspaceId === 10,
               "tiling and floating windows carry their workspace id (running-apps scope)");
+        H.handleEvent({ change: "title", container: { id: 103, name: "Mixer", window_properties: { class: "pavucontrol" } } });
+        check(I.windows.find(w => w.id === 103)?.title === "Mixer" && I.focusedWindowTitle === "kitty" && !H.refreshTimer.running,
+              "a known background title updates the list without querying i3");
+        H.handleEvent({ change: "title", container: { id: 999, name: "Unknown" } });
+        check(H.refreshTimer.running, "an unknown window title still requests a full refresh");
 
         console.warn("— MRU");
         H.handleEvent({ change: "focus", container: { id: 102, name: "Brave" } });

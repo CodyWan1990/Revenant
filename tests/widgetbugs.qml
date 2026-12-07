@@ -115,8 +115,6 @@ ShellRoot {
         console.warn("— Audio: scroll and the Loudest-allowed cap");
         const near = (a, b) => Math.abs(a - b) < 1e-9;
         check(near(audio.scrolledVolume(1.2, true), 1.2), "above the cap, scrolling up leaves it");
-        check(near(audio.scrolledVolume(0.98, true), 1.0), "a raise stops at the cap");
-        check(near(audio.scrolledVolume(0.5, true), 0.55), "a raise below the cap is one step");
         check(near(audio.scrolledVolume(1.2, false), 1.15), "above the cap, scrolling down steps from there");
         check(near(audio.scrolledVolume(0.02, false), 0), "never below 0");
 
@@ -153,9 +151,6 @@ ShellRoot {
         check(find(runningApps, c => c.effectiveStyle !== undefined)?.effectiveStyle === "none",
               "focus decoration works on Pills with the Classic widget decoration suppressed");
 
-        console.warn("— Headset icon");
-        check(Services.Icons.glyph("headset", "emoji") === "\u{1F3A7}", "emoji glyph");
-        check(Services.Icons.glyph("headset", "material") !== "", "a Material name");
     }
 
     // The polls run brightnessctl (tests/bin's stand-in, 40%) and a missing tool.

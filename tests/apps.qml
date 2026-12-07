@@ -41,6 +41,7 @@ ShellRoot {
 
     Component.onCompleted: write({
         "qs-test-here": entry("Here", "sh"),
+        "qs-test-twin": entry("Here", "sh"),
         "qs-test-gone": entry("Gone", "/nonexistent/qs-test-gone")
     })
 
@@ -60,16 +61,19 @@ ShellRoot {
             const all = ids(Services.Apps.all);
             const shown = ids(Services.Apps.entries);
             if (step === 0) {
-                if (!all.includes("qs-test-gone") || !Services.Apps.missing.includes("qs-test-gone")) return;
+                if (!all.includes("qs-test-twin") || !Services.Apps.missing.includes("qs-test-gone")) return;
                 check(all.includes("qs-test-here") && all.includes("qs-test-gone"), "Quickshell indexes both entries");
                 check(shown.includes("qs-test-here"), "an entry whose TryExec is installed is offered");
                 check(!shown.includes("qs-test-gone"), "an entry whose TryExec is missing is hidden");
                 step = 1;
-                write({ "qs-test-later": entry("Later", "no-such-program-qs-test") });
+                write({ "qs-test-later": entry("Here", "no-such-program-qs-test") });
             } else if (step === 1) {
                 if (!all.includes("qs-test-later") || !Services.Apps.missing.includes("qs-test-later")) return;
                 check(!shown.includes("qs-test-later"), "an entry installed while running is checked too");
                 check(shown.includes("qs-test-here"), "the earlier entry stays offered");
+                const choices = Services.Apps.pickable.filter(app => app.id.startsWith("qs-test-"));
+                check(choices.length === 2 && choices.every(app => app.title === "Here (" + app.id + ")"),
+                    "same-name choices show their IDs and omit entries with missing TryExec");
                 finish();
             }
         }
