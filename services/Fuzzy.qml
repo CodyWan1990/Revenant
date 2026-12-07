@@ -7,7 +7,9 @@ import QtQuick
 QtObject {
     /// Score `query` against `text` (case-insensitive). -1 = no match, higher = better.
     function score(text, query) {
-        let t = String(text).toLowerCase(), q = String(query).toLowerCase();
+        return scoreLower(String(text).toLowerCase(), String(query).toLowerCase());
+    }
+    function scoreLower(t, q) {
         if (q.length === 0) return 0;
         let idx = t.indexOf(q);
         if (idx === 0) return 1000 - t.length;                          // prefix
@@ -24,12 +26,15 @@ QtObject {
 
     /// Filter + rank `items` by `query`; `textFn(item)` yields the searchable string.
     /// Empty query returns `items` unchanged; ties keep original order.
-    function filter(items, query, textFn) {
+    /// Pass lowercased text from textFn only when it is prepared in advance.
+    function filter(items, query, textFn, prepared = false) {
         if (!items || items.length === 0) return [];
         if (!query || query.length === 0) return items;
+        const q = String(query).toLowerCase();
         let scored = [];
         for (let i = 0; i < items.length; i++) {
-            let s = score(textFn(items[i]), query);
+            const text = textFn(items[i]);
+            const s = scoreLower(prepared ? text : String(text).toLowerCase(), q);
             if (s >= 0) scored.push({ s: s, i: i, item: items[i] });
         }
         scored.sort((a, b) => (b.s - a.s) || (a.i - b.i));

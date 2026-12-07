@@ -24,6 +24,12 @@ ShellRoot {
         blockWrites: true
         printErrors: false
     }
+    FileView {
+        id: releaseSecondSample
+        path: Quickshell.env("HOME") + "/taskmanager-release"
+        blockWrites: true
+        printErrors: false
+    }
     property int victimPid: 0
     property bool victimGone: false
     Process {
@@ -51,6 +57,8 @@ ShellRoot {
             const i = indexOfPid(victimPid);
             if (i < 0 || tm.processView.contentHeight <= tm.processView.height) return;
             check(tm.shown[i].name === "sleep", "the process list shows our sleep");
+            check(tm.shown[i].cpu === -1 && tm.shown[i].rss === 256,
+                  "the first frame supplies memory and leaves CPU pending");
             const other = tm.shown.find(p => p.user !== tm.me);
             check(!!other, "the fixture lists a process owned by someone else");
             if (other) {
@@ -66,6 +74,7 @@ ShellRoot {
             tm.endSelected("TERM");
             check(tm.armed?.pid === victimPid, "the first press only arms");
             alive.running = true;
+            releaseSecondSample.setText("ready\n");
             break;
         }
         case 2:
@@ -73,6 +82,7 @@ ShellRoot {
             check(root.scrolledTo > 0 && Math.abs(tm.processView.contentY - root.scrolledTo) < 1,
                   "a refresh keeps the scroll position (" + root.scrolledTo + " → " + tm.processView.contentY + ")");
             check(tm.current?.pid === victimPid, "the selection stays on the same process after a refresh");
+            check(tm.current?.cpu === 23.5, "the second frame supplies sampled CPU");
             check(!victimGone, "and the process is still running");
             tm.endSelected("TERM");
             check(tm.armed === null, "the second press sends it");

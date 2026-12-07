@@ -86,6 +86,7 @@ ShellRoot {
             check(cat.name("user:demo") === "Demo", "name from widget.json");
             check(cat.about("user:demo") === "A test widget.", "about from widget.json");
             check(cat.options("user:demo").length === 1 && cat.optionKeys.includes("greeting"), "options merged");
+            check(cat.values("user:demo", {}).greeting === "hi", "the initial manifest supplies the default greeting");
             firstUrl = cat.url("user:demo");
             check(firstUrl.startsWith("file://" + dir + "/demo/Widget.qml?v="), "url points at the user file");
             check(cat.userErrors.some(e => e.id === "broken"), "a broken folder is reported");
@@ -104,11 +105,13 @@ ShellRoot {
             step = 3;
             // No rescan request: asking for its url (as the bar does) must be enough.
             write('mkdir -p "$1/late" && printf \'{"name":"Late"}\' > "$1/late/widget.json" && '
-                + 'printf "import QtQuick\\nItem {}\\n" > "$1/late/Widget.qml"', false);
+                + 'printf "import QtQuick\\nItem {}\\n" > "$1/late/Widget.qml" && '
+                + 'sed -i \'s/"hi"/"hello"/\' "$1/demo/widget.json"', false);
             lateProbe.start();
             watchdog.restart();
-        } else if (step === 3 && cat.has("user:late")) {
+        } else if (step === 3 && cat.has("user:late") && cat.options("user:demo")[0]?.fallback === "hello") {
             check(cat.url("user:late").indexOf("/late/Widget.qml?v=") > 0, "the bar asking for it makes the catalog find it");
+            check(cat.values("user:demo", {}).greeting === "hello", "editing the manifest replaces the cached default");
             step = 4;
             write('printf \'{"name":"Repaired"}\' > "$1/broken/widget.json"', false);
             watchdog.restart();

@@ -34,6 +34,13 @@ ShellRoot {
     }
 
     function finish(message) {
+        const entries = ["Éditeur", "Other Éditeur", "Éditeur Plus", "Toolkit", "ÉDITEUR"];
+        const expected = ["Éditeur", "ÉDITEUR", "Éditeur Plus", "Other Éditeur"];
+        const ordinary = Services.Fuzzy.filter(entries, "ÉDI", text => text);
+        const prepared = Services.Fuzzy.filter(entries, "ÉDI", text => text.toLowerCase(), true);
+        check(JSON.stringify(prepared) === JSON.stringify(expected)
+              && JSON.stringify(prepared) === JSON.stringify(ordinary),
+              "prepared launcher text preserves ranking, case handling, and ties");
         console.warn(message ?? (failures === 0 ? "RESULT: all apps tests passed"
                                                 : "RESULT: " + failures + " apps test(s) FAILED"));
         poll.stop();

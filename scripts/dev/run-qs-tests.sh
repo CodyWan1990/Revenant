@@ -90,15 +90,21 @@ run_one() {
             cat > "$box/bin/top" <<'TOP'
 #!/bin/sh
 # Emit two headers and enough rows to scroll, even on a quiet test host.
-printf 'PID USER PR NI VIRT RES SHR S %%CPU %%MEM TIME+ COMMAND\n%.0s' 1 2
-if IFS= read -r pid < "$HOME/taskmanager-pid" && [ -d "/proc/$pid" ]; then
-    printf '%s %s 20 0 512 256 64 S 0.0 0.0 0:00.00 sleep\n' "$pid" "$USER"
-fi
-i=0
-while [ "$i" -lt 80 ]; do
-    printf '%s other-user 20 0 512 256 64 S 0.0 0.0 0:00.00 fixture\n' "$((10000000 + i))"
-    i=$((i + 1))
-done
+snapshot() {
+    printf 'PID USER PR NI VIRT RES SHR S %%CPU %%MEM TIME+ COMMAND\n'
+    if IFS= read -r pid < "$HOME/taskmanager-pid" && [ -d "/proc/$pid" ]; then
+        printf '%s %s 20 0 512 256 64 S %s 0.0 0:00.00 sleep\n' "$pid" "$USER" "$1"
+    fi
+    i=0
+    while [ "$i" -lt 80 ]; do
+        printf '%s other-user 20 0 512 256 64 S 0.0 0.0 0:00.00 fixture\n' "$((10000000 + i))"
+        i=$((i + 1))
+    done
+    printf '\n'
+}
+snapshot 99.9
+while [ ! -f "$HOME/taskmanager-release" ]; do sleep 0.05; done
+snapshot 23.5
 TOP
             chmod +x "$box/bin/top"
             fixture_env+=(USER=revenant-test PATH="$box/bin:$root/tests/bin:$PATH") ;;

@@ -19,13 +19,11 @@ Components.OverlayPanel {
 
     // ─── Apps state ─── (filtered list lives in AppsView)
     // Reactive view over services/Apps.qml (Quickshell's desktop-entry index,
-    // minus entries whose TryExec program is missing). Mapped to the legacy {name,comment,keywords,icon}
-    // shape so AppsView (search filter + delegate) stays untouched; `entry` is kept
-    // for launching. Updates live as apps are installed/removed.
+    // minus entries whose TryExec program is missing). Prepare search text
+    // when the index changes and keep `entry` for launching.
     readonly property var allApps: Services.Apps.entries
-        .map(e => ({ name: e.name, comment: e.comment,
-                     keywords: (e.keywords || []).join(" "),
-                     icon: e.icon, entry: e }))
+        .map(e => ({ name: e.name, icon: e.icon, entry: e,
+                     searchText: (e.name + " " + (e.comment || "") + " " + (e.keywords || []).join(" ")).toLowerCase() }))
         .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()))
     property int appSelectedIndex: 0
     readonly property int appGridColumns: listResults ? 1 : Math.max(1, Math.floor(appsView.resultsWidth / 120))

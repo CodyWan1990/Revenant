@@ -104,7 +104,7 @@ Components.OverlayPanel {
         disarm.restart();
     }
 
-    onOpened: { search.text = ""; selectedPid = -1; armed = null; message = ""; poll.running = true; }
+    onOpened: { procs = []; search.text = ""; selectedPid = -1; armed = null; message = ""; poll.running = true; }
     onFocusRequested: search.forceActiveFocus()
     onIsOpenChanged: if (!isOpen) poll.running = false
 
@@ -132,17 +132,27 @@ Components.OverlayPanel {
 
     Process {
         id: poll
-        command: ["sh", "-c", "top -b -n 2 -d 0.7 -w 512 -e k | awk '/^ *PID/{n++; next} n==2'"]
-        stdout: StdioCollector {
-            onStreamFinished: {
+        command: ["top", "-b", "-n", "2", "-d", "0.7", "-w", "512", "-e", "k"]
+        property int sample: 0
+        onStarted: sample = 0
+        stdout: SplitParser {
+            // A blank line ends each table. SplitParser skips empty records
+            // when splitting on a single newline.
+            splitMarker: "\n\n"
+            onRead: block => {
+                const lines = block.split("\n");
+                const header = lines.findIndex(line => /^ *PID\s/.test(line));
+                if (header < 0 || !panel.isOpen) return;
+                poll.sample++;
+                // Only publish the warm-up frame when opening an empty list.
+                if (poll.sample === 1 && panel.procs.length) return;
                 const out = [];
-                for (const line of this.text.split("\n")) {
-                    // PID USER PR NI VIRT RES SHR S %CPU %MEM TIME+ COMMAND (RES in KiB;
-                    // a huge one may still carry an m/g/t suffix).
-                    const f = line.trim().split(/\s+/);
+                for (let i = header + 1; i < lines.length; i++) {
+                    const f = lines[i].trim().split(/\s+/);
                     if (f.length < 12 || !/^\d+$/.test(f[0])) continue;
+                    // RES is in KiB, with a suffix for large values.
                     const unit = { m: 1024, g: 1048576, t: 1073741824 }[f[5].slice(-1)] ?? 1;
-                    out.push({ pid: +f[0], user: f[1], cpu: +f[8], mem: +f[9],
+                    out.push({ pid: +f[0], user: f[1], cpu: poll.sample === 1 ? -1 : +f[8], mem: +f[9],
                                rss: Math.round(parseFloat(f[5]) * unit), name: f.slice(11).join(" ") });
                 }
                 panel.procs = out;
@@ -446,7 +456,7 @@ Components.OverlayPanel {
                             elide: Text.ElideLeft
                         }
                         Components.StyledText {
-                            text: processRow.modelData.cpu.toFixed(1) + "%"
+                            text: processRow.modelData.cpu < 0 ? "—" : processRow.modelData.cpu.toFixed(1) + "%"
                             color: Services.Colors.threshold(processRow.modelData.cpu, 25, 50, 80)
                             font.pixelSize: Services.Ui.textSmall
                             font.bold: panel.sortBy === "cpu"

@@ -22,8 +22,7 @@ Column {
         const query = appSearchInput.text.trim();
         const apps = launcher.allApps;
         if (query !== "")
-            return Services.Fuzzy.filter(apps, query,
-                app => app.name + " " + (app.comment || "") + " " + (app.keywords || ""));
+            return Services.Fuzzy.filter(apps, query, app => app.searchText, true);
         if (!Services.Settings.launcherHistoryEnabled || !Services.Settings.launcherRecentApps.length)
             return apps;
         const ids = Services.Settings.launcherRecentApps;

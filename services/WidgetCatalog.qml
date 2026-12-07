@@ -697,6 +697,19 @@ QtObject {
     /// options(type) in the editor's form (OptionSpec.normalize: aliases,
     /// groups, legacy template presets as `format`).
     function rows(type) { return OptionSpec.normalize(options(type)); }
+    // Value reads share the normalized schema until the catalog changes.
+    readonly property var normalizedValueRows: new Map()
+    onAllEntriesChanged: normalizedValueRows?.clear()
+    function valueRows(type) {
+        const raw = options(type);
+        if (raw.length === 0) return raw;
+        let normalized = normalizedValueRows.get(raw);
+        if (normalized === undefined) {
+            normalized = OptionSpec.normalize(raw);
+            normalizedValueRows.set(raw, normalized);
+        }
+        return normalized;
+    }
     /// The row that owns `key` (a plain row's key, a part's or a level's).
     function spec(type, key) {
         return rows(type).find(row => OptionSpec.keysOf(row).includes(key)) ?? null;
@@ -704,13 +717,13 @@ QtObject {
     /// A widget's option value with the catalog's fallback:
     /// valueOf(root.instance, "timeFormat").
     function valueOf(instance, key) {
-        return OptionSpec.valueOfKey(rows(instance?.type ?? ""), instance, key);
+        return OptionSpec.valueOfKey(valueRows(instance?.type ?? ""), instance, key);
     }
     /// Every option of `type` for an instance, fallbacks filled in:
     /// { <key>: value } (valueOf for each stored key, nested ones too).
     /// Widgets bind one: `readonly property var opts: values("clock", instance)`.
     function values(type, instance) {
-        return OptionSpec.values(rows(type), instance);
+        return OptionSpec.values(valueRows(type), instance);
     }
     /// The type's `action` rows (what WidgetActions runs).
     function actionsFor(type) { return rows(type).filter(row => row.type === "action"); }
