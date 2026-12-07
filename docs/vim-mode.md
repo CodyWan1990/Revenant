@@ -179,10 +179,12 @@ end cut the move short.
   note. Specific handlers (`Keys.onReturnPressed`) run before `onPressed` on
   the *same* item, which is why VimKeys is a separate forwarded item, not an
   `onPressed` added to each input.
-- **Focus.** Under i3, X11 keyboard focus goes only to FloatingWindows, and a
-  panel closes when it loses focus. Synthetic keys in manual tests must
-  first check `xdotool getactivewindow getwindowname` is `revenant`, before
-  every key. `Window.activeFocusItem` (used by `keyModel: "focus"`) is null
+- **Focus.** The launcher takes X11 focus directly. Other keyboard panels use
+  managed FloatingWindows. Transient panels close when they lose focus.
+  Before every synthetic key in a manual test, use
+  `xdotool getwindowfocus getwindowname` to verify the intended window
+  (`revenant-launcher` for the launcher). `Window.activeFocusItem` (used by
+  `keyModel: "focus"`) is null
   while the window isn't active, so Settings reads NORMAL then; harmless,
   because nothing types into an inactive window.
 - **Explicit panels keep focus on the search field in NORMAL**, so the text

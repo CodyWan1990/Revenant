@@ -107,7 +107,7 @@ sxhkd -c "${XDG_CONFIG_HOME:-$HOME/.config}/sxhkd/bspwmrc" &
 qs -c revenant &
 ```
 
-The helper floats the launcher and other transient panels. Settings follows normal tiling. BSPWM 0.9.9 requires `xprop` and an external rule command for title matching. On Fedora, install `xprop` if it is missing. When upgrading an existing BSPWM 0.9.9 setup, remove the `*:*:revenant` and `*:*:revenant-shot` selectors from any old rule additions and removal loops in `bspwmrc`. Add the helper invocation, then log out and back in to clear the old rules. If you already use an external rule command, call the helper from that script with `"$@"` in place of `--register`.
+The launcher places its own X11 window. The helper floats the other transient panels, and Settings follows normal tiling. BSPWM 0.9.9 requires `xprop` and an external rule command for title matching. On Fedora, install `xprop` if it is missing. When upgrading an existing BSPWM 0.9.9 setup, remove the `*:*:revenant` and `*:*:revenant-shot` selectors from any old rule additions and removal loops in `bspwmrc`. Add the helper invocation, then log out and back in to clear the old rules. If you already use an external rule command, call the helper from that script with `"$@"` in place of `--register`.
 
 ```text
 # In sxhkd/bspwmrc

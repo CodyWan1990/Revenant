@@ -46,7 +46,8 @@ You can't:
   window is opaque and square (rounded shapes *inside* a window are fine)
 - use Wayland-only APIs (layer shell, `grabFocus`)
 - type into a dropdown: popups are override-redirect and take the mouse
-  only; a panel that needs the keyboard is a `FloatingWindow`
+  only. The launcher uses an unmanaged Qt window and takes X11 focus
+  explicitly. Other keyboard panels use `FloatingWindow`
 - run a second shell: each one owns the bar, the tray and the notification
   server
 
@@ -85,9 +86,10 @@ it offers. Read the file rather than guessing:
 
 - **Screenshots**: `maim` takes the whole screen. For a panel, use
   `xdotool search --onlyvisible --name '^revenant$'` to find visible transient panels.
-  Use `^revenant-settings$` for Settings or `^revenant-shot$` for the screenshot selector.
+  Use `^revenant-launcher$` for the launcher, `^revenant-settings$` for Settings,
+  or `^revenant-shot$` for the screenshot selector.
   Verify the intended window ID before passing it to `maim -i`. For the bar, use `maim -g <geometry>`.
-- **Synthetic input** (`xdotool key …`): use `xdotool getactivewindow getwindowname`
+- **Synthetic input** (`xdotool key …`): use `xdotool getwindowfocus getwindowname`
   to check that the active window is the intended Revenant panel. Check again before
   *every* action because focus can move to another app.
 
@@ -436,7 +438,9 @@ Development rules:
   - Dropdowns and toasts are mouse-only `PopupWindow`s. Dropdowns use
     `scripts/system/click-watch.py` to close on outside clicks. Notification
     toasts follow their own expiry and dismissal rules.
-  - Keyboard panels use `FloatingWindow`. The i3 and BSPWM rules match
+  - The launcher places its own X11 window on the focused output, using the
+    pointer output if no client has focus. Other keyboard panels use
+    `FloatingWindow`. The i3 and BSPWM rules match
     `revenant` for transient panels and `revenant-shot` for the screenshot
     selector. Settings uses `revenant-settings` and follows normal tiling.
     For BSPWM, use the [panel rule setup](docs/installer.md#bspwm-integration),

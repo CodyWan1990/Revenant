@@ -12,6 +12,8 @@ Local.Revenant {
                 const launcher = Services.Ui.exclusivePanel;
                 if (!launcher?.isOpen || typeof launcher.launchApp !== "function")
                     throw new Error("launcher did not open on its first action");
+                if (!(launcher.flags & Qt.X11BypassWindowManagerHint))
+                    throw new Error("the launcher must request an unmanaged X11 window");
                 Services.Actions.launcher();
                 Services.Actions.launcher();
                 if (Services.Ui.exclusivePanel !== launcher || !launcher.isOpen)
